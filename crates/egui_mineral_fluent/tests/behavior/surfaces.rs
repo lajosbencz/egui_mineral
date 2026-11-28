@@ -6,8 +6,8 @@ use egui_mineral::{anchor::Side, overlay::Dismiss, semantic::Role};
 use egui_mineral_fluent::{
     actions::PushButton,
     surfaces::{
-        Dialog, DialogKind, Drawer, DrawerPosition, DrawerSize, Popover, TeachingPopover, TeachingStep, Tooltip,
-        TooltipRelationship,
+        Dialog, DialogAction, DialogKind, Drawer, DrawerPosition, DrawerSize, Popover, TeachingPopover, TeachingStep,
+        Tooltip, TooltipRelationship,
     },
 };
 
@@ -172,6 +172,26 @@ fn dialog_exposes_role_and_reports_the_clicked_action() {
     let (open, clicked, _) = h.state().value;
     assert!(!open);
     assert_eq!(clicked, Some(1));
+}
+
+#[test]
+fn dialog_keep_open_action_reports_without_closing() {
+    let mut h = harness((true, Vec::new()), |ui, (open, clicked)| {
+        let r = Dialog::new("dlg", "Edit")
+            .action(0, "Cancel")
+            .action(1, DialogAction::new("Save").keep_open(true))
+            .show_modal(ui.rt(), open, |_| ());
+        clicked.extend(r.clicked);
+    });
+    h.run();
+    h.click("dlg-action-1-button");
+    h.run();
+    assert!(h.state().value.0, "a keep_open action leaves the dialog open");
+    h.click("dlg-action-0-button");
+    h.run();
+    let (open, clicked) = &h.state().value;
+    assert!(!open, "other actions still close it");
+    assert_eq!(clicked, &[1, 0]);
 }
 
 #[test]

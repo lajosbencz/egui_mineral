@@ -815,7 +815,7 @@ fn form_number_field_binds_integers_and_validates_them() {
     let (state, value, submitted) = &h.state().value;
     assert_eq!(value.years, 2, "whole steps on a u8");
     assert!(!submitted, "above the validator's max");
-    assert!(state.field(Exp::YEARS).and_then(|f| f.error()).is_some());
+    assert!(state.field(Exp::KEYS.years).and_then(|f| f.error()).is_some());
 }
 
 fn plugin_form() -> egui_mineral::form::DynForm {
@@ -894,7 +894,7 @@ struct Inspector {
     visible: bool,
     #[form(label = "Glow", kind = Switch, enabled_if = Self::lit)]
     glow: bool,
-    #[form(label = "Note", section = "Advanced")]
+    #[form(label = "Note")]
     note: String,
 }
 
@@ -908,7 +908,7 @@ type Live = (
     egui_mineral::form::FormState,
     Inspector,
     Vec<egui_mineral::form::FieldPath>,
-    Vec<egui_mineral::form::FieldPath>,
+    Vec<egui_mineral::form::FormEdit>,
 );
 
 #[test]
@@ -920,11 +920,17 @@ fn form_applies_edits_live_with_mixed_disabled_and_sections() {
         let r = Form::new("f", state, value)
             .mixed(mixed)
             .submit_control(false)
-            .show_all(ui);
+            .show(ui, |f| {
+                f.show(Inspector::KEYS.name);
+                f.show(Inspector::KEYS.visible);
+                f.show(Inspector::KEYS.glow);
+                f.section("advanced", "Advanced");
+                f.rest();
+            });
         edits.extend(r.edits);
     });
     h.state_mut().value.1.name = "kept".into();
-    h.state_mut().value.2 = vec![Inspector::NAME.into(), Inspector::VISIBLE.into()];
+    h.state_mut().value.2 = vec![Inspector::KEYS.name.into(), Inspector::KEYS.visible.into()];
     h.run();
     assert!(h.tree().find_key("f-submit-button").is_none(), "no submit control");
     assert_eq!(
@@ -949,7 +955,11 @@ fn form_applies_edits_live_with_mixed_disabled_and_sections() {
     h.press(Key::Enter);
     let (_, value, _, edits) = &h.state().value;
     assert_eq!(value.name, "ab");
-    assert_eq!(edits, &[Inspector::NAME.into()], "one edit per commit");
+    assert_eq!(
+        edits,
+        &[egui_mineral::form::FormEdit::Field(Inspector::KEYS.name.into())],
+        "one edit per commit"
+    );
 }
 
 #[test]

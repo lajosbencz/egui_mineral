@@ -527,7 +527,7 @@ fn form_grid_places_typed_form_fields_in_its_columns() {
     let (mut state, mut value) = (FormState::default(), Account::default());
     let p = crate::support::render_on(WIDE, |ui| {
         Form::new("f", &mut state, &mut value).show(ui, |f| {
-            FormGrid::new("g").show_form(f, |f| {
+            f.within(FormGrid::new("g"), |f| {
                 f.section("acct", "Account");
                 f.rest();
             });

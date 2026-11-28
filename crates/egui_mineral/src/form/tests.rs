@@ -26,21 +26,23 @@ fn record<V: FieldInput, Kd: FieldKind<V>>(
 }
 
 impl<V: FieldInput, Kd: FieldKind<V>> FieldWidget<Kd, V> for TestKit {
-    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, V, Kd>) -> egui::Response {
+    type Props = ();
+
+    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, V, Kd>, (): &()) -> egui::Response {
         record(ui, f)
     }
 }
 
 impl DynWidgets for TestKit {
     const WIDGETS: DynTable<Self> = DynTable {
-        text: Some(FieldWidget::show),
-        check: Some(FieldWidget::show),
-        switch: Some(FieldWidget::show),
-        number: Some(FieldWidget::show),
-        slider: Some(FieldWidget::show),
-        date: Some(FieldWidget::show),
-        pick: Some(FieldWidget::show),
-        multi_pick: Some(FieldWidget::show),
+        text: Some(super::show_field),
+        check: Some(super::show_field),
+        switch: Some(super::show_field),
+        number: Some(super::show_field),
+        slider: Some(super::show_field),
+        date: Some(super::show_field),
+        pick: Some(super::show_field),
+        multi_pick: Some(super::show_field),
     };
 }
 
@@ -73,10 +75,10 @@ struct Signup {
 impl Signup {
     fn cross(&self, v: &mut Validation<'_, Self>) {
         if self.pw != self.pw2 {
-            v.error(Self::PW2, ValidationError::new("mismatch", "Passwords differ"));
+            v.error(Self::KEYS.pw2, ValidationError::new("mismatch", "Passwords differ"));
         }
         if self.need_extra {
-            v.field(Self::EXTRA).required();
+            v.field(Self::KEYS.extra).required();
         }
     }
 
@@ -96,18 +98,18 @@ fn code(state: &FormState, path: impl Into<FieldPath>) -> Option<String> {
 
 #[test]
 fn derive_declares_keys_rules_and_presentation() {
-    assert_eq!((Signup::EMAIL.name(), Signup::EXTRA.index()), ("email", 3));
+    assert_eq!((Signup::KEYS.email.name(), Signup::KEYS.extra.index()), ("email", 3));
     let r = Signup::default().report(&en_us());
-    assert_eq!(r.first_invalid(), Some(&Signup::EMAIL.into()));
-    assert!(r.is_required(Signup::EMAIL) && r.is_required(Signup::PW) && !r.is_required(Signup::PW2));
+    assert_eq!(r.first_invalid(), Some(&Signup::KEYS.email.into()));
+    assert!(r.is_required(Signup::KEYS.email) && r.is_required(Signup::KEYS.pw) && !r.is_required(Signup::KEYS.pw2));
     assert_eq!(
-        r.error(Signup::EMAIL).map(|e| e.code.as_ref()),
+        r.error(Signup::KEYS.email).map(|e| e.code.as_ref()),
         Some(i18n::msg::REQUIRED.id())
     );
     assert!(Signup::valid().report(&en_us()).is_valid());
 
     let s = Signup::default();
-    let pw = Signup::PW.spec(&s);
+    let pw = Signup::KEYS.pw.spec(&s);
     assert_eq!(
         pw.label(),
         &Label::from("Pw"),
@@ -115,10 +117,10 @@ fn derive_declares_keys_rules_and_presentation() {
     );
     assert!(pw.options().masked);
     assert_eq!(pw.validates_on(), ValidateOn::Change);
-    assert_eq!(Signup::EMAIL.spec(&s).label(), &Label::from("Email"));
-    let _: FieldKey<Signup, bool, kind::Switch> = Signup::EXTRA;
-    let _: FieldKey<Signup, Option<crate::date::Date>, kind::Date> = Signup::START;
-    let _: FieldKey<Signup, String, kind::Text> = Signup::EMAIL;
+    assert_eq!(Signup::KEYS.email.spec(&s).label(), &Label::from("Email"));
+    let _: FieldKey<Signup, bool, kind::Switch> = Signup::KEYS.extra;
+    let _: FieldKey<Signup, Option<crate::date::Date>, kind::Date> = Signup::KEYS.start;
+    let _: FieldKey<Signup, String, kind::Text> = Signup::KEYS.email;
 }
 
 #[derive(Form)]
@@ -152,11 +154,11 @@ fn nested_and_list_paths_report_headless() {
     };
     let r = order.report(&en_us());
     let first = r.first_invalid().expect("invalid");
-    assert_eq!(*first, Order::MAIN_ITEM.then(Item::QTY));
+    assert_eq!(*first, Order::KEYS.main_item.then(Item::KEYS.qty));
     assert_eq!(first.salt().key(), "main-item-qty");
-    assert!(first.starts_with(&Order::MAIN_ITEM.into()));
-    assert!(r.error(Order::ITEMS.at(1).then(Item::QTY)).is_some());
-    assert!(r.error(Order::ITEMS.at(0).then(Item::QTY)).is_none());
+    assert!(first.starts_with(&Order::KEYS.main_item.into()));
+    assert!(r.error(Order::KEYS.items.at(1).then(Item::KEYS.qty)).is_some());
+    assert!(r.error(Order::KEYS.items.at(0).then(Item::KEYS.qty)).is_none());
     let empty = Order {
         main_item: Item { qty: 1 },
         items: Vec::new(),
@@ -183,7 +185,7 @@ fn messages_convention_resolves_labels_and_attributes() {
     )
     .expect("catalog");
     let c = Contact::default();
-    let (email, phone) = (Contact::EMAIL.spec(&c), Contact::PHONE.spec(&c));
+    let (email, phone) = (Contact::KEYS.email.spec(&c), Contact::KEYS.phone.spec(&c));
     assert_eq!(email.label().text(&i18n), "E-mail");
     let help = |s: &FieldSpec<String>| s.supporting_label().and_then(|l| l.optional(&i18n));
     assert_eq!(help(&email).as_deref(), Some("We never share it"));
@@ -207,28 +209,27 @@ fn show(ui: &mut MineralUi<'_, TestKit>, app: &mut App) {
     let press = std::mem::take(&mut app.press);
     let edit = app.edit_pw.take();
     let show_extra = app.show_extra;
+    if press {
+        app.state.request_submit();
+    }
     let mut form = Form::new("f", &mut app.state, &mut app.value).locale(Arc::new(en_us()));
     if app.pending {
         form = form.pending_submit();
     }
-    let r = form.show_with(
-        ui,
-        |f| {
-            if let Some(text) = edit {
-                f.custom(Signup::PW, |ui, c| {
-                    text.clone_into(c.value());
-                    c.committed();
-                    record(ui, c)
-                });
-            }
-            if !show_extra {
-                // Placed elsewhere (another wizard step): `rest` skips it.
-                f.mark(Signup::EXTRA);
-            }
-            f.rest();
-        },
-        |_, _| press,
-    );
+    let r = form.show_with(ui, |f| {
+        if let Some(text) = edit {
+            f.custom(Signup::KEYS.pw, |ui, c| {
+                text.clone_into(c.value());
+                c.committed();
+                record(ui, c)
+            });
+        }
+        if !show_extra {
+            // Placed elsewhere (another wizard step): `rest` skips it.
+            f.mark(Signup::KEYS.extra);
+        }
+        f.rest();
+    });
     app.submitted |= r.submitted;
     // `Harness::run` runs the repaint pass a submit requests too.
     if r.first_invalid.is_some() {
@@ -264,7 +265,7 @@ fn sync_submit_validates_then_finishes_itself() {
     };
     h.run();
     assert_eq!(
-        code(&h.state().value.state, Signup::EMAIL),
+        code(&h.state().value.state, Signup::KEYS.email),
         None,
         "errors show after touch or submit"
     );
@@ -272,14 +273,14 @@ fn sync_submit_validates_then_finishes_itself() {
     h.run();
     let app = &h.state().value;
     assert!(!app.submitted);
-    assert_eq!(app.first_invalid, Some(Signup::EMAIL.into()));
-    assert_eq!(code(&app.state, Signup::EMAIL).as_deref(), Some("email"));
-    assert_eq!(code(&app.state, Signup::PW2).as_deref(), Some("mismatch"));
+    assert_eq!(app.first_invalid, Some(Signup::KEYS.email.into()));
+    assert_eq!(code(&app.state, Signup::KEYS.email).as_deref(), Some("email"));
+    assert_eq!(code(&app.state, Signup::KEYS.pw2).as_deref(), Some("mismatch"));
 
     h.state_mut().value.value = Signup::valid();
     h.run();
     assert_eq!(
-        code(&h.state().value.state, Signup::PW2),
+        code(&h.state().value.state, Signup::KEYS.pw2),
         None,
         "a fixed cross-field error clears"
     );
@@ -312,19 +313,19 @@ fn pending_submit_stays_in_flight_and_keeps_server_errors() {
     let app = &mut h.state_mut().value;
     assert!(!app.submitted, "no double submit");
     app.state.finish_submit(Err(vec![
-        SubmitError::on_field(Signup::PW, ValidationError::new("taken", "Taken")),
+        SubmitError::on_field(Signup::KEYS.pw, ValidationError::new("taken", "Taken")),
         SubmitError::on_form(ValidationError::new("down", "Server down")),
     ]));
     app.press = true;
     h.run();
     let app = &h.state().value;
     assert!(!app.submitted, "a server error blocks the next submit");
-    assert_eq!(code(&app.state, Signup::PW).as_deref(), Some("taken"));
+    assert_eq!(code(&app.state, Signup::KEYS.pw).as_deref(), Some("taken"));
     h.state_mut().value.edit_pw = Some("xyz");
     h.run();
     let app = &h.state().value;
     assert!(
-        app.state.field(Signup::PW).is_some_and(|f| f.error().is_none()),
+        app.state.field(Signup::KEYS.pw).is_some_and(|f| f.error().is_none()),
         "an edit answers it"
     );
 }
@@ -341,13 +342,13 @@ fn hidden_invalid_field_reports_and_touches_by_path() {
     h.run();
     let app = &mut h.state_mut().value;
     assert!(!app.submitted);
-    assert_eq!(app.first_invalid, Some(Signup::EXTRA.into()));
+    assert_eq!(app.first_invalid, Some(Signup::KEYS.extra.into()));
     assert_eq!(
         app.state.form_error().map(|e| e.code.as_ref()),
         Some(i18n::msg::FORM_HIDDEN_ERRORS.id())
     );
-    assert!(!app.state.touch(Signup::EXTRA), "the step's field still fails");
-    assert!(app.state.touch(Signup::EMAIL));
+    assert!(!app.state.touch(Signup::KEYS.extra), "the step's field still fails");
+    assert!(app.state.touch(Signup::KEYS.email));
     app.value.extra = true;
     app.state.request_submit();
     h.run();
@@ -366,7 +367,7 @@ fn rest_descends_into_nested_values_and_list_items() {
                 clippy::redundant_closure_for_method_calls,
                 reason = "the method path is not general over the `FormUi` lifetimes"
             )]
-            Form::new("o", state, order).show_with(ui, |f| f.rest(), |_, _| false);
+            Form::new("o", state, order).show_with(ui, |f| f.rest());
         },
         (FormState::default(), order),
     );
@@ -375,7 +376,7 @@ fn rest_descends_into_nested_values_and_list_items() {
     let keys: Vec<_> = shown().into_iter().map(|(k, _, _)| k).take(3).collect();
     assert_eq!(keys, ["o-main-item-qty", "o-items-0-qty", "o-items-1-qty"]);
     let state = &h.state().value.0;
-    assert!(state.field(Order::ITEMS.at(1).then(Item::QTY)).is_some());
+    assert!(state.field(Order::KEYS.items.at(1).then(Item::KEYS.qty)).is_some());
 }
 
 #[test]
@@ -394,7 +395,7 @@ fn review_regressions() {
     // A server error on a field not shown keeps the form invalid with the hint; set_error paths touch.
     let app = &mut h.state_mut().value;
     app.state
-        .set_error(Signup::EXTRA, Some(ValidationError::new("taken", "Taken")));
+        .set_error(Signup::KEYS.extra, Some(ValidationError::new("taken", "Taken")));
     app.press = true;
     h.run();
     let app = &mut h.state_mut().value;
@@ -403,8 +404,8 @@ fn review_regressions() {
         app.state.form_error().map(|e| e.code.as_ref()),
         Some(i18n::msg::FORM_HIDDEN_ERRORS.id())
     );
-    assert!(!app.state.touch(Signup::EXTRA));
-    app.state.set_error(Signup::EXTRA, None);
+    assert!(!app.state.touch(Signup::KEYS.extra));
+    app.state.set_error(Signup::KEYS.extra, None);
     h.run();
     assert_eq!(
         h.state().value.state.form_error(),
@@ -412,7 +413,7 @@ fn review_regressions() {
         "the hint clears with the hidden error"
     );
     assert!(
-        !h.state_mut().value.state.touch(FieldPath::from(Item::QTY)),
+        !h.state_mut().value.state.touch(FieldPath::from(Item::KEYS.qty)),
         "no match is not a pass"
     );
 }
@@ -470,12 +471,14 @@ fn dynamic_form_validates_its_typed_rules_and_serializes_its_values() {
 fn dynamic_form_renders_through_the_kit_and_submits() {
     let mut h = harness(
         |ui, (state, form, submitted, press): &mut (FormState, DynForm, bool, bool)| {
-            let press = std::mem::take(press);
+            if std::mem::take(press) {
+                state.request_submit();
+            }
             #[expect(
                 clippy::redundant_closure_for_method_calls,
                 reason = "the method path is not general over the `FormUi` lifetimes"
             )]
-            let r = Form::new("p", state, form).show_with(ui, |f| f.rest(), |_, _| press);
+            let r = Form::new("p", state, form).show_with(ui, |f| f.rest());
             *submitted |= r.submitted;
         },
         (FormState::default(), plugin_form(), false, true),
@@ -516,14 +519,16 @@ fn dynamic_form_lists_the_kinds_a_kit_does_not_render() {
     struct TextOnly;
 
     impl FieldWidget<kind::Text, String> for TextOnly {
-        fn show(ui: &mut MineralUi<'_, Self>, _: &mut FieldCtx<'_, String, kind::Text>) -> egui::Response {
+        type Props = ();
+
+        fn show(ui: &mut MineralUi<'_, Self>, _: &mut FieldCtx<'_, String, kind::Text>, (): &()) -> egui::Response {
             ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
         }
     }
 
     impl DynWidgets for TextOnly {
         const WIDGETS: DynTable<Self> = DynTable {
-            text: Some(FieldWidget::show),
+            text: Some(super::show_field),
             ..DynTable::NONE
         };
     }
@@ -539,12 +544,20 @@ impl FormKit for TestKit {
         SHOWN.with_borrow_mut(|s| s.push(("section".into(), title.to_owned(), false)));
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
     }
+
+    fn form_error(ui: &mut MineralUi<'_, Self>, _: &KeyedSalt, _: &str) -> egui::Response {
+        ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
+    }
+
+    fn submit(ui: &mut MineralUi<'_, Self>, _: &SubmitControl<'_>) -> egui::Response {
+        ui.allocate_response(egui::Vec2::ZERO, egui::Sense::click())
+    }
 }
 
 #[derive(Default, Form)]
 struct Probe {
     detector: bool,
-    #[form(section = "Detection", show_if = Self::is_detector, required)]
+    #[form(show_if = Self::is_detector, required)]
     threshold: String,
     #[form(enabled_if = Self::is_detector, check = MinLength(2))]
     note: String,
@@ -568,13 +581,13 @@ fn conditions_gate_fields_and_their_rules() {
         p.report(&en_us()).is_valid(),
         "hidden and disabled fields skip their rules"
     );
-    assert!(Probe::NOTE.spec(&p).is_disabled());
+    assert!(Probe::KEYS.note.spec(&p).is_disabled());
     p.detector = true;
     let r = p.report(&en_us());
-    assert!(r.error(Probe::THRESHOLD).is_some() && r.error(Probe::NOTE).is_some());
-    assert!(!Probe::NOTE.spec(&p).is_disabled());
+    assert!(r.error(Probe::KEYS.threshold).is_some() && r.error(Probe::KEYS.note).is_some());
+    assert!(!Probe::KEYS.note.spec(&p).is_disabled());
 
-    let size = Probe::SIZE.spec(&p);
+    let size = Probe::KEYS.size.spec(&p);
     assert!(size.commits_on_submit());
     assert_eq!(size.options().suffix, Some(Label::from("mm")));
     let range = size.options().range_for::<f64>();
@@ -588,12 +601,12 @@ struct Live {
     query: Option<&'static str>,
     mixed: Vec<FieldPath>,
     type_note: Option<&'static str>,
-    edits: Vec<FieldPath>,
+    edits: Vec<FormEdit>,
     saw_mixed: Vec<bool>,
 }
 
 fn live_fields(f: &mut FormUi<'_, '_, '_, TestKit, Probe>, saw: &mut Vec<bool>, typed: Option<&str>) {
-    f.custom(Probe::NOTE, |ui, c| {
+    f.custom(Probe::KEYS.note, |ui, c| {
         saw.push(c.mixed());
         let ((), changed) = c.with_value(String::new, |v| {
             if let Some(t) = typed {
@@ -606,6 +619,8 @@ fn live_fields(f: &mut FormUi<'_, '_, '_, TestKit, Probe>, saw: &mut Vec<bool>, 
         }
         record(ui, c)
     });
+    f.show(Probe::KEYS.detector);
+    f.section("detection", "Detection");
     f.rest();
 }
 
@@ -616,17 +631,13 @@ fn live(ui: &mut MineralUi<'_, TestKit>, app: &mut Live) {
     let r = Form::new("f", &mut app.state, &mut app.value)
         .mixed(&app.mixed)
         .submit_control(false)
-        .show_with(
-            ui,
-            |f| match query {
+        .show_with(ui, |f| {
+            match query {
                 Some(q) => f.filtered(&mut |label| label.contains(q), |f| live_fields(f, &mut saw, typed)),
                 None => live_fields(f, &mut saw, typed),
-            },
-            |_, footer| {
-                assert!(!footer.submit, "the footer is told to leave out the submit control");
-                false
-            },
-        );
+            }
+            assert!(f.submit().is_none(), "no submit control under submit_control(false)");
+        });
     app.edits = r.edits;
     app.saw_mixed = saw;
 }
@@ -640,14 +651,14 @@ fn live_form_reports_edits_mixed_values_and_filters_labels() {
     assert_eq!(
         labels,
         ["Note", "Detector", "Detection", "Size"],
-        "show_if hides the threshold; its section still heads the fields after it"
+        "show_if hides the threshold; the section still heads the fields after it"
     );
     assert_eq!(h.state().value.edits, []);
 
     let app = &mut h.state_mut().value;
     app.value.detector = true;
     app.value.note = "kept".into();
-    app.mixed = vec![Probe::NOTE.into()];
+    app.mixed = vec![Probe::KEYS.note.into()];
     app.type_note = Some("ab");
     h.run();
     let app = &h.state().value;
@@ -656,7 +667,7 @@ fn live_form_reports_edits_mixed_values_and_filters_labels() {
         app.value.note, "ab",
         "an edit of a mixed field replaces the values it stood for"
     );
-    assert_eq!(app.edits, [FieldPath::from(Probe::NOTE)]);
+    assert_eq!(app.edits, [FormEdit::Field(Probe::KEYS.note.into())]);
     let labels: Vec<_> = shown().into_iter().map(|(_, l, _)| l).collect();
     assert!(labels.contains(&"Detection".to_owned()) && labels.contains(&"Threshold".to_owned()));
 
@@ -707,7 +718,7 @@ fn hand_written_impls_drive_a_form() {
                 clippy::redundant_closure_for_method_calls,
                 reason = "the method path is not general over the `FormUi` lifetimes"
             )]
-            let _: FormResponse = Form::new("m", state, value).show_with(ui, |f| f.rest(), |_, _| false);
+            let _: FormResponse = Form::new("m", state, value).show_with(ui, |f| f.rest());
         },
         (FormState::default(), Manual { name: "a".into() }),
     );
@@ -724,23 +735,20 @@ fn filtered_out_errors_count_as_hidden_and_enter_needs_a_submit_control() {
             let _: FormResponse = Form::new("f", state, value)
                 .locale(Arc::new(en_us()))
                 .submit_control(*control)
-                .show_with(
-                    ui,
-                    |f| {
-                        #[expect(
-                            clippy::redundant_closure_for_method_calls,
-                            reason = "the method path is not general over the `FormUi` lifetimes"
-                        )]
-                        f.filtered(&mut |label| label == "Repeat", |f| f.rest());
-                        f.custom(Signup::EXTRA, |ui, c| {
-                            if press {
-                                c.submit();
-                            }
-                            record(ui, c)
-                        });
-                    },
-                    |_, _| false,
-                );
+                .show_with(ui, |f| {
+                    #[expect(
+                        clippy::redundant_closure_for_method_calls,
+                        reason = "the method path is not general over the `FormUi` lifetimes"
+                    )]
+                    f.filtered(&mut |label| label == "Repeat", |f| f.rest());
+                    f.custom(Signup::KEYS.extra, |ui, c| {
+                        if press {
+                            c.submit();
+                        }
+                        record(ui, c)
+                    });
+                    f.submit();
+                });
         },
         (FormState::default(), Signup::default(), true, false),
     );
@@ -759,5 +767,171 @@ fn filtered_out_errors_count_as_hidden_and_enter_needs_a_submit_control() {
         state.form_error().map(|e| e.code.as_ref()),
         Some(i18n::msg::FORM_HIDDEN_ERRORS.id()),
         "the filtered-out invalid email counts as hidden"
+    );
+}
+
+#[derive(Default, Form)]
+struct Roster {
+    #[form(list, key = Member::id)]
+    members: Vec<Member>,
+}
+
+#[derive(Default, Form)]
+struct Member {
+    #[form(skip)]
+    id: u32,
+    name: String,
+}
+
+impl Member {
+    fn id(&self) -> u32 {
+        self.id
+    }
+}
+
+#[derive(Default)]
+struct Team {
+    state: FormState,
+    value: Roster,
+    // (index, target) of a move, index of a removal, an insert.
+    move_to: Option<(usize, usize)>,
+    remove: Option<usize>,
+    add: bool,
+    edits: Vec<FormEdit>,
+}
+
+fn team(ui: &mut MineralUi<'_, TestKit>, app: &mut Team) {
+    let (move_to, remove, add) = (app.move_to.take(), app.remove.take(), std::mem::take(&mut app.add));
+    let r = Form::new("r", &mut app.state, &mut app.value).show_with(ui, |f| {
+        f.list(Roster::KEYS.members, |f, item| {
+            f.rest();
+            match (move_to, remove) {
+                (Some((from, to)), _) if from == item.index() => item.move_to(to),
+                (_, Some(i)) if i == item.index() => item.remove(),
+                _ => {}
+            }
+        });
+        if add {
+            f.insert(
+                Roster::KEYS.members,
+                usize::MAX,
+                Member {
+                    id: 9,
+                    name: "new".into(),
+                },
+            );
+        }
+    });
+    app.edits = r.edits;
+}
+
+fn member(id: u32) -> Member {
+    Member {
+        id,
+        name: format!("m{id}"),
+    }
+}
+
+#[test]
+fn keyed_list_items_keep_their_state_and_report_list_edits() {
+    let mut h = harness(team, Team::default());
+    h.state_mut().value.value.members = vec![member(1), member(2), member(3)];
+    shown();
+    h.run();
+    let keys: Vec<_> = shown().into_iter().map(|(k, _, _)| k).collect();
+    assert_eq!(
+        keys,
+        ["r-members-0-name", "r-members-1-name", "r-members-2-name"],
+        "agent keys keep the index"
+    );
+
+    let list = Roster::KEYS.members;
+    let first = list.item(0, &member(1)).then(Member::KEYS.name);
+    h.state_mut()
+        .value
+        .state
+        .set_error(first.clone(), Some(ValidationError::new("taken", "Taken")));
+    h.state_mut().value.move_to = Some((0, 2));
+    h.run();
+    let app = &h.state().value;
+    let ids: Vec<_> = app.value.members.iter().map(|m| m.id).collect();
+    assert_eq!(ids, [2, 3, 1]);
+    assert_eq!(
+        app.edits,
+        [FormEdit::Moved {
+            list: list.into(),
+            from: 0,
+            to: 2
+        }]
+    );
+    assert_eq!(
+        list.item(2, &member(1)).then(Member::KEYS.name),
+        first,
+        "a keyed item's path follows the item"
+    );
+    assert!(
+        app.state.field(first).and_then(FieldState::error).is_some(),
+        "its error moved with it"
+    );
+
+    h.state_mut().value.remove = Some(0);
+    h.state_mut().value.add = true;
+    h.run();
+    let app = &h.state().value;
+    let ids: Vec<_> = app.value.members.iter().map(|m| m.id).collect();
+    assert_eq!(ids, [3, 1, 9]);
+    assert_eq!(
+        app.edits,
+        [
+            FormEdit::Removed {
+                list: list.into(),
+                index: 0
+            },
+            FormEdit::Inserted {
+                list: list.into(),
+                index: 2
+            },
+        ]
+    );
+    assert!(
+        app.state.field(list).is_some_and(FieldState::dirty),
+        "list edits dirty the list"
+    );
+}
+
+#[derive(Default)]
+struct Widths {
+    state: FormState,
+    value: Signup,
+    // Widths the email and password widgets got, and the row's.
+    got: (f32, f32, f32),
+}
+
+fn widths(ui: &mut MineralUi<'_, TestKit>, app: &mut Widths) {
+    let got = &mut app.got;
+    let _: FormResponse = Form::new("w", &mut app.state, &mut app.value).show_with(ui, |f| {
+        got.2 = f.ui().available_width();
+        f.within(Row::new("row").gap(10.0), |f| {
+            f.cell(Cell::new().width(50.0)).custom(Signup::KEYS.email, |ui, _| {
+                got.0 = ui.available_width();
+                ui.allocate_response(egui::vec2(50.0, 20.0), egui::Sense::hover())
+            });
+            f.cell(Cell::new().stretch(1.0)).custom(Signup::KEYS.pw, |ui, _| {
+                got.1 = ui.available_width();
+                ui.allocate_response(egui::vec2(got.1, 20.0), egui::Sense::hover())
+            });
+        });
+    });
+}
+
+#[test]
+fn row_gives_stretched_children_the_width_left() {
+    let mut h = harness(widths, Widths::default());
+    h.run();
+    let (fixed, stretched, total) = h.state().value.got;
+    assert!((fixed - 50.0).abs() < 0.5, "a fixed cell keeps its width: {fixed}");
+    assert!(
+        (stretched - (total - 50.0 - 10.0)).abs() < 1.0,
+        "the stretched cell takes the rest after the gap: {stretched} of {total}"
     );
 }

@@ -272,11 +272,11 @@ impl FormModel for DynForm {
     }
 }
 
-/// Widget fn of a kind a stylekit renders: its [`FieldWidget::show`](super::FieldWidget::show).
+/// Widget fn of a kind a stylekit renders: [`show_field`](super::show_field) of its [`FieldWidget`](super::FieldWidget).
 pub type DynRender<K, V, Kd> = fn(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response;
 
 /// Widget fn per [`DynInput`] kind of a stylekit; `None` for a kind it does not render. Kits fill the kinds they
-/// have over [`Self::NONE`]: `text: Some(FieldWidget::show), ..DynTable::NONE`.
+/// have over [`Self::NONE`]: `text: Some(show_field), ..DynTable::NONE`.
 #[derive(Debug)]
 pub struct DynTable<K> {
     /// [`DynInput::Text`].
@@ -354,17 +354,17 @@ impl<K: DynWidgets> FormUi<'_, '_, '_, K, DynForm> {
         }
         let DynField { key, input } = self.value.fields.get_mut(index)?;
         let path = FieldPath::under(self.prefix.as_ref(), key);
-        let pass = &mut *self.pass;
+        let (pass, ui) = (&mut *self.pass, &mut *self.ui);
         let t = &K::WIDGETS;
         let shown = match input {
-            DynInput::Text(c) => t.text.map(|r| pass.field(&path, &c.spec, &mut c.value, r)),
-            DynInput::Check(c) => t.check.map(|r| pass.field(&path, &c.spec, &mut c.value, r)),
-            DynInput::Switch(c) => t.switch.map(|r| pass.field(&path, &c.spec, &mut c.value, r)),
-            DynInput::Number(c) => t.number.map(|r| pass.field(&path, &c.spec, &mut c.value, r)),
-            DynInput::Slider(c) => t.slider.map(|r| pass.field(&path, &c.spec, &mut c.value, r)),
-            DynInput::Date(c) => t.date.map(|r| pass.field(&path, &c.spec, &mut c.value, r)),
-            DynInput::Pick(c) => t.pick.map(|r| pass.field(&path, &c.spec, &mut c.value, r)),
-            DynInput::MultiPick(c) => t.multi_pick.map(|r| pass.field(&path, &c.spec, &mut c.value, r)),
+            DynInput::Text(c) => t.text.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
+            DynInput::Check(c) => t.check.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
+            DynInput::Switch(c) => t.switch.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
+            DynInput::Number(c) => t.number.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
+            DynInput::Slider(c) => t.slider.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
+            DynInput::Date(c) => t.date.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
+            DynInput::Pick(c) => t.pick.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
+            DynInput::MultiPick(c) => t.multi_pick.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
         };
         if shown.is_none() {
             crate::kit::sanitize::report(format_args!(

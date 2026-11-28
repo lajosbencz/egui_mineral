@@ -1,6 +1,6 @@
 use std::{collections::HashSet, fmt, sync::Arc};
 
-use egui::Id;
+use egui::{Id, IdSalt};
 
 use super::{Blank, FieldInput, FieldKind, FieldSpec, Required, ValidationError, Validator, field_id};
 use crate::{i18n::LocaleFormat, semantic::KeyedSalt};
@@ -13,6 +13,7 @@ pub struct FieldKey<T, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kind
     get: fn(&T) -> &V,
     get_mut: fn(&mut T) -> &mut V,
     spec: fn(&T) -> FieldSpec<V, Kd>,
+    visible: Option<fn(&T) -> bool>,
 }
 
 /// Field of `T` holding a nested form value `U`, validated and shown with `U`'s own fields.
@@ -21,15 +22,19 @@ pub struct NestedKey<T, U> {
     index: usize,
     get: fn(&T) -> &U,
     get_mut: fn(&mut T) -> &mut U,
+    visible: Option<fn(&T) -> bool>,
 }
 
-/// Field of `T` holding a list of form values `U`; item `i` lives under `KEY.at(i)`, so the meta state of an item
-/// (dirty, touched, server errors) follows its index, not the item, when items are removed or reordered.
+/// Field of `T` holding a list of form values `U`. Item `i` lives under [`Self::at`]`(i)`, so the meta state of an
+/// item (dirty, touched, server errors) and its widget state follow its index; [`Self::keyed`] makes them follow the
+/// item when items are removed or reordered.
 pub struct ListKey<T, U> {
     name: &'static str,
     index: usize,
     get: fn(&T) -> &Vec<U>,
     get_mut: fn(&mut T) -> &mut Vec<U>,
+    visible: Option<fn(&T) -> bool>,
+    key: Option<fn(&U) -> IdSalt>,
 }
 
 impl<T, V: FieldInput, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
@@ -48,6 +53,7 @@ impl<T, V: FieldInput, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
             get,
             get_mut,
             spec,
+            visible: None,
         }
     }
 
@@ -72,6 +78,7 @@ impl<T, U> NestedKey<T, U> {
             index,
             get,
             get_mut,
+            visible: None,
         }
     }
 
@@ -102,12 +109,34 @@ impl<T, U> ListKey<T, U> {
             index,
             get,
             get_mut,
+            visible: None,
+            key: None,
         }
     }
 
-    /// Item `index` of the list.
+    /// Items keep their state by `key` (an id unique in the list, [`item_salt`](super::item_salt) of it) instead
+    /// of their index; agent keys keep the index.
+    #[must_use]
+    pub const fn keyed(mut self, key: fn(&U) -> IdSalt) -> Self {
+        self.key = Some(key);
+        self
+    }
+
+    /// Item `index` of an unkeyed list; [`Self::item`] for a [`Self::keyed`] one.
     pub fn at(self, index: usize) -> FieldPath {
         FieldPath::from(self).at(index)
+    }
+
+    /// Path of `item` at `index` of the list.
+    pub fn item(self, index: usize, item: &U) -> FieldPath {
+        self.item_under(&FieldPath::from(self), index, item)
+    }
+
+    pub(super) fn item_under(self, list: &FieldPath, index: usize, item: &U) -> FieldPath {
+        match self.key {
+            Some(key) => list.child(list.salt.child_salted(key(item), index)),
+            None => list.at(index),
+        }
     }
 
     pub(super) fn get(self, value: &T) -> &Vec<U> {
@@ -138,6 +167,20 @@ mod sealed {
 macro_rules! key_common {
     ($key:ident<$t:ident $(, $p:ident $(: $bound:path)?)*>) => {
         impl<$t $(, $p $(: $bound)?)*> sealed::Sealed for $key<$t $(, $p)*> {}
+
+        impl<$t $(, $p $(: $bound)?)*> $key<$t $(, $p)*> {
+            /// While `visible` is `false` for the form value, the field is neither shown nor checked.
+            #[must_use]
+            pub const fn show_if(mut self, visible: fn(&$t) -> bool) -> Self {
+                self.visible = Some(visible);
+                self
+            }
+
+            /// [`Self::show_if`] holds for `value`; `true` without it.
+            pub fn is_visible(self, value: &$t) -> bool {
+                self.visible.is_none_or(|v| v(value))
+            }
+        }
 
         impl<$t $(, $p $(: $bound)?)*> KeyName for $key<$t $(, $p)*> {
             type Owner = $t;
@@ -387,16 +430,21 @@ impl<'a, T> Validation<'a, T> {
         self.locale
     }
 
-    /// Checks of field `key`; an unchecked field still counts as part of the form.
+    /// Checks of field `key`; an unchecked field still counts as part of the form, a hidden one
+    /// ([`FieldKey::show_if`]) does not and skips its checks.
     pub fn field<V: FieldInput, Kd: FieldKind<V>>(&mut self, key: FieldKey<T, V, Kd>) -> FieldCheck<'_, V> {
         let path = self.path(key);
-        self.report.check(&path);
+        let visible = key.is_visible(self.value);
+        if visible {
+            self.report.check(&path);
+        }
         FieldCheck {
             value: key.get(self.value),
             report: self.report,
             locale: self.locale,
             path,
             failed: false,
+            hidden: !visible,
         }
     }
 
@@ -424,6 +472,9 @@ impl<'a, T> Validation<'a, T> {
 
     /// Validates the nested value of `key` with its own rules, under the path of `key`.
     pub fn nested<U: FormModel>(&mut self, key: NestedKey<T, U>) {
+        if !key.is_visible(self.value) {
+            return;
+        }
         let path = self.path(key);
         let value = key.get(self.value);
         value.validate(&mut Validation::new(value, self.locale, Some(&path), self.report));
@@ -431,10 +482,13 @@ impl<'a, T> Validation<'a, T> {
 
     /// Validates each item of list `key` with its own rules, under `key.at(index)`.
     pub fn each<U: FormModel>(&mut self, key: ListKey<T, U>) {
+        if !key.is_visible(self.value) {
+            return;
+        }
         let path = self.path(key);
         self.report.check(&path);
         for (i, item) in key.get(self.value).iter().enumerate() {
-            let at = path.at(i);
+            let at = key.item_under(&path, i, item);
             item.validate(&mut Validation::new(item, self.locale, Some(&at), self.report));
         }
     }
@@ -447,6 +501,7 @@ pub struct FieldCheck<'v, V> {
     locale: &'v dyn LocaleFormat,
     path: FieldPath,
     failed: bool,
+    hidden: bool,
 }
 
 crate::kit::opaque_debug!(FieldCheck<'_, V>);
@@ -465,7 +520,7 @@ impl<V: FieldInput> FieldCheck<'_, V> {
     }
 
     fn run(&mut self, validator: &dyn Validator<V>) {
-        if self.failed {
+        if self.failed || self.hidden {
             return;
         }
         if let Err(e) = validator.validate(self.value, self.locale) {
@@ -478,6 +533,9 @@ impl<V: FieldInput> FieldCheck<'_, V> {
 impl<V: Blank> FieldCheck<'_, V> {
     /// Blank fails with [`Required`]; marks the field required for its label.
     pub fn required(&mut self) -> &mut Self {
+        if self.hidden {
+            return self;
+        }
         self.report.required.insert(self.path.id);
         self.run(&Required);
         self

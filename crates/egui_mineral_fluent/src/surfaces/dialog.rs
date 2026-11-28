@@ -61,6 +61,7 @@ pub struct DialogAction {
     pub(super) appearance: ButtonAppearance,
     pub(super) disabled: bool,
     pub(super) salt: Option<KeyedSalt>,
+    pub(super) keep_open: bool,
 }
 
 impl DialogAction {
@@ -71,11 +72,19 @@ impl DialogAction {
             appearance: ButtonAppearance::Secondary,
             disabled: false,
             salt: None,
+            keep_open: false,
         }
     }
 
     crate::widget::setters! {
         item_salt
+    }
+
+    /// Clicking this action leaves the dialog open, e.g. a form submit the app closes on success; default
+    /// `false`.
+    pub fn keep_open(mut self, keep_open: bool) -> Self {
+        self.keep_open = keep_open;
+        self
     }
 
     /// Default [`ButtonAppearance::Secondary`]; `Primary` marks the main action.
@@ -222,7 +231,7 @@ impl<A: ActionValue> Dialog<A> {
         self
     }
 
-    /// Shown while `open`; an action click or a dismissal clears it. Opening focuses the close button, else the
+    /// Shown while `open`; a dismissal or a click of an action without [`DialogAction::keep_open`] clears it. Opening focuses the close button, else the
     /// first action; closing returns focus to the widget focused before opening.
     pub fn show_modal<R>(
         mut self,
@@ -232,6 +241,12 @@ impl<A: ActionValue> Dialog<A> {
     ) -> DialogResponse<R, A> {
         let ctx = rt.ctx();
         self.id = kit::scoped_id(rt.core(), self.id);
+        let keep: Vec<A> = self
+            .actions
+            .iter()
+            .filter(|(_, a)| a.keep_open)
+            .map(|(v, _)| v.clone())
+            .collect();
         ModalFocus::scope(ctx, self.id.with("focus"), open, None, |focus, open| {
             let visibility = if *open { Visibility::Visible } else { Visibility::Hidden };
             let Some(k) = motion::presence(rt.core(), self.id.with("presence"), visibility, d::MOTION) else {
@@ -243,7 +258,7 @@ impl<A: ActionValue> Dialog<A> {
                 mo::CURVE_ACCELERATE_MIN.ease(k)
             };
             let r = self.run(rt, focus, eased, add);
-            if *open && (r.clicked.is_some() || r.dismissed.is_some()) {
+            if *open && (r.clicked.as_ref().is_some_and(|a| !keep.contains(a)) || r.dismissed.is_some()) {
                 *open = false;
             }
             r

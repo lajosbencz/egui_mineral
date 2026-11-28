@@ -155,6 +155,24 @@ fn dialog_reports_escape_and_outside_dismissal() {
 }
 
 #[test]
+fn dialog_keep_open_action_reports_without_closing() {
+    let mut h = crate::support::harness(WIDE, (true, Vec::new()), |ui, (open, clicked)| {
+        let r = Dialog::new("dlg", "Title")
+            .action(0, DialogAction::new("Cancel"))
+            .action(1, DialogAction::new("Save").keep_open(true))
+            .show_modal(ui.rt(), open, |_| ());
+        clicked.extend(r.clicked);
+    });
+    h.run();
+    h.click("dlg-1-action-button");
+    assert!(h.state().value.0, "a keep_open action leaves the dialog open");
+    h.click("dlg-0-action-button");
+    let (open, clicked) = &h.state().value;
+    assert!(!open, "other actions still close it");
+    assert_eq!(clicked, &[1, 0]);
+}
+
+#[test]
 fn modal_side_sheet_reports_escape_and_outside_dismissal() {
     let h = still(WIDE, (true, None), |ui, (open, dismissed)| {
         let r = SideSheet::new("sheet").show_modal(ui.rt(), open, |_| ());

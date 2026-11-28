@@ -1,6 +1,8 @@
-use crate::widget::MineralUi;
+use egui::{Align, Id, vec2};
 
-/// Where a field shows its label, as its [`FieldPlacement`] decides.
+use crate::{perf, widget::MineralUi};
+
+/// Where a field shows its label, as its [`Placement`] decides.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub enum LabelSlot {
@@ -14,7 +16,7 @@ pub enum LabelSlot {
     External,
 }
 
-/// What a row of a [`FieldPlacement`] holds.
+/// What a child of a [`Placement`] holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FormRow<'a> {
@@ -27,16 +29,267 @@ pub enum FormRow<'a> {
     },
     /// Heading of the rows that follow.
     Section,
-    /// Content spanning the form.
+    /// Content spanning the container, e.g. a nested container.
     Full,
 }
 
-/// Row renderer handed to [`FieldPlacement::place`].
+/// Size and alignment of one child in its container, set with [`FormUi::cell`](super::FormUi::cell) before
+/// placing it; containers ignore what does not apply to them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[must_use]
+pub struct Cell {
+    stretch: f32,
+    width: Option<f32>,
+    align: Option<Align>,
+}
+
+impl Cell {
+    /// Natural size, container alignment.
+    pub const fn new() -> Self {
+        Self {
+            stretch: 0.0,
+            width: None,
+            align: None,
+        }
+    }
+
+    /// Share of the space a [`Row`] has left after its other children, by weight; values that are not finite
+    /// and > 0 keep the natural width.
+    pub fn stretch(mut self, weight: f32) -> Self {
+        self.stretch = if weight.is_finite() && weight > 0.0 {
+            weight
+        } else {
+            0.0
+        };
+        self
+    }
+
+    /// Fixed width in points.
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = (width.is_finite() && width >= 0.0).then_some(width);
+        self
+    }
+
+    /// Cross-axis alignment: vertical in a [`Row`], horizontal in a [`Column`].
+    pub const fn align(mut self, align: Align) -> Self {
+        self.align = Some(align);
+        self
+    }
+
+    /// Value of [`Self::stretch`]; 0 for natural width.
+    pub fn stretch_weight(&self) -> f32 {
+        self.stretch
+    }
+
+    /// Value of [`Self::width`].
+    pub fn fixed_width(&self) -> Option<f32> {
+        self.width
+    }
+
+    /// Value of [`Self::align`].
+    pub fn alignment(&self) -> Option<Align> {
+        self.align
+    }
+}
+
+/// Child renderer handed to [`Placement::place`].
 pub type PlaceRender<'r, K> = Box<dyn FnOnce(&mut MineralUi<'_, K>, LabelSlot) -> egui::Response + 'r>;
 
-/// Lays out the rows of a [`FormUi`](super::FormUi), e.g. a kit's two-column form grid; installed with
-/// [`FormUi::placed`](super::FormUi::placed).
-pub trait FieldPlacement<K> {
-    /// Places one `row` in `ui`: `render` shows it in the ui the placement gives it, told where its label goes.
-    fn place(&mut self, ui: &mut MineralUi<'_, K>, row: FormRow<'_>, render: PlaceRender<'_, K>) -> egui::Response;
+/// Lays out the children of a [`Container`], e.g. a kit's two-column form grid.
+pub trait Placement<K> {
+    /// Places one `row` sized by `cell` in `ui`: `render` shows it in the ui the placement gives it, told where
+    /// its label goes.
+    fn place(
+        &mut self,
+        ui: &mut MineralUi<'_, K>,
+        row: FormRow<'_>,
+        cell: Cell,
+        render: PlaceRender<'_, K>,
+    ) -> egui::Response;
+}
+
+/// Box of form content, shown with [`FormUi::within`](super::FormUi::within): it opens its `Ui` and lays out
+/// the children `body` places through the [`Placement`] it hands over.
+pub trait Container<K> {
+    /// Shows the container in `ui`; calls `body` once.
+    fn contain<R>(
+        self,
+        ui: &mut MineralUi<'_, K>,
+        body: impl FnOnce(&mut MineralUi<'_, K>, &mut dyn Placement<K>) -> R,
+    ) -> R;
+}
+
+/// Children side by side in the reading direction. A child sized by [`Cell::width`] keeps it, one sized by
+/// [`Cell::stretch`] shares the width left after the others by weight, the others keep their natural width
+/// from the previous pass; children center on the tallest one of the previous pass unless [`Cell::align`].
+/// The first show discards to measure.
+#[derive(Clone, Copy, Debug)]
+#[must_use]
+pub struct Row {
+    id_salt: Id,
+    gap: Option<f32>,
+}
+
+impl Row {
+    /// `id_salt` keys the measured sizes; stable across passes.
+    pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        Self {
+            id_salt: Id::unique(id_salt),
+            gap: None,
+        }
+    }
+
+    /// Space between children; default the style's item spacing.
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = Some(crate::kit::sanitize::at_least(gap, 0.0.., "form container gap"));
+        self
+    }
+}
+
+// Per child of the previous pass: width taken without stretching (0 for stretched children) and stretch weight.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct RowMemo {
+    children: Vec<(f32, f32)>,
+    height: f32,
+}
+
+impl crate::kit::state::TempState for RowMemo {}
+
+struct RowPlacement {
+    now: RowMemo,
+    height: f32,
+    // Width the stretched children share and their total weight, from the previous pass.
+    spare: f32,
+    weights: f32,
+}
+
+impl<K> Container<K> for Row {
+    fn contain<R>(
+        self,
+        ui: &mut MineralUi<'_, K>,
+        body: impl FnOnce(&mut MineralUi<'_, K>, &mut dyn Placement<K>) -> R,
+    ) -> R {
+        use crate::kit::state::TempState as _;
+        let id = ui.scope_id().with(self.id_salt).with("mineral::form_row");
+        let ctx = ui.ctx().clone();
+        let last = perf::size_or_discard(&ctx, id).and_then(|_| RowMemo::try_load(&ctx, id));
+        let gap = self.gap.unwrap_or(ui.spacing().item_spacing.x);
+        let width = ui.available_size_before_wrap().x;
+        let (spare, weights, height) = last.as_ref().map_or((0.0, 0.0, ui.spacing().interact_size.y), |m| {
+            let taken: f32 = m.children.iter().map(|c| c.0).sum();
+            #[expect(clippy::cast_precision_loss, reason = "child counts are small")]
+            let gaps = gap * m.children.len().saturating_sub(1) as f32;
+            let weights = m.children.iter().map(|c| c.1).sum();
+            ((width - taken - gaps).max(0.0), weights, m.height)
+        });
+        let layout = ui.i18n().direction().row().with_cross_align(Align::Center);
+        let out = ui.allocate_ui_with_layout(vec2(width, height), layout, |ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            let mut place = RowPlacement {
+                now: RowMemo::default(),
+                height,
+                spare,
+                weights,
+            };
+            let r = body(ui, &mut place);
+            (r, place.now)
+        });
+        let (r, mut now) = out.inner;
+        now.height = out.response.rect.height();
+        if last.as_ref() != Some(&now) {
+            perf::store_size(&ctx, id, vec2(width, now.height));
+            now.store(&ctx, id);
+        }
+        r
+    }
+}
+
+impl<K> Placement<K> for RowPlacement {
+    fn place(
+        &mut self,
+        ui: &mut MineralUi<'_, K>,
+        _row: FormRow<'_>,
+        cell: Cell,
+        render: PlaceRender<'_, K>,
+    ) -> egui::Response {
+        let stretched = cell.width.is_none() && cell.stretch > 0.0;
+        let width = match cell.width {
+            Some(w) => w,
+            None if stretched => self.spare * cell.stretch / self.weights.max(cell.stretch),
+            None => ui.available_size_before_wrap().x,
+        };
+        let layout = ui
+            .i18n()
+            .direction()
+            .row()
+            .with_cross_align(cell.align.unwrap_or(Align::Center))
+            .with_main_justify(stretched || cell.width.is_some());
+        let rt = ui.rt();
+        let out = ui.allocate_ui_with_layout(vec2(width, self.height), layout, |ui| {
+            render(&mut rt.ui(ui), LabelSlot::Own)
+        });
+        let taken = if stretched { 0.0 } else { out.response.rect.width() };
+        let weight = if stretched { cell.stretch } else { 0.0 };
+        self.now.children.push((taken, weight));
+        out.inner
+    }
+}
+
+/// Children top to bottom, [`Cell::align`] across, [`Cell::width`] or the full width.
+#[derive(Clone, Copy, Debug, Default)]
+#[must_use]
+pub struct Column {
+    gap: Option<f32>,
+}
+
+impl Column {
+    /// Style item spacing between children.
+    pub const fn new() -> Self {
+        Self { gap: None }
+    }
+
+    /// Space between children; default the style's item spacing.
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = Some(crate::kit::sanitize::at_least(gap, 0.0.., "form container gap"));
+        self
+    }
+}
+
+struct ColumnPlacement;
+
+impl<K> Container<K> for Column {
+    fn contain<R>(
+        self,
+        ui: &mut MineralUi<'_, K>,
+        body: impl FnOnce(&mut MineralUi<'_, K>, &mut dyn Placement<K>) -> R,
+    ) -> R {
+        let layout = ui.i18n().direction().column();
+        ui.with_layout(layout, |ui| {
+            if let Some(gap) = self.gap {
+                ui.spacing_mut().item_spacing.y = gap;
+            }
+            body(ui, &mut ColumnPlacement)
+        })
+        .inner
+    }
+}
+
+impl<K> Placement<K> for ColumnPlacement {
+    fn place(
+        &mut self,
+        ui: &mut MineralUi<'_, K>,
+        _row: FormRow<'_>,
+        cell: Cell,
+        render: PlaceRender<'_, K>,
+    ) -> egui::Response {
+        if cell.width.is_none() && cell.align.is_none() {
+            return render(ui, LabelSlot::Own);
+        }
+        let width = cell.width.unwrap_or_else(|| ui.available_width());
+        let dir = ui.i18n().direction();
+        let layout = dir.column().with_cross_align(cell.align.unwrap_or(Align::Min));
+        let rt = ui.rt();
+        ui.allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| render(&mut rt.ui(ui), LabelSlot::Own))
+            .inner
+    }
 }

@@ -271,6 +271,7 @@ pub struct DialogAction {
     mnemonic: Option<Mnemonic>,
     disabled: bool,
     salt: Option<egui_mineral::semantic::KeyedSalt>,
+    keep_open: bool,
 }
 
 impl DialogAction {
@@ -286,7 +287,15 @@ impl DialogAction {
             mnemonic: None,
             disabled: false,
             salt: None,
+            keep_open: false,
         }
+    }
+
+    /// Clicking this action leaves the dialog open, e.g. a form submit the app closes on success; default
+    /// `false`.
+    pub fn keep_open(mut self, keep_open: bool) -> Self {
+        self.keep_open = keep_open;
+        self
     }
 
     /// Alt+letter activates the action while the dialog is the topmost modal.
@@ -437,10 +446,12 @@ impl<W: Clone + Send + Sync + 'static> PickerModal<'_, W> {
     }
 }
 
-fn run_modal<R, A>(
+// `keep` lists the actions that leave the dialog open.
+fn run_modal<R, A: PartialEq>(
     id: Id,
     ctx: &egui::Context,
     open: &mut bool,
+    keep: &[A],
     run: impl FnOnce(&mut ModalFocus) -> DialogResponse<R, A>,
 ) -> DialogResponse<R, A> {
     ModalFocus::scope(ctx, focus_id(id), open, None, |focus, open| {
@@ -448,7 +459,7 @@ fn run_modal<R, A>(
             return DialogResponse::closed();
         }
         let r = run(focus);
-        if r.clicked.is_some() || r.dismissed.is_some() {
+        if r.clicked.as_ref().is_some_and(|a| !keep.contains(a)) || r.dismissed.is_some() {
             *open = false;
         }
         r
@@ -555,7 +566,8 @@ impl<A: ActionValue> Dialog<A> {
         self
     }
 
-    /// Shown while `open`; an action click or a dismissal closes it. Unmodified Enter reports the enabled
+    /// Shown while `open`; a dismissal or a click of an action without [`DialogAction::keep_open`] closes it.
+    /// Unmodified Enter reports the enabled
     /// default action unless focus is on a widget that handles Enter itself: a multi-line text edit or a
     /// button (which activates instead). Enter in a single-line text edit triggers it.
     ///
@@ -569,7 +581,13 @@ impl<A: ActionValue> Dialog<A> {
     ) -> DialogResponse<R, A> {
         let ctx = rt.ctx();
         self.id = kit::scoped_id(rt.core(), self.id);
-        run_modal(self.id, ctx, open, |focus| self.run(rt, focus, add))
+        let keep: Vec<A> = self
+            .actions
+            .iter()
+            .filter(|(_, a)| a.keep_open)
+            .map(|(v, _)| v.clone())
+            .collect();
+        run_modal(self.id, ctx, open, &keep, |focus| self.run(rt, focus, add))
     }
 
     fn default_index(&self) -> Option<usize> {
@@ -851,7 +869,13 @@ impl<A: ActionValue> FullScreenDialog<A> {
     ) -> DialogResponse<R, A> {
         let ctx = rt.ctx();
         self.id = kit::scoped_id(rt.core(), self.id);
-        run_modal(self.id, ctx, open, |focus| self.run(rt, focus, add))
+        let keep: Vec<A> = self
+            .confirm
+            .iter()
+            .filter(|(_, a)| a.keep_open)
+            .map(|(v, _)| v.clone())
+            .collect();
+        run_modal(self.id, ctx, open, &keep, |focus| self.run(rt, focus, add))
     }
 
     fn confirm_on_enter(&self, ui: &Ui) -> Option<usize> {

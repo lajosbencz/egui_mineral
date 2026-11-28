@@ -22,13 +22,13 @@
 //! impl Signup {
 //!     fn passwords_match(&self, v: &mut Validation<'_, Self>) {
 //!         if self.confirm != self.password {
-//!             v.error(Self::CONFIRM, ValidationError::new("mismatch", "Passwords differ"));
+//!             v.error(Self::KEYS.confirm, ValidationError::new("mismatch", "Passwords differ"));
 //!         }
 //!     }
 //! }
 //!
 //! let report = Signup::default().report(&egui_mineral::i18n::AsciiFormat::default());
-//! assert_eq!(report.first_invalid(), Some(&Signup::NAME.into()));
+//! assert_eq!(report.first_invalid(), Some(&Signup::KEYS.name.into()));
 //! ```
 //!
 //! Labels and help texts take literals or message ids (`label = msg::SIGNUP_NAME`); `#[form(messages = msg)]` on
@@ -64,8 +64,9 @@ use crate::{
     widget::MineralUi,
 };
 pub use dynamic::{DynCell, DynField, DynForm, DynInput, DynRender, DynTable, DynWidgets};
-/// Declares a form on a struct with named fields: a key const per field (`start_date` -> `START_DATE`, keyed
-/// `start-date`) and the [`FormModel`] and [`FormFields`] impls.
+/// Declares a form on a struct with named fields: the keys in `T::KEYS`, one per field named as the field
+/// (`T::KEYS.start_date`, keyed `start-date`), of a generated `<Type>FormKeys` struct, and the [`FormModel`] and
+/// [`FormFields`] impls.
 ///
 /// On the type:
 /// - `check = path`: `fn(&self, &mut Validation<Self>)` run after the field rules, for cross-field rules;
@@ -82,18 +83,18 @@ pub use dynamic::{DynCell, DynField, DynForm, DynInput, DynRender, DynTable, Dyn
 /// - `on = Change | Blur | Submit`: [`ValidateOn`].
 /// - `kind = Name`: widget kind, a [`kind`] marker or, given as a path (`kind = my::Stars`), an app's
 ///   [`FieldKind`]; default the value type's [`FieldInput::Kind`].
-/// - `nested`: a nested `Form` value; `list`: a `Vec` of `Form` values.
+/// - `nested`: a nested `Form` value; `list`: a `Vec` of `Form` values, `key = path` (`fn(&Item) -> impl Hash + Debug`)
+///   keys its items ([`ListKey::keyed`]).
 /// - `rename = "key"`, `skip`.
-/// - `show_if = path`: `fn(&Self) -> bool`; while `false` the field is neither shown by [`FormUi::rest`] nor
-///   checked. `enabled_if = path`: likewise, `false` greys it out ([`FieldSpec::disabled`]) and skips its checks.
-/// - `section = expr`: [`FormUi::section`] heading ([`Label`]) shown before the field by [`FormUi::rest`].
+/// - `show_if = path`: `fn(&Self) -> bool` ([`FieldKey::show_if`]); while `false` the field is neither shown
+///   nor checked. `enabled_if = path`: `false` greys it out ([`FieldSpec::disabled`]) and skips its checks.
 /// - any other `name` or `name = expr`: the [`FieldSpec`] option method of the kind, `.name(true)` or
 ///   `.name(expr)` (`masked`, `rows = 3`, `choices = ROLES`, `range = 0.0..=50.0`); `self` is the form value.
 pub use egui_mineral_macros::Form;
 pub use input::{Blank, Choices, FieldInput, FieldKind, Label, NumberOptions, TextOptions, kind};
 pub use model::{FieldCheck, FieldKey, FieldPath, FormModel, KeyName, ListKey, NestedKey, Report, Validation};
-pub use placement::{FieldPlacement, FormRow, LabelSlot, PlaceRender};
-pub use ui::{FieldCtx, FieldSpec, FieldWidget, FormFields, FormKit, FormUi};
+pub use placement::{Cell, Column, Container, FormRow, LabelSlot, PlaceRender, Placement, Row};
+pub use ui::{FieldCtx, FieldSpec, FieldWidget, FormFields, FormKit, FormUi, ListItem, SubmitControl, show_field};
 pub use validators::{MaxLength, MinLength, NumberRange, Required};
 
 /// Field or form error; [`Self::message`] resolves the text for display. Built with [`Self::new`] or
@@ -442,6 +443,42 @@ impl SubmitError {
 
 type FormRule<'a, T> = Box<dyn Fn(&T, &mut Validation<'_, T>) + 'a>;
 
+/// Id an item of a [`ListKey::keyed`] list keeps its state by, from a value unique in the list.
+pub fn item_salt(key: impl egui::AsIdSalt) -> egui::IdSalt {
+    egui::IdSalt::new(key)
+}
+
+/// One user edit of a form pass, as [`FormResponse::edits`] lists them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FormEdit {
+    /// Value of the field at this path changed.
+    Field(FieldPath),
+    /// Item inserted at `index` of the list at `list`.
+    Inserted {
+        /// Path of the list.
+        list: FieldPath,
+        /// Index of the new item.
+        index: usize,
+    },
+    /// Item at `index` of the list at `list` removed.
+    Removed {
+        /// Path of the list.
+        list: FieldPath,
+        /// Index the item had.
+        index: usize,
+    },
+    /// Item at `from` of the list at `list` moved to `to`.
+    Moved {
+        /// Path of the list.
+        list: FieldPath,
+        /// Index the item had.
+        from: usize,
+        /// Index it has now.
+        to: usize,
+    },
+}
+
 /// Returned by [`Form::show_with`].
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -454,17 +491,17 @@ pub struct FormResponse<R = ()> {
     pub submitted: bool,
     /// On a rejected submit: the first field in check order with an error, e.g. to switch to its wizard step.
     pub first_invalid: Option<FieldPath>,
-    /// Fields the user edited this pass, in show order: once per commit for
-    /// [`FieldSpec::commit_on_submit`] text, else per edit. Apps that apply each change at once (inspectors,
+    /// User edits of this pass in order: field values once per commit for [`FieldSpec::commit_on_submit`] text,
+    /// else per edit, and list changes ([`FormUi::list`]). Apps that apply each change at once (inspectors,
     /// settings) map them to their own edit or undo records.
-    pub edits: Vec<FieldPath>,
+    pub edits: Vec<FormEdit>,
 }
 
 impl<R> FormResponse<R> {
-    /// `path` is in [`Self::edits`].
+    /// [`Self::edits`] holds a [`FormEdit::Field`] of `path`.
     pub fn edited(&self, path: impl Into<FieldPath>) -> bool {
         let path = path.into();
-        self.edits.contains(&path)
+        self.edits.iter().any(|e| e == &FormEdit::Field(path.clone()))
     }
 }
 
@@ -508,8 +545,8 @@ impl<'a, T: FormModel> Form<'a, T> {
         self
     }
 
-    /// `false` leaves out the submit control, for forms whose edits apply at once ([`FormResponse::edits`]); the
-    /// form error still shows. Default `true`.
+    /// `false` leaves out the submit control ([`FormUi::submit`]), for forms whose edits apply at once
+    /// ([`FormResponse::edits`]); the form error still shows. Default `true`.
     pub fn submit_control(mut self, submit: bool) -> Self {
         self.submit = submit;
         self
@@ -527,7 +564,7 @@ impl<'a, T: FormModel> Form<'a, T> {
         self
     }
 
-    /// Overrides the renderer's own submit label.
+    /// Overrides the kit's own submit label.
     pub fn submit_label(mut self, submit_label: impl Into<String>) -> Self {
         self.submit_label = Some(submit_label.into());
         self
@@ -572,35 +609,26 @@ impl<'a, T: FormModel> Form<'a, T> {
         valid
     }
 
-    /// `add` places the fields through [`FormUi`]; `footer` renders the form error and submit control and returns
-    /// `true` when activated. Stylekits wrap it in their own `show`.
+    /// `add` places the fields and controls through [`FormUi`] ([`FormUi::footer`] for the kit's error and
+    /// submit control). Stylekits wrap it in their own `show`.
     pub fn show_with<K, R>(
         mut self,
         ui: &mut MineralUi<'_, K>,
         add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>) -> R,
-        footer: impl FnOnce(&mut MineralUi<'_, K>, &FormFooter<'_>) -> bool,
     ) -> FormResponse<R> {
         let rt = ui.rt();
         let locale = self.locale.clone().unwrap_or_else(|| rt.core().i18n().format());
+        let controls = ui::FormControls {
+            submit: self.submit,
+            label: self.submit_label.take(),
+        };
         let scope = ui.scope(|ui| {
             let ui = &mut rt.ui(ui);
             let requested = std::mem::take(&mut self.state.submit_requested);
             let start = self.report(locale.as_ref());
-            let mut pass = ui::Pass {
-                ui: &mut *ui,
-                salt: &self.salt,
-                state: &mut *self.state,
-                report: &start,
-                seen: Vec::new(),
-                refreshed: Vec::new(),
-                filtered: Vec::new(),
-                edits: Vec::new(),
-                mixed: self.mixed,
-                filter: None,
-                submit: false,
-                placement: None,
-            };
+            let mut pass = ui::Pass::new(&self.salt, &mut *self.state, &start, self.mixed, &controls);
             let inner = add(&mut FormUi {
+                ui: &mut *ui,
                 pass: &mut pass,
                 value: &mut *self.value,
                 prefix: None,
@@ -612,23 +640,14 @@ impl<'a, T: FormModel> Form<'a, T> {
                 filtered,
                 edits,
                 submit,
+                control,
                 ..
             } = pass;
             let changed = !edits.is_empty();
             let mut report = if changed { self.report(locale.as_ref()) } else { start };
             self.state.sync(&report, &seen, &filtered, &refreshed);
-            let clicked = footer(
-                ui,
-                &FormFooter {
-                    form_salt: &self.salt,
-                    error: self.state.form_error.as_ref(),
-                    submit_label: self.submit_label.as_deref(),
-                    enabled: !self.state.submitting,
-                    submit: self.submit,
-                },
-            );
             // Enter in a field submits only through a submit control.
-            let attempted = clicked || (submit && self.submit) || requested;
+            let attempted = control == Some(true) || (submit && control.is_some()) || requested;
             if attempted {
                 // Edits through `FormUi::value` or a render that skipped `FieldCtx::changed` reach the rules here.
                 if !changed {
@@ -658,20 +677,4 @@ impl<'a, T: FormModel> Form<'a, T> {
 #[expect(clippy::disallowed_methods, reason = "one pass after a submit attempt")]
 fn repaint(ctx: &egui::Context) {
     ctx.request_repaint();
-}
-
-/// Form-level state for the footer renderer.
-#[derive(Clone, Debug)]
-#[non_exhaustive]
-pub struct FormFooter<'a> {
-    /// Form salt; renderers derive footer salts with [`KeyedSalt::child`].
-    pub form_salt: &'a KeyedSalt,
-    /// Form-level error to display, from [`FormState::form_error`].
-    pub error: Option<&'a ValidationError>,
-    /// App-supplied label; renderers fall back to their own.
-    pub submit_label: Option<&'a str>,
-    /// `false` while a submission is in flight.
-    pub enabled: bool,
-    /// [`Form::submit_control`]: `false` shows no submit control.
-    pub submit: bool,
 }

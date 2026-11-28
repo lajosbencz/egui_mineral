@@ -347,7 +347,7 @@ fn form_grid_places_typed_form_fields_in_its_columns() {
         (FormState::default(), Account::default()),
         |ui, (state, value): &mut (FormState, Account)| {
             Form::new("f", state, value).show(ui, |f| {
-                FormGrid::new("g").stack_below(StackBelow::Never).show_form(f, |f| {
+                f.within(FormGrid::new("g").stack_below(StackBelow::Never), |f| {
                     f.section("acct", "Account");
                     f.rest();
                 });

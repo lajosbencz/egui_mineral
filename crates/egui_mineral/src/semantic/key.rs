@@ -657,6 +657,14 @@ impl KeyedSalt {
         }
     }
 
+    // `child(key_part)`'s key over the salt of `(self, salt_part)`: an item keyed by its index, salted by its identity.
+    pub(crate) fn child_salted(&self, salt_part: IdSalt, key_part: impl KeySalt) -> Self {
+        Self {
+            salt: IdSalt::new((self.salt, salt_part)),
+            key: self.key.appended(&key_part, Join::Salt),
+        }
+    }
+
     /// [`Self::child`] with a keyed `part`, such as an item's own salt: keyed `<key>-<part key>`.
     #[must_use]
     pub fn join(&self, part: &KeyedSalt) -> Self {

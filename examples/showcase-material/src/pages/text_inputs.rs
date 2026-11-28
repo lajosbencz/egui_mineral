@@ -673,7 +673,7 @@ impl Signup {
     fn passwords_match(&self, v: &mut Validation<'_, Self>) {
         if self.password != self.confirm {
             v.error(
-                Self::CONFIRM,
+                Self::KEYS.confirm,
                 ValidationError::new("mismatch", "Passwords do not match"),
             );
         }

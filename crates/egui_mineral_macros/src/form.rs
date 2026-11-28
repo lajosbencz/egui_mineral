@@ -32,8 +32,8 @@ struct FieldAttrs {
     skip: bool,
     shape: Shape,
     show_if: Option<Expr>,
+    item_key: Option<Expr>,
     enabled_if: Option<Expr>,
-    section: Option<Expr>,
     // Kind options forwarded to `FieldSpec` methods: `masked` -> `.masked(true)`, `rows = 3` -> `.rows(3)`.
     options: Vec<(Ident, Expr)>,
 }
@@ -73,8 +73,8 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
         skip: false,
         shape: Shape::Leaf,
         show_if: None,
+        item_key: None,
         enabled_if: None,
-        section: None,
         options: Vec::new(),
     };
     for attr in attrs.iter().filter(|a| a.path().is_ident("form")) {
@@ -100,8 +100,8 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
                 "nested" => out.shape = Shape::Nested,
                 "list" => out.shape = Shape::List,
                 "show_if" => out.show_if = Some(meta.value()?.parse()?),
+                "key" => out.item_key = Some(meta.value()?.parse()?),
                 "enabled_if" => out.enabled_if = Some(meta.value()?.parse()?),
-                "section" => out.section = Some(meta.value()?.parse()?),
                 _ => {
                     let value = if meta.input.peek(syn::Token![=]) {
                         meta.value()?.parse()?
@@ -114,11 +114,14 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
             Ok(())
         })?;
     }
-    if out.skip && (out.show_if.is_some() || out.enabled_if.is_some() || out.section.is_some() || out.label.is_some()) {
+    if out.skip && (out.show_if.is_some() || out.enabled_if.is_some() || out.label.is_some()) {
         return Err(Error::new(
             span,
             "`skip` fields are not shown or checked; drop their other attributes",
         ));
+    }
+    if out.item_key.is_some() && out.shape != Shape::List {
+        return Err(Error::new(span, "`key` keys the items of a `list` field"));
     }
     if out.shape != Shape::Leaf
         && (out.required
@@ -164,23 +167,31 @@ fn shouty(kebab: &str) -> String {
     kebab.replace('-', "_").to_uppercase()
 }
 
+// Field of the generated keys struct.
+struct Key {
+    doc: String,
+    ident: Ident,
+    ty: TokenStream2,
+    init: TokenStream2,
+}
+
 // Generated items, collected field by field.
 #[derive(Default)]
 struct Out {
-    consts: Vec<TokenStream2>,
-    // Const names and keys taken so far.
+    keys: Vec<Key>,
+    // Keys taken so far.
     names: std::collections::HashSet<String>,
-    keys: std::collections::HashSet<String>,
     specs: Vec<TokenStream2>,
     checks: Vec<TokenStream2>,
     // Field index and its `show_index` statements.
     arms: Vec<(usize, TokenStream2)>,
     bounds: Vec<TokenStream2>,
-    sections: bool,
 }
 
 struct Ctx<'a> {
     form: TokenStream2,
+    // The form type with its generics.
+    ty: TokenStream2,
     // Generated bindings, unreachable from user expressions in attributes.
     v: Ident,
     f: Ident,
@@ -193,8 +204,7 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
     let (form, v, f, s) = (&cx.form, &cx.v, &cx.f, &cx.s);
     let raw = ident.to_string();
     let raw = raw.strip_prefix("r#").unwrap_or(&raw);
-    let konst = format_ident!("{}", raw.to_uppercase(), span = ident.span());
-    let (vis, fty) = (&field.vis, &field.ty);
+    let (fty, ty) = (&field.ty, &cx.ty);
     let doc = format!("Form field `{key}`.");
     let spec_fn = format_ident!("__form_spec_{}", raw);
     // A bare name is a core kind; a path names an app kind.
@@ -235,19 +245,20 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
             #form::FieldSpec::new(#label) #supporting #on #disabled #(#options)*
         }
     });
-    out.consts.push(quote! {
-        #[doc = #doc]
-        #vis const #konst: #form::FieldKey<Self, #fty, #kd> =
-            #form::FieldKey::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident, Self::#spec_fn);
+    out.keys.push(Key {
+        doc,
+        ident: ident.clone(),
+        ty: quote!(#form::FieldKey<#ty, #fty, #kd>),
+        init: quote!(#form::FieldKey::<#ty, #fty, #kd>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident, Self::#spec_fn)),
     });
     let required = a.required.then(|| quote!(.required()));
     let checks = a.checks.iter().map(|c| quote_spanned!(c.span()=> .check(#c)));
-    let check = quote!(#v.field(Self::#konst) #required #(#checks)*;);
+    let check = quote!(#v.field(Self::KEYS.#ident) #required #(#checks)*;);
     out.checks.push(match &a.enabled_if {
         Some(e) => quote_spanned!(e.span()=> if (#e)(self) { #check }),
         None => check,
     });
-    out.arms.push((i, quote!(#f.show(Self::#konst);)));
+    out.arms.push((i, quote!(#f.show(Self::KEYS.#ident);)));
     out.bounds.push(quote!(__K: #form::FieldWidget<#kd, #fty>));
 }
 
@@ -261,78 +272,60 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
     let raw = ident.to_string();
     let raw = raw.strip_prefix("r#").unwrap_or(&raw);
     let key = a.rename.as_ref().map_or_else(|| kebab(raw), LitStr::value);
-    let konst = format_ident!("{}", raw.to_uppercase(), span = ident.span());
-    if !out.names.insert(konst.to_string()) {
-        return Err(Error::new(
-            ident.span(),
-            format!("another field also generates `{konst}`"),
-        ));
-    }
-    if !out.keys.insert(key.clone()) {
+    if !out.names.insert(key.clone()) {
         return Err(Error::new(
             ident.span(),
             format!("another field is also keyed `{key}`; `rename` one"),
         ));
     }
-    let (vis, fty) = (&field.vis, &field.ty);
+    let fty = &field.ty;
+    let ty = &cx.ty;
     let doc = format!("Form field `{key}`.");
     let i = *index;
     *index = index.saturating_add(1);
     match a.shape {
         Shape::Leaf => leaf(out, cx, field, ident, &a, &key, i),
         Shape::Nested => {
-            out.consts.push(quote! {
-                #[doc = #doc]
-                #vis const #konst: #form::NestedKey<Self, #fty> =
-                    #form::NestedKey::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident);
+            out.keys.push(Key {
+                doc,
+                ident: ident.clone(),
+                ty: quote!(#form::NestedKey<#ty, #fty>),
+                init: quote!(#form::NestedKey::<#ty, #fty>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident)),
             });
-            out.checks.push(quote!(#v.nested(Self::#konst);));
-            out.arms.push((i, quote!(#f.nested(Self::#konst, |#f| #f.rest());)));
+            out.checks.push(quote!(#v.nested(Self::KEYS.#ident);));
+            out.arms
+                .push((i, quote!(#f.nested(Self::KEYS.#ident, |#f| #f.rest());)));
             out.bounds.push(quote!(#fty: #form::FormFields<__K>));
         }
         Shape::List => {
             let item = list_item(fty).ok_or_else(|| Error::new(fty.span(), "`list` fields must be `Vec<Item>`"))?;
-            out.consts.push(quote! {
-                #[doc = #doc]
-                #vis const #konst: #form::ListKey<Self, #item> =
-                    #form::ListKey::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident);
+            let keyed = a
+                .item_key
+                .as_ref()
+                .map(|k| quote_spanned!(k.span()=> .keyed(|#s| #form::item_salt((#k)(#s)))));
+            out.keys.push(Key {
+                doc,
+                ident: ident.clone(),
+                ty: quote!(#form::ListKey<#ty, #item>),
+                init: quote!(#form::ListKey::<#ty, #item>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident) #keyed),
             });
-            out.checks.push(quote!(#v.each(Self::#konst);));
-            out.arms.push((i, quote!(#f.list(Self::#konst, |#f, _| #f.rest());)));
+            out.checks.push(quote!(#v.each(Self::KEYS.#ident);));
+            out.arms
+                .push((i, quote!(#f.list(Self::KEYS.#ident, |#f, _| #f.rest());)));
             out.bounds.push(quote!(#item: #form::FormFields<__K>));
         }
     }
-    guard(out, cx, &a, &key);
+    guard(out, &a);
     Ok(())
 }
 
-// Wraps the field's last check and arm in its `show_if` and heads its arm with its `section`.
-fn guard(out: &mut Out, cx: &Ctx<'_>, a: &FieldAttrs, key: &str) {
-    let f = &cx.f;
-    let (Some(check), Some(arm)) = (out.checks.pop(), out.arms.pop()) else {
+// Adds the field's `show_if` to its key.
+fn guard(out: &mut Out, a: &FieldAttrs) {
+    let (Some(e), Some(key)) = (&a.show_if, out.keys.last_mut()) else {
         return;
     };
-    let section = a.section.as_ref().map(|title| {
-        let salt = format!("{key}-section");
-        quote_spanned!(title.span()=> #f.section(#salt, #title);)
-    });
-    if section.is_some() && !out.sections {
-        out.sections = true;
-        let form = &cx.form;
-        out.bounds.push(quote!(__K: #form::FormKit));
-    }
-    let (index, body) = arm;
-    // The heading stays when its first field is hidden: it heads the fields after it too.
-    if let Some(e) = &a.show_if {
-        out.checks.push(quote_spanned!(e.span()=> if (#e)(self) { #check }));
-        out.arms.push((
-            index,
-            quote_spanned!(e.span()=> #section if (#e)(&*#f.value()) { #body }),
-        ));
-    } else {
-        out.checks.push(check);
-        out.arms.push((index, quote!(#section #body)));
-    }
+    let init = &key.init;
+    key.init = quote_spanned!(e.span()=> #init.show_if(#e));
 }
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
@@ -345,8 +338,10 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
     };
     let attrs = type_attrs(&input.attrs)?;
     let root = attrs.root.clone().unwrap_or_else(crate::host);
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     let cx = Ctx {
         form: quote!(#root::form),
+        ty: quote!(#ty #ty_generics),
         v: Ident::new("v", Span::mixed_site()),
         f: Ident::new("f", Span::mixed_site()),
         s: Ident::new("s", Span::mixed_site()),
@@ -362,27 +357,46 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
         field(&mut out, &cx, f, &mut index)?;
     }
     let Out {
-        consts,
+        keys,
         names: _,
-        keys: _,
         specs,
         checks,
         arms,
         bounds,
-        sections: _,
     } = out;
     let (indices, bodies): (Vec<_>, Vec<_>) = arms.into_iter().unzip();
     let (form, v, f) = (&cx.form, &cx.v, &cx.f);
     let type_checks = attrs.checks.iter().map(|c| quote_spanned!(c.span()=> (#c)(self, #v);));
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let keys_ty = format_ident!("{}FormKeys", ty);
+    let vis = &input.vis;
+    let keys_doc = format!("Form keys of [`{ty}`], one per form field, named as the field; `{ty}::KEYS` holds them.");
+    let key_docs = keys.iter().map(|k| &k.doc);
+    let key_idents: Vec<_> = keys.iter().map(|k| &k.ident).collect();
+    let key_tys = keys.iter().map(|k| &k.ty);
+    let key_inits = keys.iter().map(|k| &k.init);
+    let generics = &input.generics;
     let mut kit_generics = input.generics.clone();
     kit_generics.params.push(syn::parse_quote!(__K));
     let (kit_impl, _, _) = kit_generics.split_for_impl();
     let predicates = where_clause.map(|w| &w.predicates);
     Ok(quote! {
+        #[doc = #keys_doc]
+        #vis struct #keys_ty #generics #where_clause {
+            #(
+                #[doc = #key_docs]
+                pub #key_idents: #key_tys,
+            )*
+            #[doc(hidden)]
+            pub __marker: ::core::marker::PhantomData<fn() -> #ty #ty_generics>,
+        }
+
         #[automatically_derived]
         impl #impl_generics #ty #ty_generics #where_clause {
-            #(#consts)*
+            /// Form keys of the fields.
+            #vis const KEYS: #keys_ty #ty_generics = #keys_ty {
+                #(#key_idents: #key_inits,)*
+                __marker: ::core::marker::PhantomData,
+            };
             #(#specs)*
         }
 

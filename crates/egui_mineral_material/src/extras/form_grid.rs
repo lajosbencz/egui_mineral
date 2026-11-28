@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use egui::{Align, Rangef, Rect, Response, Sense, WidgetInfo, pos2, vec2};
 use egui_mineral::{
-    form::{FieldPlacement, FormRow, FormUi, LabelSlot, PlaceRender},
+    form::{Cell, Container, FormRow, LabelSlot, PlaceRender, Placement},
     layout::{FormRows, StackBelow},
     semantic::{KeySalt, KeyedSalt, StableId},
     widget::{AsResponse, MineralUi},
@@ -20,7 +20,7 @@ const LABEL_FONT: TypeScale = TypeScale::BodyLarge;
 /// and full-width rows; below the first [`layout::breakpoint`](egui_mineral::layout::breakpoint) labels stack
 /// above their controls. Each control is labelled by its row label in the accessibility tree. Non-MD3.
 #[derive(Clone, Debug)]
-#[must_use = "show with FormGrid::show or FormGrid::show_form"]
+#[must_use = "show with FormGrid::show or FormUi::within"]
 pub struct FormGrid {
     salt: KeyedSalt,
     stack: StackBelow,
@@ -60,15 +60,16 @@ impl FormGrid {
         rows.end(rt.ctx());
         r
     }
+}
 
-    /// Places the fields `add` shows in `form` as grid rows; [`FormUi::section`](egui_mineral::form::FormUi::section)
-    /// adds headings.
-    pub fn show_form<'s, T, R>(
+/// Grid of form fields, placed with [`FormUi::within`](egui_mineral::form::FormUi::within);
+/// [`FormUi::section`](egui_mineral::form::FormUi::section) adds headings.
+impl Container<Material> for FormGrid {
+    fn contain<R>(
         self,
-        form: &mut FormUi<'_, '_, 's, Material, T>,
-        add: impl FnOnce(&mut FormUi<'_, '_, 's, Material, T>) -> R,
+        ui: &mut MineralUi<'_, Material>,
+        body: impl FnOnce(&mut MineralUi<'_, Material>, &mut dyn Placement<Material>) -> R,
     ) -> R {
-        let ui = form.ui();
         let rt = ui.rt();
         let id = ui.make_persistent_id(self.salt.id_salt());
         let mut place = GridPlacement(FormRows::begin(
@@ -78,7 +79,7 @@ impl FormGrid {
             ui.available_width(),
             self.stack,
         ));
-        let r = form.placed(&mut place, add);
+        let r = ui.push_id(self.salt.id_salt(), |ui| body(ui, &mut place)).inner;
         place.0.end(rt.ctx());
         r
     }
@@ -212,11 +213,12 @@ fn link(name: &Response, label: &str, control: &impl AsResponse) {
     control.as_response().clone().labelled_by(name.id);
 }
 
-impl FieldPlacement<Material> for GridPlacement {
+impl Placement<Material> for GridPlacement {
     fn place(
         &mut self,
         ui: &mut MineralUi<'_, Material>,
         row: FormRow<'_>,
+        _cell: Cell,
         render: PlaceRender<'_, Material>,
     ) -> Response {
         self.lay(ui, row, render)
