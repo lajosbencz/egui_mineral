@@ -5,7 +5,11 @@ use super::{
     Label, LabelSlot, ListKey, NestedKey, NumberOptions, Report, TextOptions, ValidateOn, ValidationError,
     input::Choices,
 };
-use crate::{range::RangeModel, semantic::KeyedSalt, widget::MineralUi};
+use crate::{
+    range::RangeModel,
+    semantic::{KeySalt, KeyedSalt, StableId},
+    widget::MineralUi,
+};
 
 /// Presentation of one field of type `V` shown as kind `Kd`: label, help text, when its shown error updates, and the
 /// options of its kind. Its rules live on the [`FormModel`].
@@ -14,6 +18,8 @@ pub struct FieldSpec<V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kind> 
     label: Label,
     supporting: Option<Label>,
     validate_on: ValidateOn,
+    disabled: bool,
+    commit_on_submit: bool,
     options: Kd::Options,
 }
 
@@ -26,6 +32,8 @@ where
             label: self.label.clone(),
             supporting: self.supporting.clone(),
             validate_on: self.validate_on,
+            disabled: self.disabled,
+            commit_on_submit: self.commit_on_submit,
             options: self.options.clone(),
         }
     }
@@ -40,6 +48,8 @@ where
             .field("label", &self.label)
             .field("supporting", &self.supporting)
             .field("validate_on", &self.validate_on)
+            .field("disabled", &self.disabled)
+            .field("commit_on_submit", &self.commit_on_submit)
             .field("options", &self.options)
             .finish()
     }
@@ -52,6 +62,8 @@ impl<V: FieldInput, Kd: FieldKind<V>> FieldSpec<V, Kd> {
             label: label.into(),
             supporting: None,
             validate_on: ValidateOn::default(),
+            disabled: false,
+            commit_on_submit: false,
             options: Kd::Options::default(),
         }
     }
@@ -71,6 +83,16 @@ impl<V: FieldInput, Kd: FieldKind<V>> FieldSpec<V, Kd> {
         self.validate_on
     }
 
+    /// Value of [`Self::disabled`].
+    pub fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    /// Value of [`Self::commit_on_submit`].
+    pub fn commits_on_submit(&self) -> bool {
+        self.commit_on_submit
+    }
+
     /// Options of the field's kind.
     pub fn options(&self) -> &Kd::Options {
         &self.options
@@ -85,6 +107,19 @@ impl<V: FieldInput, Kd: FieldKind<V>> FieldSpec<V, Kd> {
     /// Defaults to [`ValidateOn::Blur`].
     pub fn validate_on(mut self, validate_on: ValidateOn) -> Self {
         self.validate_on = validate_on;
+        self
+    }
+
+    /// Greys out the input and ignores edits; default `false`.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Typed text reaches the value, and reports one edit, on Enter or focus loss instead of per keystroke; Escape
+    /// restores it. Kinds without typing ignore it. Default `false`.
+    pub fn commit_on_submit(mut self, commit_on_submit: bool) -> Self {
+        self.commit_on_submit = commit_on_submit;
         self
     }
 }
@@ -118,9 +153,27 @@ impl<V: FieldInput, T, Kd: FieldKind<V, Options = Choices<T>>> FieldSpec<V, Kd> 
 }
 
 impl<V: FieldInput, Kd: FieldKind<V, Options = NumberOptions>> FieldSpec<V, Kd> {
-    /// Bounds and step of the number.
+    /// Bounds, scale and step of the number.
     pub fn range(mut self, range: impl Into<RangeModel>) -> Self {
         self.options.range = Some(range.into());
+        self
+    }
+
+    /// Value grid over [`Self::range`]; a `step` that is not finite and > 0 is ignored.
+    pub fn step(mut self, step: f64) -> Self {
+        self.options.step = crate::kit::sanitize::finite(step, "FieldSpec step");
+        self
+    }
+
+    /// Fraction digits shown and kept, over [`Self::range`].
+    pub fn decimals(mut self, decimals: u8) -> Self {
+        self.options.decimals = Some(decimals);
+        self
+    }
+
+    /// Unit text after the value, e.g. `mm`.
+    pub fn suffix(mut self, suffix: impl Into<Label>) -> Self {
+        self.options.suffix = Some(suffix.into());
         self
     }
 }
@@ -135,6 +188,7 @@ pub struct FieldCtx<'a, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kin
     value: &'a mut V,
     state: &'a mut FieldState,
     required: bool,
+    mixed: bool,
     refresh: bool,
     changed: bool,
     submit: bool,
@@ -173,6 +227,22 @@ impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
         self.required
     }
 
+    /// [`FieldSpec::disabled`]: kits grey out the input.
+    pub fn disabled(&self) -> bool {
+        self.spec.disabled
+    }
+
+    /// Listed in [`Form::mixed`](struct@super::Form): kits show the input blank or indeterminate until an edit
+    /// sets one value.
+    pub fn mixed(&self) -> bool {
+        self.mixed
+    }
+
+    /// "Mixed" in the active locale while [`Self::mixed`], for an input's placeholder.
+    pub fn mixed_hint(&self, i18n: &crate::i18n::I18n) -> Option<String> {
+        self.mixed.then(|| i18n.tr(crate::i18n::msg::FORM_MIXED))
+    }
+
     /// Where the field shows its label; [`LabelSlot::Own`] outside a [`FieldPlacement`].
     pub fn label_slot(&self) -> LabelSlot {
         self.slot
@@ -181,6 +251,20 @@ impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
     /// Bound value; call [`Self::changed`] after an edit.
     pub fn value(&mut self) -> &mut V {
         self.value
+    }
+
+    /// `render` on the bound value, or on `blank()` while [`Self::mixed`] so the input shows no value; `render`
+    /// returns whether it changed the value, and a changed `blank()` becomes the bound value.
+    pub fn with_value<R>(&mut self, blank: impl FnOnce() -> V, render: impl FnOnce(&mut V) -> (R, bool)) -> (R, bool) {
+        if !self.mixed {
+            return render(self.value);
+        }
+        let mut stand_in = blank();
+        let (r, changed) = render(&mut stand_in);
+        if changed {
+            *self.value = stand_in;
+        }
+        (r, changed)
     }
 
     /// Call after an edit: marks dirty and drops a server error, which the edit answers; the shown error updates
@@ -229,8 +313,14 @@ pub trait FieldWidget<Kd: FieldKind<V>, V: FieldInput>: Sized {
     fn show(ui: &mut MineralUi<'_, Self>, field: &mut FieldCtx<'_, V, Kd>) -> egui::Response;
 }
 
-/// Declared fields of a form value, rendered in order by [`FormUi::rest`]; implemented by `#[derive(Form)]` and
-/// [`DynForm`](super::DynForm).
+/// Form chrome of a stylekit besides its [`FieldWidget`]s.
+pub trait FormKit: Sized {
+    /// Heading of a form section with the agent `key`, e.g. from [`FormUi::section`].
+    fn section(ui: &mut MineralUi<'_, Self>, key: StableId, title: &str) -> egui::Response;
+}
+
+/// Declared fields of a form value, rendered in order by [`FormUi::rest`]; implemented by `#[derive(Form)]`,
+/// [`DynForm`](super::DynForm), app derives or by hand. Indices are the [`FieldKey`] indices, `0..field_count`.
 pub trait FormFields<K>: FormModel {
     /// Number of declared fields.
     fn field_count(&self) -> usize;
@@ -246,7 +336,11 @@ pub(super) struct Pass<'p, 's, K> {
     pub(super) report: &'p Report,
     pub(super) seen: Vec<Id>,
     pub(super) refreshed: Vec<Id>,
-    pub(super) changed: bool,
+    // Shown fields a `FormUi::filtered` left out: kept, but hidden to the form error.
+    pub(super) filtered: Vec<Id>,
+    pub(super) edits: Vec<FieldPath>,
+    pub(super) mixed: &'p [FieldPath],
+    pub(super) filter: Option<&'p mut dyn FnMut(&str) -> bool>,
     pub(super) submit: bool,
     pub(super) placement: Option<&'p mut dyn FieldPlacement<K>>,
 }
@@ -263,9 +357,14 @@ impl<K> Pass<'_, '_, K> {
         if self.seen.contains(&id) {
             crate::kit::sanitize::report(format_args!("form field {path:?} shown twice in one pass"));
         }
-        self.seen.push(id);
         let i18n = self.ui.i18n();
         let label = spec.label().text(i18n);
+        if self.filter.as_mut().is_some_and(|keep| !keep(&label)) {
+            self.filtered.push(id);
+            let id = super::field_id(&self.salt.join(path.salt()));
+            return self.ui.interact(egui::Rect::NOTHING, id, egui::Sense::hover());
+        }
+        self.seen.push(id);
         let supporting = spec.supporting_label().and_then(|l| l.optional(i18n));
         let required = self.report.required_id(id);
         let state = self.state.fields.entry(id).or_default();
@@ -278,6 +377,7 @@ impl<K> Pass<'_, '_, K> {
             value,
             state,
             required,
+            mixed: self.mixed.contains(path),
             refresh: false,
             changed: false,
             submit: false,
@@ -301,7 +401,9 @@ impl<K> Pass<'_, '_, K> {
         if ctx.refresh {
             self.refreshed.push(id);
         }
-        self.changed |= ctx.changed;
+        if ctx.changed {
+            self.edits.push(path.clone());
+        }
         self.submit |= ctx.submit;
         response
     }
@@ -437,6 +539,42 @@ impl<'p, 's, K, T> FormUi<'_, 'p, 's, K, T> {
         placement: &mut dyn FieldPlacement<K>,
         add: impl FnOnce(&mut FormUi<'_, '_, 's, K, T>) -> R,
     ) -> R {
+        self.scoped(Some(placement), None, add)
+    }
+
+    /// Shows only the fields whose label in the active locale `keep` accepts, e.g. a settings search, replacing an
+    /// outer filter; hidden fields keep their state and rules, and [`Self::section`] headings are left out.
+    pub fn filtered<R>(
+        &mut self,
+        keep: &mut dyn FnMut(&str) -> bool,
+        add: impl FnOnce(&mut FormUi<'_, '_, 's, K, T>) -> R,
+    ) -> R {
+        self.scoped(None, Some(keep), add)
+    }
+
+    // `None` keeps the outer placement or filter.
+    fn scoped<R>(
+        &mut self,
+        placement: Option<&mut dyn FieldPlacement<K>>,
+        filter: Option<&mut dyn FnMut(&str) -> bool>,
+        add: impl FnOnce(&mut FormUi<'_, '_, 's, K, T>) -> R,
+    ) -> R {
+        let placement: Option<&mut dyn FieldPlacement<K>> = match placement {
+            Some(p) => Some(&mut *p),
+            None => self
+                .pass
+                .placement
+                .as_deref_mut()
+                .map(|p| p as &mut dyn FieldPlacement<K>),
+        };
+        let filter: Option<&mut dyn FnMut(&str) -> bool> = match filter {
+            Some(f) => Some(&mut *f),
+            None => self
+                .pass
+                .filter
+                .as_deref_mut()
+                .map(|f| f as &mut dyn FnMut(&str) -> bool),
+        };
         let mut pass = Pass {
             ui: &mut *self.pass.ui,
             salt: self.pass.salt,
@@ -444,9 +582,12 @@ impl<'p, 's, K, T> FormUi<'_, 'p, 's, K, T> {
             report: self.pass.report,
             seen: std::mem::take(&mut self.pass.seen),
             refreshed: std::mem::take(&mut self.pass.refreshed),
-            changed: false,
+            filtered: std::mem::take(&mut self.pass.filtered),
+            edits: std::mem::take(&mut self.pass.edits),
+            mixed: self.pass.mixed,
+            filter,
             submit: false,
-            placement: Some(placement),
+            placement,
         };
         let mut nested = FormUi {
             pass: &mut pass,
@@ -459,15 +600,30 @@ impl<'p, 's, K, T> FormUi<'_, 'p, 's, K, T> {
         let Pass {
             seen,
             refreshed,
-            changed,
+            filtered,
+            edits,
             submit,
             ..
         } = pass;
         self.pass.seen = seen;
         self.pass.refreshed = refreshed;
-        self.pass.changed |= changed;
+        self.pass.filtered = filtered;
+        self.pass.edits = edits;
         self.pass.submit |= submit;
         r
+    }
+
+    /// Heading of the fields that follow, keyed `<form salt>-<salt>`; left out inside [`Self::filtered`].
+    pub fn section(&mut self, salt: impl KeySalt, title: impl Into<Label>) -> Option<egui::Response>
+    where
+        K: FormKit,
+    {
+        if self.pass.filter.is_some() {
+            return None;
+        }
+        let key = StableId::of(self.form_salt(), salt);
+        let title = title.into().text(self.pass.ui.i18n());
+        Some(self.row(FormRow::Section, |ui, _| K::section(ui, key, &title)))
     }
 
     /// Non-field `row` laid out by the placement, e.g. a heading or content spanning the form; `add` shows it,

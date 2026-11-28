@@ -333,7 +333,7 @@ fn form_grid_stacks_fields_vertically_when_narrow() {
 #[test]
 fn form_grid_places_typed_form_fields_in_its_columns() {
     use egui_mineral::form::{Form, FormState};
-    use egui_mineral_fluent::inputs::{FormExt, FormUiExt};
+    use egui_mineral_fluent::inputs::FormExt;
 
     #[derive(Default, Form)]
     struct Account {

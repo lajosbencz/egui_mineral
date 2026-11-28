@@ -36,6 +36,10 @@
 //! a field's kind pass through to [`FieldSpec`] methods (`masked`, `rows = 3`, `choices = ROLES`,
 //! `range = 0.0..=50.0`), with `self` in scope for options computed from the value.
 //!
+//! Forms that apply each edit at once (inspectors, settings) drop the submit control
+//! ([`Form::submit_control`]) and read [`FormResponse::edits`]; [`FieldSpec::commit_on_submit`] makes typed text
+//! one edit per Enter or focus loss, and [`Form::mixed`] shows fields standing for several differing values.
+//!
 //! Forms that arrive as data at runtime (plugin or server forms) use [`DynForm`]: keyed [`DynCell`]s of the core
 //! kinds, driven by the same [`Form`](struct@Form), [`FormState`], validators and kit [`FieldWidget`]s. A kit lists
 //! the kinds it renders in [`DynWidgets::WIDGETS`]; [`DynForm::unsupported`] finds the fields it cannot show.
@@ -80,13 +84,16 @@ pub use dynamic::{DynCell, DynField, DynForm, DynInput, DynRender, DynTable, Dyn
 ///   [`FieldKind`]; default the value type's [`FieldInput::Kind`].
 /// - `nested`: a nested `Form` value; `list`: a `Vec` of `Form` values.
 /// - `rename = "key"`, `skip`.
+/// - `show_if = path`: `fn(&Self) -> bool`; while `false` the field is neither shown by [`FormUi::rest`] nor
+///   checked. `enabled_if = path`: likewise, `false` greys it out ([`FieldSpec::disabled`]) and skips its checks.
+/// - `section = expr`: [`FormUi::section`] heading ([`Label`]) shown before the field by [`FormUi::rest`].
 /// - any other `name` or `name = expr`: the [`FieldSpec`] option method of the kind, `.name(true)` or
 ///   `.name(expr)` (`masked`, `rows = 3`, `choices = ROLES`, `range = 0.0..=50.0`); `self` is the form value.
 pub use egui_mineral_macros::Form;
 pub use input::{Blank, Choices, FieldInput, FieldKind, Label, NumberOptions, TextOptions, kind};
 pub use model::{FieldCheck, FieldKey, FieldPath, FormModel, KeyName, ListKey, NestedKey, Report, Validation};
 pub use placement::{FieldPlacement, FormRow, LabelSlot, PlaceRender};
-pub use ui::{FieldCtx, FieldSpec, FieldWidget, FormFields, FormUi};
+pub use ui::{FieldCtx, FieldSpec, FieldWidget, FormFields, FormKit, FormUi};
 pub use validators::{MaxLength, MinLength, NumberRange, Required};
 
 /// Field or form error; [`Self::message`] resolves the text for display. Built with [`Self::new`] or
@@ -374,10 +381,15 @@ impl FormState {
 
     // Keeps the fields the rules check or the pass showed, stores the rule results, and updates shown errors: on
     // a `refreshed` field, and on every field showing a rule error so a fix elsewhere (a cross-field rule) clears it.
-    fn sync(&mut self, report: &Report, seen: &[Id], refreshed: &[Id]) {
+    fn sync(&mut self, report: &Report, seen: &[Id], filtered: &[Id], refreshed: &[Id]) {
         let checked = report.checked();
-        self.fields
-            .retain(|id, f| seen.contains(id) || checked.iter().any(|p| p.id() == *id) || f.external || f.pending);
+        self.fields.retain(|id, f| {
+            seen.contains(id)
+                || filtered.contains(id)
+                || checked.iter().any(|p| p.id() == *id)
+                || f.external
+                || f.pending
+        });
         for path in checked {
             self.fields.entry(path.id()).or_default().path = Some(path.clone());
         }
@@ -442,6 +454,18 @@ pub struct FormResponse<R = ()> {
     pub submitted: bool,
     /// On a rejected submit: the first field in check order with an error, e.g. to switch to its wizard step.
     pub first_invalid: Option<FieldPath>,
+    /// Fields the user edited this pass, in show order: once per commit for
+    /// [`FieldSpec::commit_on_submit`] text, else per edit. Apps that apply each change at once (inspectors,
+    /// settings) map them to their own edit or undo records.
+    pub edits: Vec<FieldPath>,
+}
+
+impl<R> FormResponse<R> {
+    /// `path` is in [`Self::edits`].
+    pub fn edited(&self, path: impl Into<FieldPath>) -> bool {
+        let path = path.into();
+        self.edits.contains(&path)
+    }
 }
 
 /// Form driver over the app's value `T`: validation timing, submit and error state in a [`FormState`].
@@ -454,6 +478,8 @@ pub struct Form<'a, T> {
     submit_label: Option<String>,
     locale: Option<Arc<dyn LocaleFormat>>,
     pending: bool,
+    mixed: &'a [FieldPath],
+    submit: bool,
 }
 
 crate::kit::opaque_debug!(Form<'_, T>);
@@ -470,7 +496,23 @@ impl<'a, T: FormModel> Form<'a, T> {
             submit_label: None,
             locale: None,
             pending: false,
+            mixed: &[],
+            submit: true,
         }
+    }
+
+    /// Fields whose value stands for several differing values, e.g. of a multi-object selection; their inputs
+    /// show blank or indeterminate ([`FieldCtx::mixed`]).
+    pub fn mixed(mut self, fields: &'a [FieldPath]) -> Self {
+        self.mixed = fields;
+        self
+    }
+
+    /// `false` leaves out the submit control, for forms whose edits apply at once ([`FormResponse::edits`]); the
+    /// form error still shows. Default `true`.
+    pub fn submit_control(mut self, submit: bool) -> Self {
+        self.submit = submit;
+        self
     }
 
     /// Parses locale-formatted input in validators instead of [`I18n::format`](i18n::I18n::format).
@@ -551,7 +593,10 @@ impl<'a, T: FormModel> Form<'a, T> {
                 report: &start,
                 seen: Vec::new(),
                 refreshed: Vec::new(),
-                changed: false,
+                filtered: Vec::new(),
+                edits: Vec::new(),
+                mixed: self.mixed,
+                filter: None,
                 submit: false,
                 placement: None,
             };
@@ -564,12 +609,14 @@ impl<'a, T: FormModel> Form<'a, T> {
             let ui::Pass {
                 seen,
                 refreshed,
-                changed,
+                filtered,
+                edits,
                 submit,
                 ..
             } = pass;
+            let changed = !edits.is_empty();
             let mut report = if changed { self.report(locale.as_ref()) } else { start };
-            self.state.sync(&report, &seen, &refreshed);
+            self.state.sync(&report, &seen, &filtered, &refreshed);
             let clicked = footer(
                 ui,
                 &FormFooter {
@@ -577,14 +624,16 @@ impl<'a, T: FormModel> Form<'a, T> {
                     error: self.state.form_error.as_ref(),
                     submit_label: self.submit_label.as_deref(),
                     enabled: !self.state.submitting,
+                    submit: self.submit,
                 },
             );
-            let attempted = clicked || submit || requested;
+            // Enter in a field submits only through a submit control.
+            let attempted = clicked || (submit && self.submit) || requested;
             if attempted {
                 // Edits through `FormUi::value` or a render that skipped `FieldCtx::changed` reach the rules here.
                 if !changed {
                     report = self.report(locale.as_ref());
-                    self.state.sync(&report, &seen, &[]);
+                    self.state.sync(&report, &seen, &filtered, &[]);
                 }
                 repaint(ui.ctx());
             }
@@ -592,14 +641,15 @@ impl<'a, T: FormModel> Form<'a, T> {
             let first_invalid = (attempted && !submitted)
                 .then(|| report.first_invalid().cloned())
                 .flatten();
-            (inner, submitted, first_invalid)
+            (inner, submitted, first_invalid, edits)
         });
-        let (inner, submitted, first_invalid) = scope.inner;
+        let (inner, submitted, first_invalid, edits) = scope.inner;
         FormResponse {
             response: scope.response,
             inner,
             submitted,
             first_invalid,
+            edits,
         }
     }
 }
@@ -622,4 +672,6 @@ pub struct FormFooter<'a> {
     pub submit_label: Option<&'a str>,
     /// `false` while a submission is in flight.
     pub enabled: bool,
+    /// [`Form::submit_control`]: `false` shows no submit control.
+    pub submit: bool,
 }

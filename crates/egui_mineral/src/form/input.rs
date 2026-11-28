@@ -1,5 +1,7 @@
 use std::borrow::Cow;
 
+use egui::emath::Numeric;
+
 use crate::{
     date::Date,
     i18n::{I18n, IntoMessage, Message},
@@ -152,11 +154,33 @@ impl<T> Choices<T> {
 }
 
 /// Options of a number field.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct NumberOptions {
-    /// Bounds and step; `None` is the stylekit's default.
+    /// Bounds, scale and step; `None` spans the value type.
     pub range: Option<RangeModel>,
+    /// Step over [`Self::range`].
+    pub step: Option<f64>,
+    /// Fraction digits shown, over [`Self::range`].
+    pub decimals: Option<u8>,
+    /// Unit text after the value, e.g. `mm`.
+    pub suffix: Option<Label>,
+}
+
+impl NumberOptions {
+    /// [`Self::range`], else the span of `N`, with [`Self::step`] and [`Self::decimals`] applied.
+    pub fn range_for<N: Numeric>(&self) -> RangeModel {
+        let mut range = self
+            .range
+            .unwrap_or_else(|| RangeModel::new(N::MIN.to_f64(), N::MAX.to_f64()));
+        if let Some(step) = self.step {
+            range = range.step(step);
+        }
+        if let Some(digits) = self.decimals {
+            range = range.fraction_digits(digits);
+        }
+        range
+    }
 }
 
 impl FieldKind<String> for kind::Text {
@@ -238,6 +262,10 @@ macro_rules! number_input {
         }
 
         impl FieldKind<$t> for kind::Slider {
+            type Options = NumberOptions;
+        }
+
+        impl FieldKind<Option<$t>> for kind::Number {
             type Options = NumberOptions;
         }
 

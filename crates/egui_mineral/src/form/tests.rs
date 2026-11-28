@@ -533,3 +533,231 @@ fn dynamic_form_lists_the_kinds_a_kit_does_not_render() {
     assert_eq!(missing, ["level", "tags"]);
     assert_eq!(form.unsupported::<TestKit>().count(), 0);
 }
+
+impl FormKit for TestKit {
+    fn section(ui: &mut MineralUi<'_, Self>, _: crate::semantic::StableId, title: &str) -> egui::Response {
+        SHOWN.with_borrow_mut(|s| s.push(("section".into(), title.to_owned(), false)));
+        ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
+    }
+}
+
+#[derive(Default, Form)]
+struct Probe {
+    detector: bool,
+    #[form(section = "Detection", show_if = Self::is_detector, required)]
+    threshold: String,
+    #[form(enabled_if = Self::is_detector, check = MinLength(2))]
+    note: String,
+    #[form(kind = Number, step = 0.5, decimals = 2, suffix = "mm", commit_on_submit)]
+    size: Option<f64>,
+}
+
+impl Probe {
+    fn is_detector(&self) -> bool {
+        self.detector
+    }
+}
+
+#[test]
+fn conditions_gate_fields_and_their_rules() {
+    let mut p = Probe {
+        note: "x".into(),
+        ..Probe::default()
+    };
+    assert!(
+        p.report(&en_us()).is_valid(),
+        "hidden and disabled fields skip their rules"
+    );
+    assert!(Probe::NOTE.spec(&p).is_disabled());
+    p.detector = true;
+    let r = p.report(&en_us());
+    assert!(r.error(Probe::THRESHOLD).is_some() && r.error(Probe::NOTE).is_some());
+    assert!(!Probe::NOTE.spec(&p).is_disabled());
+
+    let size = Probe::SIZE.spec(&p);
+    assert!(size.commits_on_submit());
+    assert_eq!(size.options().suffix, Some(Label::from("mm")));
+    let range = size.options().range_for::<f64>();
+    assert_eq!((range.step_size(), range.fraction_digit_count()), (Some(0.5), Some(2)));
+}
+
+#[derive(Default)]
+struct Live {
+    state: FormState,
+    value: Probe,
+    query: Option<&'static str>,
+    mixed: Vec<FieldPath>,
+    type_note: Option<&'static str>,
+    edits: Vec<FieldPath>,
+    saw_mixed: Vec<bool>,
+}
+
+fn live_fields(f: &mut FormUi<'_, '_, '_, TestKit, Probe>, saw: &mut Vec<bool>, typed: Option<&str>) {
+    f.custom(Probe::NOTE, |ui, c| {
+        saw.push(c.mixed());
+        let ((), changed) = c.with_value(String::new, |v| {
+            if let Some(t) = typed {
+                v.push_str(t);
+            }
+            ((), typed.is_some())
+        });
+        if changed {
+            c.changed();
+        }
+        record(ui, c)
+    });
+    f.rest();
+}
+
+fn live(ui: &mut MineralUi<'_, TestKit>, app: &mut Live) {
+    let typed = app.type_note.take();
+    let query = app.query;
+    let mut saw = Vec::new();
+    let r = Form::new("f", &mut app.state, &mut app.value)
+        .mixed(&app.mixed)
+        .submit_control(false)
+        .show_with(
+            ui,
+            |f| match query {
+                Some(q) => f.filtered(&mut |label| label.contains(q), |f| live_fields(f, &mut saw, typed)),
+                None => live_fields(f, &mut saw, typed),
+            },
+            |_, footer| {
+                assert!(!footer.submit, "the footer is told to leave out the submit control");
+                false
+            },
+        );
+    app.edits = r.edits;
+    app.saw_mixed = saw;
+}
+
+#[test]
+fn live_form_reports_edits_mixed_values_and_filters_labels() {
+    let mut h = harness(live, Live::default());
+    shown();
+    h.run();
+    let labels: Vec<_> = shown().into_iter().map(|(_, l, _)| l).collect();
+    assert_eq!(
+        labels,
+        ["Note", "Detector", "Detection", "Size"],
+        "show_if hides the threshold; its section still heads the fields after it"
+    );
+    assert_eq!(h.state().value.edits, []);
+
+    let app = &mut h.state_mut().value;
+    app.value.detector = true;
+    app.value.note = "kept".into();
+    app.mixed = vec![Probe::NOTE.into()];
+    app.type_note = Some("ab");
+    h.run();
+    let app = &h.state().value;
+    assert_eq!(app.saw_mixed.first(), Some(&true));
+    assert_eq!(
+        app.value.note, "ab",
+        "an edit of a mixed field replaces the values it stood for"
+    );
+    assert_eq!(app.edits, [FieldPath::from(Probe::NOTE)]);
+    let labels: Vec<_> = shown().into_iter().map(|(_, l, _)| l).collect();
+    assert!(labels.contains(&"Detection".to_owned()) && labels.contains(&"Threshold".to_owned()));
+
+    h.state_mut().value.query = Some("Size");
+    h.run();
+    let labels: Vec<_> = shown().into_iter().map(|(_, l, _)| l).collect();
+    assert!(
+        labels.ends_with(&["Size".to_owned()]) && !labels.contains(&"Detection".to_owned()),
+        "a filter shows matching fields only and no headings: {labels:?}"
+    );
+}
+
+// An app derive's output: keys from `FieldKey::new`, rules and placement by hand.
+struct Manual {
+    name: String,
+}
+
+impl Manual {
+    const NAME: FieldKey<Self, String> =
+        FieldKey::new("name", 0, |m| &m.name, |m| &mut m.name, |_| FieldSpec::new("Name"));
+}
+
+impl FormModel for Manual {
+    fn validate(&self, v: &mut Validation<'_, Self>) {
+        v.field(Self::NAME).required();
+    }
+}
+
+impl<K: FieldWidget<kind::Text, String>> FormFields<K> for Manual {
+    fn field_count(&self) -> usize {
+        1
+    }
+
+    fn show_index(f: &mut FormUi<'_, '_, '_, K, Self>, index: usize) {
+        if index == 0 {
+            f.show(Self::NAME);
+        }
+    }
+}
+
+#[test]
+fn hand_written_impls_drive_a_form() {
+    let r = Manual { name: String::new() }.report(&en_us());
+    assert_eq!(r.first_invalid(), Some(&Manual::NAME.into()));
+    let mut h = harness(
+        |ui, (state, value): &mut (FormState, Manual)| {
+            #[expect(
+                clippy::redundant_closure_for_method_calls,
+                reason = "the method path is not general over the `FormUi` lifetimes"
+            )]
+            let _: FormResponse = Form::new("m", state, value).show_with(ui, |f| f.rest(), |_, _| false);
+        },
+        (FormState::default(), Manual { name: "a".into() }),
+    );
+    shown();
+    h.run();
+    assert_eq!(shown(), [("m-name".to_owned(), "Name".to_owned(), true)]);
+}
+
+#[test]
+fn filtered_out_errors_count_as_hidden_and_enter_needs_a_submit_control() {
+    let mut h = harness(
+        |ui, (state, value, press, control): &mut (FormState, Signup, bool, bool)| {
+            let press = std::mem::take(press);
+            let _: FormResponse = Form::new("f", state, value)
+                .locale(Arc::new(en_us()))
+                .submit_control(*control)
+                .show_with(
+                    ui,
+                    |f| {
+                        #[expect(
+                            clippy::redundant_closure_for_method_calls,
+                            reason = "the method path is not general over the `FormUi` lifetimes"
+                        )]
+                        f.filtered(&mut |label| label == "Repeat", |f| f.rest());
+                        f.custom(Signup::EXTRA, |ui, c| {
+                            if press {
+                                c.submit();
+                            }
+                            record(ui, c)
+                        });
+                    },
+                    |_, _| false,
+                );
+        },
+        (FormState::default(), Signup::default(), true, false),
+    );
+    h.run();
+    assert_eq!(
+        h.state().value.0.submit_count(),
+        0,
+        "Enter does not submit without a submit control"
+    );
+    let app = &mut h.state_mut().value;
+    (app.2, app.3) = (true, true);
+    h.run();
+    let state = &h.state().value.0;
+    assert_eq!(state.submit_count(), 1);
+    assert_eq!(
+        state.form_error().map(|e| e.code.as_ref()),
+        Some(i18n::msg::FORM_HIDDEN_ERRORS.id()),
+        "the filtered-out invalid email counts as hidden"
+    );
+}

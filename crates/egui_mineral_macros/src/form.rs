@@ -31,6 +31,9 @@ struct FieldAttrs {
     rename: Option<LitStr>,
     skip: bool,
     shape: Shape,
+    show_if: Option<Expr>,
+    enabled_if: Option<Expr>,
+    section: Option<Expr>,
     // Kind options forwarded to `FieldSpec` methods: `masked` -> `.masked(true)`, `rows = 3` -> `.rows(3)`.
     options: Vec<(Ident, Expr)>,
 }
@@ -69,6 +72,9 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
         rename: None,
         skip: false,
         shape: Shape::Leaf,
+        show_if: None,
+        enabled_if: None,
+        section: None,
         options: Vec::new(),
     };
     for attr in attrs.iter().filter(|a| a.path().is_ident("form")) {
@@ -93,6 +99,9 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
                 "skip" => out.skip = true,
                 "nested" => out.shape = Shape::Nested,
                 "list" => out.shape = Shape::List,
+                "show_if" => out.show_if = Some(meta.value()?.parse()?),
+                "enabled_if" => out.enabled_if = Some(meta.value()?.parse()?),
+                "section" => out.section = Some(meta.value()?.parse()?),
                 _ => {
                     let value = if meta.input.peek(syn::Token![=]) {
                         meta.value()?.parse()?
@@ -105,8 +114,18 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
             Ok(())
         })?;
     }
+    if out.skip && (out.show_if.is_some() || out.enabled_if.is_some() || out.section.is_some() || out.label.is_some()) {
+        return Err(Error::new(
+            span,
+            "`skip` fields are not shown or checked; drop their other attributes",
+        ));
+    }
     if out.shape != Shape::Leaf
-        && (out.required || !out.checks.is_empty() || !out.options.is_empty() || out.kind.is_some())
+        && (out.required
+            || !out.checks.is_empty()
+            || !out.options.is_empty()
+            || out.kind.is_some()
+            || out.enabled_if.is_some())
     {
         return Err(Error::new(
             span,
@@ -154,8 +173,10 @@ struct Out {
     keys: std::collections::HashSet<String>,
     specs: Vec<TokenStream2>,
     checks: Vec<TokenStream2>,
-    arms: Vec<TokenStream2>,
+    // Field index and its `show_index` statements.
+    arms: Vec<(usize, TokenStream2)>,
     bounds: Vec<TokenStream2>,
+    sections: bool,
 }
 
 struct Ctx<'a> {
@@ -200,6 +221,10 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         (None, None) => quote!(),
     };
     let on = a.on.as_ref().map(|on| quote!(.validate_on(#form::ValidateOn::#on)));
+    let disabled = a
+        .enabled_if
+        .as_ref()
+        .map(|e| quote_spanned!(e.span()=> .disabled(!(#e)(self))));
     let options = a
         .options
         .iter()
@@ -207,7 +232,7 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
     out.specs.push(quote! {
         #[doc(hidden)]
         fn #spec_fn(&self) -> #form::FieldSpec<#fty, #kd> {
-            #form::FieldSpec::new(#label) #supporting #on #(#options)*
+            #form::FieldSpec::new(#label) #supporting #on #disabled #(#options)*
         }
     });
     out.consts.push(quote! {
@@ -217,8 +242,12 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
     });
     let required = a.required.then(|| quote!(.required()));
     let checks = a.checks.iter().map(|c| quote_spanned!(c.span()=> .check(#c)));
-    out.checks.push(quote!(#v.field(Self::#konst) #required #(#checks)*;));
-    out.arms.push(quote!(#i => { #f.show(Self::#konst); }));
+    let check = quote!(#v.field(Self::#konst) #required #(#checks)*;);
+    out.checks.push(match &a.enabled_if {
+        Some(e) => quote_spanned!(e.span()=> if (#e)(self) { #check }),
+        None => check,
+    });
+    out.arms.push((i, quote!(#f.show(Self::#konst);)));
     out.bounds.push(quote!(__K: #form::FieldWidget<#kd, #fty>));
 }
 
@@ -258,7 +287,7 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
                     #form::NestedKey::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident);
             });
             out.checks.push(quote!(#v.nested(Self::#konst);));
-            out.arms.push(quote!(#i => #f.nested(Self::#konst, |#f| #f.rest()),));
+            out.arms.push((i, quote!(#f.nested(Self::#konst, |#f| #f.rest());)));
             out.bounds.push(quote!(#fty: #form::FormFields<__K>));
         }
         Shape::List => {
@@ -269,11 +298,41 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
                     #form::ListKey::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident);
             });
             out.checks.push(quote!(#v.each(Self::#konst);));
-            out.arms.push(quote!(#i => #f.list(Self::#konst, |#f, _| #f.rest()),));
+            out.arms.push((i, quote!(#f.list(Self::#konst, |#f, _| #f.rest());)));
             out.bounds.push(quote!(#item: #form::FormFields<__K>));
         }
     }
+    guard(out, cx, &a, &key);
     Ok(())
+}
+
+// Wraps the field's last check and arm in its `show_if` and heads its arm with its `section`.
+fn guard(out: &mut Out, cx: &Ctx<'_>, a: &FieldAttrs, key: &str) {
+    let f = &cx.f;
+    let (Some(check), Some(arm)) = (out.checks.pop(), out.arms.pop()) else {
+        return;
+    };
+    let section = a.section.as_ref().map(|title| {
+        let salt = format!("{key}-section");
+        quote_spanned!(title.span()=> #f.section(#salt, #title);)
+    });
+    if section.is_some() && !out.sections {
+        out.sections = true;
+        let form = &cx.form;
+        out.bounds.push(quote!(__K: #form::FormKit));
+    }
+    let (index, body) = arm;
+    // The heading stays when its first field is hidden: it heads the fields after it too.
+    if let Some(e) = &a.show_if {
+        out.checks.push(quote_spanned!(e.span()=> if (#e)(self) { #check }));
+        out.arms.push((
+            index,
+            quote_spanned!(e.span()=> #section if (#e)(&*#f.value()) { #body }),
+        ));
+    } else {
+        out.checks.push(check);
+        out.arms.push((index, quote!(#section #body)));
+    }
 }
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
@@ -310,7 +369,9 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
         checks,
         arms,
         bounds,
+        sections: _,
     } = out;
+    let (indices, bodies): (Vec<_>, Vec<_>) = arms.into_iter().unzip();
     let (form, v, f) = (&cx.form, &cx.v, &cx.f);
     let type_checks = attrs.checks.iter().map(|c| quote_spanned!(c.span()=> (#c)(self, #v);));
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
@@ -345,7 +406,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
 
             fn show_index(#f: &mut #form::FormUi<'_, '_, '_, __K, Self>, index: usize) {
                 match index {
-                    #(#arms)*
+                    #(#indices => { #bodies })*
                     _ => {}
                 }
             }

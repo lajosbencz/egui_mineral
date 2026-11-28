@@ -6,7 +6,7 @@ use super::{Blank, FieldInput, FieldKind, FieldSpec, Required, ValidationError, 
 use crate::{i18n::LocaleFormat, semantic::KeyedSalt};
 
 /// Leaf field `V` of the form value `T` shown as kind `Kd`: its key, accessors and presentation. `#[derive(Form)]`
-/// generates one const per field.
+/// generates one const per field; another derive or hand-written code builds them with [`Self::new`].
 pub struct FieldKey<T, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kind> {
     name: &'static str,
     index: usize,
@@ -331,7 +331,9 @@ impl Report {
     }
 }
 
-/// Form value with its validation rules, usually from `#[derive(Form)]`. [`Form`](struct@super::Form) runs
+/// Form value with its validation rules, usually from `#[derive(Form)]`; app derives and hand-written impls are
+/// equal citizens: check fields through [`FieldKey`]s in [`Self::validate`] and place them in
+/// [`FormFields::show_index`](super::FormFields::show_index). [`Form`](struct@super::Form) runs
 /// [`Self::validate`] every pass over the whole value, so fields not shown (other wizard steps, closed tabs) still
 /// count.
 pub trait FormModel: Sized {

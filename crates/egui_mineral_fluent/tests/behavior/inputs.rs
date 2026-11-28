@@ -885,3 +885,90 @@ fn dynamic_form_renders_every_kind_and_submits() {
     let role = value.field("role").map(egui_mineral::form::DynField::input);
     assert!(matches!(role, Some(DynInput::Pick(c)) if c.value().as_deref() == Some("dev")));
 }
+
+#[derive(Default, egui_mineral::form::Form)]
+struct Inspector {
+    #[form(label = "Name", commit_on_submit)]
+    name: String,
+    #[form(label = "Visible")]
+    visible: bool,
+    #[form(label = "Glow", kind = Switch, enabled_if = Self::lit)]
+    glow: bool,
+    #[form(label = "Note", section = "Advanced")]
+    note: String,
+}
+
+impl Inspector {
+    fn lit(&self) -> bool {
+        self.visible
+    }
+}
+
+type Live = (
+    egui_mineral::form::FormState,
+    Inspector,
+    Vec<egui_mineral::form::FieldPath>,
+    Vec<egui_mineral::form::FieldPath>,
+);
+
+#[test]
+fn form_applies_edits_live_with_mixed_disabled_and_sections() {
+    use egui_mineral::form::Form;
+    use egui_mineral_fluent::inputs::FormExt;
+
+    let mut h = harness(Live::default(), |ui, (state, value, mixed, edits)| {
+        let r = Form::new("f", state, value)
+            .mixed(mixed)
+            .submit_control(false)
+            .show_all(ui);
+        edits.extend(r.edits);
+    });
+    h.state_mut().value.1.name = "kept".into();
+    h.state_mut().value.2 = vec![Inspector::NAME.into(), Inspector::VISIBLE.into()];
+    h.run();
+    assert!(h.tree().find_key("f-submit-button").is_none(), "no submit control");
+    assert_eq!(
+        h.node("f-name-input").value.as_deref(),
+        Some(""),
+        "mixed text shows blank"
+    );
+    assert_eq!(h.node("f-visible-checkbox").state.checked, Some(Check::Mixed));
+    assert!(h.node("f-glow-switch").state.disabled, "enabled_if is false");
+    assert!(
+        h.tree().nodes.iter().any(|n| n.name == "Advanced"),
+        "the section heads the note"
+    );
+
+    h.state_mut().value.1.name.clear();
+    h.state_mut().value.2.clear();
+    h.click("f-name-input");
+    h.event(Event::Text("ab".into()));
+    h.run();
+    assert_eq!(h.state().value.1.name, "", "the draft waits for Enter");
+    assert_eq!(h.state().value.3, []);
+    h.press(Key::Enter);
+    let (_, value, _, edits) = &h.state().value;
+    assert_eq!(value.name, "ab");
+    assert_eq!(edits, &[Inspector::NAME.into()], "one edit per commit");
+}
+
+#[test]
+fn form_number_options_reach_the_spin_button() {
+    use egui_mineral::form::{Form, FormState};
+    use egui_mineral_fluent::inputs::FormExt;
+
+    #[derive(Default, egui_mineral::form::Form)]
+    struct Probe {
+        #[form(kind = Number, range = 0.0..=10.0, step = 0.5, suffix = "mm")]
+        size: Option<f64>,
+    }
+
+    let mut h = harness((FormState::default(), Probe::default()), |ui, (state, value)| {
+        Form::new("f", state, value).show_all(ui);
+    });
+    h.click("f-size-spin-button");
+    h.press(Key::ArrowUp);
+    assert_eq!(h.state().value.1.size, Some(0.0), "a step from blank lands nearest 0");
+    h.press(Key::ArrowUp);
+    assert_eq!(h.state().value.1.size, Some(0.5), "steps follow the step option");
+}

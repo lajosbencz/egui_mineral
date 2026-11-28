@@ -4,12 +4,11 @@ use crate::msg;
 use egui::emath::Numeric;
 use egui_mineral::date::Date;
 use egui_mineral::form::{
-    FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormFooter, FormModel, FormResponse, FormRow,
-    FormUi, LabelSlot, NumberOptions, kind,
+    FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormFooter, FormModel, FormResponse, FormUi,
+    LabelSlot, NumberOptions, kind,
 };
-use egui_mineral::range::RangeModel;
 use egui_mineral::select::{ItemKey, Selection};
-use egui_mineral::semantic::{self, KeySalt, Role, SemanticNode, StableId};
+use egui_mineral::semantic::{self, Role, SemanticNode, StableId};
 use egui_mineral::widget::MineralUi;
 
 use crate::actions::PushButton;
@@ -21,7 +20,6 @@ use crate::widget::parts;
 mod sealed {
     pub trait Sealed {}
     impl<T> Sealed for egui_mineral::form::Form<'_, T> {}
-    impl<T> Sealed for egui_mineral::form::FormUi<'_, '_, '_, crate::Material, T> {}
 }
 
 /// Shows a core [`Form`](struct@Form) with Material fields ([`FieldWidget`] for each core [`kind`]); sealed. The submit is a
@@ -62,16 +60,9 @@ impl<T: FormModel> FormExt<T> for Form<'_, T> {
     }
 }
 
-/// Material extras of a form's field placement; sealed.
-pub trait FormUiExt: sealed::Sealed {
-    /// Title small heading of the fields that follow; a [`Role::Heading`] node keyed `<form salt>-<salt>`.
-    fn section(&mut self, salt: impl KeySalt, title: &str) -> egui::Response;
-}
-
-impl<T> FormUiExt for FormUi<'_, '_, '_, Material, T> {
-    fn section(&mut self, salt: impl KeySalt, title: &str) -> egui::Response {
-        let key = StableId::of(self.form_salt(), salt);
-        self.row(FormRow::Section, |ui, _| heading(ui, key, title))
+impl egui_mineral::form::FormKit for Material {
+    fn section(ui: &mut MineralUi<'_, Self>, key: StableId, title: &str) -> egui::Response {
+        heading(ui, key, title)
     }
 }
 
@@ -92,26 +83,35 @@ impl egui_mineral::form::DynWidgets for Material {
     };
 }
 
-// TextField; Enter in a single row submits.
+// TextField; Enter in a single row submits. Mixed shows blank, with a "Mixed" placeholder once focused (MD3
+// shows placeholders only above a floating label).
 impl FieldWidget<kind::Text, String> for Material {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, String, kind::Text>) -> egui::Response {
         let (error, label) = decor(ui, f);
         let visible = own_label(f);
-        let o = f.spec().options();
-        let placeholder = o.placeholder.as_ref().map(|p| p.text(ui.i18n()));
+        let spec = f.spec();
+        let o = spec.options();
+        let placeholder = placeholder(ui, f, o.placeholder.as_ref());
         let supporting = f.supporting();
-        let mut tf = TextField::new(f.salt(), label, f.value())
-            .label_visible(visible)
-            .masked(o.masked)
-            .rows(o.rows)
-            .maybe_error(error);
-        if let Some(p) = placeholder {
-            tf = tf.placeholder(p);
-        }
-        if let Some(h) = supporting {
-            tf = tf.supporting(h);
-        }
-        let r = ui.mineral(tf);
+        let salt = f.salt();
+        let (r, _) = f.with_value(String::new, |text| {
+            let mut tf = TextField::new(salt, label, text)
+                .label_visible(visible)
+                .masked(o.masked)
+                .rows(o.rows)
+                .disabled(spec.is_disabled())
+                .commit_on_submit(spec.commits_on_submit())
+                .maybe_error(error);
+            if let Some(p) = placeholder {
+                tf = tf.placeholder(p);
+            }
+            if let Some(h) = supporting {
+                tf = tf.supporting(h);
+            }
+            let r = ui.mineral(tf);
+            let changed = r.changed();
+            (r, changed)
+        });
         if r.changed() {
             f.changed();
         }
@@ -130,12 +130,14 @@ impl FieldWidget<kind::Check, bool> for Material {
         let (error, label) = decor(ui, f);
         let visible = own_label(f);
         let supporting = f.supporting().filter(|_| error.is_none());
-        let salt = f.salt();
+        let (salt, disabled, mixed) = (f.salt(), f.disabled(), f.mixed());
         let rt = ui.rt();
         let (response, changed, lost_focus) = ui
             .scope(|ui| {
                 let r = rt.ui(ui).mineral(
                     CheckButton::new(salt, label, f.value())
+                        .indeterminate(mixed)
+                        .disabled(disabled)
                         .maybe_error(error)
                         .label_visible(visible),
                 );
@@ -151,16 +153,21 @@ impl FieldWidget<kind::Check, bool> for Material {
     }
 }
 
-// MD3 switches have no error state: the error or help text goes below.
+// MD3 switches have no error or mixed state: the error or help text goes below; mixed shows off.
 impl FieldWidget<kind::Switch, bool> for Material {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, bool, kind::Switch>) -> egui::Response {
         let (error, label) = decor(ui, f);
         let visible = own_label(f);
         let supporting = f.supporting();
-        let salt = f.salt();
-        let (response, changed, lost_focus) = below(ui, error.as_deref(), supporting, |ui| {
-            let r = ui.mineral(Switch::new(salt, label, f.value()).label_visible(visible));
-            (r.response().clone(), r.changed(), r.lost_focus())
+        let (salt, disabled) = (f.salt(), f.disabled());
+        let ((response, lost_focus), changed) = below(ui, error.as_deref(), supporting, |ui| {
+            f.with_value(
+                || false,
+                |on| {
+                    let r = ui.mineral(Switch::new(salt, label, on).label_visible(visible).disabled(disabled));
+                    ((r.response().clone(), r.lost_focus()), r.changed())
+                },
+            )
         });
         pick(f, changed, lost_focus);
         response
@@ -173,16 +180,24 @@ impl<K: ItemKey> FieldWidget<kind::Pick, Option<K>> for Material {
         let visible = own_label(f);
         let items = choices(ui, f.spec().options().items());
         let supporting = f.supporting();
-        let mut select = Select::optional(f.salt(), label, f.value())
-            .label_visible(visible)
-            .items(items)
-            .maybe_error(error);
-        if let Some(h) = supporting {
-            select = select.supporting(h);
-        }
-        let r = ui.mineral(select);
-        pick(f, r.changed(), r.lost_focus());
-        r.response().clone()
+        let (salt, disabled) = (f.salt(), f.disabled());
+        let ((response, lost_focus), changed) = f.with_value(
+            || None,
+            |picked| {
+                let mut select = Select::optional(salt, label, picked)
+                    .label_visible(visible)
+                    .items(items)
+                    .disabled(disabled)
+                    .maybe_error(error);
+                if let Some(h) = supporting {
+                    select = select.supporting(h);
+                }
+                let r = ui.mineral(select);
+                ((r.response().clone(), r.lost_focus()), r.changed())
+            },
+        );
+        pick(f, changed, lost_focus);
+        response
     }
 }
 
@@ -192,16 +207,21 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Material {
         let visible = own_label(f);
         let items = choices(ui, f.spec().options().items());
         let supporting = f.supporting();
-        let mut select = Select::multi(f.salt(), label, f.value())
-            .label_visible(visible)
-            .items(items)
-            .maybe_error(error);
-        if let Some(h) = supporting {
-            select = select.supporting(h);
-        }
-        let r = ui.mineral(select);
-        pick(f, r.changed(), r.lost_focus());
-        r.response().clone()
+        let (salt, disabled) = (f.salt(), f.disabled());
+        let ((response, lost_focus), changed) = f.with_value(Selection::default, |picked| {
+            let mut select = Select::multi(salt, label, picked)
+                .label_visible(visible)
+                .items(items)
+                .disabled(disabled)
+                .maybe_error(error);
+            if let Some(h) = supporting {
+                select = select.supporting(h);
+            }
+            let r = ui.mineral(select);
+            ((r.response().clone(), r.lost_focus()), r.changed())
+        });
+        pick(f, changed, lost_focus);
+        response
     }
 }
 
@@ -209,65 +229,146 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Material {
 impl FieldWidget<kind::Date, Option<Date>> for Material {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Option<Date>, kind::Date>) -> egui::Response {
         let (error, label) = decor(ui, f);
-        let visible = own_label(f);
-        let supporting = f.supporting();
-        let r = date_picker(ui, f.salt(), label, visible, error, supporting, f.value());
-        pick(f, r.0, false);
-        r.1
+        let d = Dress::of(f, error);
+        let salt = f.salt();
+        let (response, changed) = f.with_value(|| None, |day| date_picker(ui, salt, label, d, day));
+        pick(f, changed, false);
+        response
     }
 }
 
 impl FieldWidget<kind::Date, Date> for Material {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Date, kind::Date>) -> egui::Response {
         let (error, label) = decor(ui, f);
-        let visible = own_label(f);
-        let supporting = f.supporting();
-        let mut value = Some(*f.value());
-        let (changed, response) = date_picker(ui, f.salt(), label, visible, error, supporting, &mut value);
-        if let Some(d) = value {
-            *f.value() = d;
+        let d = Dress::of(f, error);
+        let mut value = (!f.mixed()).then_some(*f.value());
+        let (response, changed) = date_picker(ui, f.salt(), label, d, &mut value);
+        if let Some(day) = value {
+            *f.value() = day;
         }
         pick(f, changed, false);
         response
     }
 }
 
-/// [`NumberField`](crate::extras::NumberField); a step or committed text commits the field. Without
-/// [`FieldSpec::range`](egui_mineral::form::FieldSpec::range) it spans `N`.
+// A step or committed text commits the field; mixed shows blank.
 #[cfg(feature = "extras")]
-impl<N: Numeric + FieldInput> FieldWidget<kind::Number, N> for Material
+fn number<N: Numeric + FieldInput>(
+    ui: &mut MineralUi<'_, Material>,
+    f: &mut FieldCtx<'_, N, kind::Number>,
+) -> egui::Response
 where
     kind::Number: FieldKind<N, Options = NumberOptions>,
 {
-    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, N, kind::Number>) -> egui::Response {
-        let (error, label) = decor(ui, f);
-        let visible = own_label(f);
-        let range = range_of::<N>(f.spec().options());
-        let supporting = f.supporting();
-        let mut field = crate::extras::NumberField::new(f.salt(), label, range, f.value())
-            .maybe_error(error)
-            .label_visible(visible);
-        if let Some(h) = supporting {
-            field = field.supporting(h);
+    let (error, label) = decor(ui, f);
+    let o = f.spec().options();
+    let d = Dress::of(f, error);
+    let x = NumberExtras::of(ui, f);
+    let range = o.range_for::<N>();
+    let salt = f.salt();
+    let r = if f.mixed() {
+        let mut blank = None;
+        let r = number_field(
+            ui,
+            crate::extras::NumberField::optional(salt, label, range, &mut blank),
+            d,
+            x,
+        );
+        if let Some(n) = blank {
+            *f.value() = n;
         }
-        let r = ui.mineral(field);
-        pick(f, r.changed(), r.lost_focus());
-        r.into_response()
-    }
+        r
+    } else {
+        number_field(ui, crate::extras::NumberField::new(salt, label, range, f.value()), d, x)
+    };
+    pick(f, r.changed(), r.lost_focus());
+    r
 }
 
-// MD3 sliders have no error state: the error or help text goes below. Without a range it spans `N`.
+#[cfg(feature = "extras")]
+macro_rules! number_widgets {
+    ($($t:ty),*) => {$(
+        impl FieldWidget<kind::Number, $t> for Material {
+            fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, $t, kind::Number>) -> egui::Response {
+                number(ui, f)
+            }
+        }
+
+        impl FieldWidget<kind::Number, Option<$t>> for Material {
+            fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Option<$t>, kind::Number>) -> egui::Response {
+                optional_number(ui, f)
+            }
+        }
+    )*};
+}
+
+// `NumberField` per number type, `NumberField::optional` for `Option`s (clearing binds `None`); generic impls over
+// `N` and `Option<N>` would overlap.
+#[cfg(feature = "extras")]
+number_widgets!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
+
+#[cfg(feature = "extras")]
+fn optional_number<N: Numeric>(
+    ui: &mut MineralUi<'_, Material>,
+    f: &mut FieldCtx<'_, Option<N>, kind::Number>,
+) -> egui::Response
+where
+    kind::Number: FieldKind<Option<N>, Options = NumberOptions>,
+{
+    let (error, label) = decor(ui, f);
+    let o = f.spec().options();
+    let d = Dress::of(f, error);
+    let x = NumberExtras::of(ui, f);
+    let range = o.range_for::<N>();
+    let salt = f.salt();
+    let (r, _) = f.with_value(
+        || None,
+        |n| {
+            let r = number_field(ui, crate::extras::NumberField::optional(salt, label, range, n), d, x);
+            let changed = r.changed();
+            (r, changed)
+        },
+    );
+    pick(f, r.changed(), r.lost_focus());
+    r
+}
+
+#[cfg(feature = "extras")]
+fn number_field<N: Numeric>(
+    ui: &mut MineralUi<'_, Material>,
+    field: crate::extras::NumberField<'_, N>,
+    d: Dress<'_>,
+    x: NumberExtras,
+) -> egui::Response {
+    let mut field = field
+        .maybe_error(d.error)
+        .label_visible(d.visible)
+        .disabled(d.disabled)
+        .commit_on_submit(x.commit);
+    if let Some(h) = d.supporting {
+        field = field.supporting(h);
+    }
+    if let Some(s) = x.suffix {
+        field = field.suffix(s);
+    }
+    if let Some(p) = x.placeholder {
+        field = field.placeholder(p);
+    }
+    ui.mineral(field).into_response()
+}
+
+// MD3 sliders have no error or mixed state: the error or help text goes below. Without a range it spans `N`.
 impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Material
 where
     kind::Slider: FieldKind<N, Options = NumberOptions>,
 {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, N, kind::Slider>) -> egui::Response {
         let (error, label) = decor(ui, f);
-        let range = range_of::<N>(f.spec().options());
+        let range = f.spec().options().range_for::<N>();
         let supporting = f.supporting();
-        let salt = f.salt();
+        let (salt, disabled) = (f.salt(), f.disabled());
         let (response, changed, lost_focus) = below(ui, error.as_deref(), supporting, |ui| {
-            let r = ui.mineral(ValueSlider::new(salt, label, range, f.value()));
+            let r = ui.mineral(ValueSlider::new(salt, label, range, f.value()).disabled(disabled));
             (r.response().clone(), r.changed(), r.lost_focus())
         });
         pick(f, changed, lost_focus);
@@ -275,9 +376,53 @@ where
     }
 }
 
-fn range_of<N: Numeric>(o: &NumberOptions) -> RangeModel {
-    o.range
-        .unwrap_or_else(|| RangeModel::new(N::MIN.to_f64(), N::MAX.to_f64()))
+// Field chrome shared by the date and number inputs.
+struct Dress<'a> {
+    error: Option<String>,
+    visible: bool,
+    supporting: Option<&'a str>,
+    disabled: bool,
+}
+
+impl<'a> Dress<'a> {
+    fn of<V: FieldInput, Kd: FieldKind<V>>(f: &FieldCtx<'a, V, Kd>, error: Option<String>) -> Self {
+        Self {
+            error,
+            visible: own_label(f),
+            supporting: f.supporting(),
+            disabled: f.disabled(),
+        }
+    }
+}
+
+#[cfg(feature = "extras")]
+struct NumberExtras {
+    commit: bool,
+    suffix: Option<String>,
+    placeholder: Option<String>,
+}
+
+#[cfg(feature = "extras")]
+impl NumberExtras {
+    fn of<V: FieldInput, Kd: FieldKind<V, Options = NumberOptions>>(
+        ui: &MineralUi<'_, Material>,
+        f: &FieldCtx<'_, V, Kd>,
+    ) -> Self {
+        Self {
+            commit: f.spec().commits_on_submit(),
+            suffix: f.spec().options().suffix.as_ref().map(|s| s.text(ui.i18n())),
+            placeholder: placeholder(ui, f, None),
+        }
+    }
+}
+
+// The "Mixed" hint while mixed, else the field's own.
+fn placeholder<V: FieldInput, Kd: FieldKind<V>>(
+    ui: &MineralUi<'_, Material>,
+    f: &FieldCtx<'_, V, Kd>,
+    own: Option<&egui_mineral::form::Label>,
+) -> Option<String> {
+    f.mixed_hint(ui.i18n()).or_else(|| own.map(|p| p.text(ui.i18n())))
 }
 
 fn choices<K: Clone>(ui: &MineralUi<'_, Material>, items: &[(K, egui_mineral::form::Label)]) -> Vec<(K, String)> {
@@ -288,20 +433,19 @@ fn date_picker(
     ui: &mut MineralUi<'_, Material>,
     salt: egui_mineral::semantic::KeyedSalt,
     label: String,
-    visible: bool,
-    error: Option<String>,
-    supporting: Option<&str>,
+    d: Dress<'_>,
     value: &mut Option<Date>,
-) -> (bool, egui::Response) {
+) -> (egui::Response, bool) {
     let mut picker = DatePicker::new(salt, label, value)
-        .label_visible(visible)
+        .label_visible(d.visible)
         .input_mode(DisplayMode::Input)
-        .maybe_error(error);
-    if let Some(h) = supporting {
+        .disabled(d.disabled)
+        .maybe_error(d.error);
+    if let Some(h) = d.supporting {
         picker = picker.supporting(h);
     }
     let r = picker.show(ui);
-    (r.changed, r.response)
+    (r.response, r.changed)
 }
 
 // `add`, then the error, or else the help text, as text field supporting text.
@@ -383,6 +527,9 @@ fn footer(ui: &mut MineralUi<'_, Material>, f: &FormFooter<'_>) -> bool {
         let color = t.role(m::ERROR_SUPPORTING_COLOR);
         let message = e.message(ui.i18n());
         parts::type_label(ui, &message, m::SUPPORTING_FONT, color, 0);
+    }
+    if !f.submit {
+        return false;
     }
     let label = f
         .submit_label

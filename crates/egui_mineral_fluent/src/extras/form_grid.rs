@@ -55,7 +55,7 @@ impl FormGrid {
         r
     }
 
-    /// Places the fields `add` shows in `form` as grid rows; [`FormUiExt::section`](crate::inputs::FormUiExt::section)
+    /// Places the fields `add` shows in `form` as grid rows; [`FormUi::section`](egui_mineral::form::FormUi::section)
     /// adds headings.
     pub fn show_form<'s, T, R>(
         self,

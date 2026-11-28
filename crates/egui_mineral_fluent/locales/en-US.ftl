@@ -11,6 +11,7 @@ mineral-percent = { NUMBER($value, maximumFractionDigits: 0) }%
 mineral-mnemonic-suffix = { $label } ({ $key })
 mineral-required = This field is required
 mineral-form-hidden-errors = Some fields in other sections need attention
+mineral-form-mixed = Mixed
 mineral-min-length = { $min ->
     [one] Use at least { $min } character
    *[other] Use at least { $min } characters
