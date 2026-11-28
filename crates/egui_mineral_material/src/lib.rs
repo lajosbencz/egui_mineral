@@ -254,7 +254,8 @@ egui_mineral::i18n::messages!(
 ///   [`Container`](egui_mineral::form::Container) with children, else a widget; `on: act` sets the action on a
 ///   click. `key: salt` replaces the default salt `<component>-<n>`.
 /// - `Name(bind)`, `Name(bind.field, args..)`: another component on the value or a nested field.
-/// - `if cond { .. } else { .. }`, `for item in bind.list [divider, remove, reorder, add: label, add_with: expr] { .. }`.
+/// - `if cond { .. } else { .. }`, `for item in bind.list [divider, remove, reorder, add: label, add_with: expr] { .. }`;
+///   `add_with` builds the added item (default `Default::default()`) and needs `add`.
 /// - `Custom { |ui, value| response }`: app content; edits through `value` are code edits.
 /// - A field is placed at most once per component, once per branch of an `if`:
 ///

@@ -134,7 +134,7 @@ egui_mineral_material::view! {
                 Custom { |ui, value: &mut Profile| ui.label(format!("{note} {}", value.tags.len())) }
             }
             Divider,
-            for t in p.tags [divider, add_with: Member { name: "new".into() }] {
+            for t in p.tags [divider, add: "Add tag", add_with: Member { name: "new".into() }] {
                 t.name
             }
             Row { Spacer, Submit }

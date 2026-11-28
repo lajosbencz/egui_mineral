@@ -577,18 +577,14 @@ impl Gen<'_> {
         body: &[Item],
     ) -> syn::Result<TokenStream2> {
         let (core, f) = (self.core, &self.f.clone());
-        let (mut divider, mut remove, mut reorder, mut add) = (false, false, false, None);
+        let (mut divider, mut remove, mut reorder, mut label, mut make) = (false, false, false, None, None);
         for o in opts {
             match o {
                 Item::Flag(i) if i == "divider" => divider = true,
                 Item::Flag(i) if i == "remove" => remove = true,
                 Item::Flag(i) if i == "reorder" => reorder = true,
-                Item::Prop(i, e) if i == "add" => add = Some((self.val(bind, e), None)),
-                Item::Prop(i, e) if i == "add_with" => {
-                    let label = add.take().map(|(l, _)| l);
-                    let make = self.val(bind, e);
-                    add = Some((label.unwrap_or_else(|| quote!("+")), Some(make)));
-                }
+                Item::Prop(i, e) if i == "add" => label = Some(self.val(bind, e)),
+                Item::Prop(i, e) if i == "add_with" => make = Some((i.clone(), self.val(bind, e))),
                 Item::Prop(i, _) | Item::Flag(i) => {
                     return Err(Error::new(
                         i.span(),
@@ -598,6 +594,11 @@ impl Gen<'_> {
                 Item::Node(_) => {}
             }
         }
+        let add = match (label, make) {
+            (Some(label), make) => Some((label, make.map(|(_, m)| m))),
+            (None, Some((i, _))) => return Err(Error::new(i.span(), "`add_with` needs `add: label`")),
+            (None, None) => None,
+        };
         let inner = self.nodes(item, body)?;
         let li = Ident::new("__item", Span::mixed_site());
         let lc = quote!(#core::form::ListControl);
@@ -791,5 +792,9 @@ mod tests {
             "props and flags come inside an element or field"
         );
         assert!(error("component A(f: T) { for i in f.l [sort] { i.x } }").starts_with("expected `divider`"));
+        assert_eq!(
+            error("component A(f: T) { for i in f.l [add_with: 1] { i.x } }"),
+            "`add_with` needs `add: label`"
+        );
     }
 }
