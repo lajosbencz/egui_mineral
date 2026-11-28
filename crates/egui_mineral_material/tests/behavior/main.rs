@@ -25,4 +25,5 @@ mod route;
 mod selection;
 mod shell;
 mod tree_view;
+mod view;
 mod windows;

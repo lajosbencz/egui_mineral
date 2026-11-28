@@ -5,7 +5,7 @@ use egui::emath::Numeric;
 use egui_mineral::date::Date;
 use egui_mineral::form::{
     FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi, LabelSlot,
-    NumberOptions, SubmitControl, kind,
+    ListControl, NumberOptions, SubmitControl, kind,
 };
 use egui_mineral::select::{ItemKey, Selection};
 use egui_mineral::semantic::{self, KeyedSalt, Role, SemanticNode, StableId};
@@ -78,6 +78,68 @@ impl egui_mineral::form::FormKit for Material {
         let label = c.label.map_or_else(|| crate::tr(ui.i18n(), msg::SUBMIT), str::to_owned);
         ui.mineral(PushButton::new(c.form_salt.child("submit"), label).disabled(!c.enabled))
             .into_response()
+    }
+
+    fn divider(ui: &mut MineralUi<'_, Self>) -> egui::Response {
+        let salt = ui.next_auto_id().value();
+        ui.mineral(crate::containment::Divider::new(("form-divider", salt)))
+            .into_response()
+    }
+
+    // Text button for adding, standard icon buttons for item changes.
+    fn list_control(ui: &mut MineralUi<'_, Self>, salt: KeyedSalt, control: ListControl<'_>) -> egui::Response {
+        use crate::icons::{ICON_ARROW_DOWNWARD, ICON_ARROW_UPWARD, ICON_DELETE};
+        let i18n = ui.i18n();
+        let (icon, label) = match control {
+            ListControl::Add(label) => {
+                let button = PushButton::new(salt, label)
+                    .variant(crate::actions::ButtonVariant::Text)
+                    .icon(crate::icons::ICON_ADD);
+                return ui.mineral(button).into_response();
+            }
+            ListControl::MoveUp => (ICON_ARROW_UPWARD, crate::tr(i18n, msg::LIST_MOVE_UP)),
+            ListControl::MoveDown => (ICON_ARROW_DOWNWARD, crate::tr(i18n, msg::LIST_MOVE_DOWN)),
+            _ => (ICON_DELETE, crate::tr(i18n, msg::LIST_REMOVE)),
+        };
+        ui.mineral(crate::actions::IconButton::new(salt, icon, label))
+            .into_response()
+    }
+}
+
+/// Modal [`Dialog`](crate::containment::Dialog) of form content, a form [`Container`](egui_mineral::form::Container) shown with
+/// [`FormUi::within`]: the content goes in a [`Column`](egui_mineral::form::Column), place the submit control in
+/// it. A dismissal clears `open`; the app clears it on [`FormResponse::submitted`] or a cancel.
+#[derive(Debug)]
+#[must_use = "show with FormUi::within"]
+pub struct FormDialog<'a> {
+    salt: KeyedSalt,
+    headline: String,
+    open: &'a mut bool,
+}
+
+impl<'a> FormDialog<'a> {
+    /// `headline` is the title and accessible name; agent key prefix `<id_salt>`.
+    pub fn new(id_salt: impl Into<KeyedSalt>, headline: impl Into<String>, open: &'a mut bool) -> Self {
+        Self {
+            salt: id_salt.into(),
+            headline: headline.into(),
+            open,
+        }
+    }
+}
+
+impl egui_mineral::form::Container<Material> for FormDialog<'_> {
+    fn contain(
+        self,
+        ui: &mut MineralUi<'_, Material>,
+        body: impl FnOnce(&mut MineralUi<'_, Material>, &mut dyn egui_mineral::form::Placement<Material>),
+    ) -> egui::Response {
+        let id = ui.make_persistent_id(self.salt.id_salt());
+        let r = crate::containment::Dialog::new(self.salt, self.headline).show_modal(ui.rt(), self.open, |ui| {
+            egui_mineral::form::Container::contain(egui_mineral::form::Column::new(), ui, body);
+        });
+        r.response
+            .unwrap_or_else(|| ui.interact(egui::Rect::NOTHING, id, egui::Sense::hover()))
     }
 }
 

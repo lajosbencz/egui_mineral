@@ -18,3 +18,4 @@ mod navigation;
 mod pan;
 mod semantics;
 mod surfaces;
+mod view;

@@ -94,7 +94,10 @@ pub use egui_mineral_macros::Form;
 pub use input::{Blank, Choices, FieldInput, FieldKind, Label, NumberOptions, TextOptions, kind};
 pub use model::{FieldCheck, FieldKey, FieldPath, FormModel, KeyName, ListKey, NestedKey, Report, Validation};
 pub use placement::{Cell, Column, Container, FormRow, LabelSlot, PlaceRender, Placement, Row};
-pub use ui::{FieldCtx, FieldSpec, FieldWidget, FormFields, FormKit, FormUi, ListItem, SubmitControl, show_field};
+pub use ui::{
+    FieldCtx, FieldSpec, FieldWidget, FormFields, FormKeys, FormKit, FormUi, ListControl, ListItem, SubmitControl,
+    keys_of, show_field,
+};
 pub use validators::{MaxLength, MinLength, NumberRange, Required};
 
 /// Field or form error; [`Self::message`] resolves the text for display. Built with [`Self::new`] or

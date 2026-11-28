@@ -552,6 +552,14 @@ impl FormKit for TestKit {
     fn submit(ui: &mut MineralUi<'_, Self>, _: &SubmitControl<'_>) -> egui::Response {
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::click())
     }
+
+    fn divider(ui: &mut MineralUi<'_, Self>) -> egui::Response {
+        ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
+    }
+
+    fn list_control(ui: &mut MineralUi<'_, Self>, _: KeyedSalt, _: ListControl<'_>) -> egui::Response {
+        ui.allocate_response(egui::Vec2::ZERO, egui::Sense::click())
+    }
 }
 
 #[derive(Default, Form)]

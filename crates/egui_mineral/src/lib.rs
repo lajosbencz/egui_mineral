@@ -96,6 +96,8 @@ extern crate self as egui_mineral;
 /// [`layout::flex`].
 pub use egui;
 pub use egui::accesskit;
+#[doc(hidden)]
+pub use egui_mineral_macros::view as __view;
 pub use futures_util;
 pub use jiff;
 pub use serde;

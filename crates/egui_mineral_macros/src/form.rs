@@ -401,6 +401,13 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
         }
 
         #[automatically_derived]
+        impl #impl_generics #form::FormKeys for #ty #ty_generics #where_clause {
+            type Keys = #keys_ty #ty_generics;
+
+            const KEYS: Self::Keys = Self::KEYS;
+        }
+
+        #[automatically_derived]
         impl #impl_generics #form::FormModel for #ty #ty_generics #where_clause {
             fn validate(&self, #v: &mut #form::Validation<'_, Self>) {
                 #(#checks)*

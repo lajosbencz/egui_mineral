@@ -185,6 +185,84 @@ egui_mineral::i18n::messages!(
     inherit = egui_mineral::core_messages
 );
 
+/// Compile-time form layout: `component`s that place a `#[derive(Form)]` value's fields with this kit, expanded
+/// to plain [`FormUi`](egui_mineral::form::FormUi) calls.
+///
+/// ```
+/// use egui_mineral::form::{Form, FormState};
+/// use egui_mineral_material::prelude::*;
+///
+/// #[derive(Default, Form)]
+/// struct Member {
+///     #[form(label = "Name", required)]
+///     name: String,
+/// }
+///
+/// #[derive(Default, Form)]
+/// struct Team {
+///     #[form(label = "Team")]
+///     title: String,
+///     #[form(label = "Public")]
+///     public: bool,
+///     #[form(list)]
+///     members: Vec<Member>,
+/// }
+///
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// enum Act {
+///     Cancel,
+/// }
+///
+/// egui_mineral_material::view! {
+///     component MemberRow(m: Member) {
+///         Row { m.name { stretch } }
+///     }
+///
+///     pub component TeamForm(t: Team) -> Act {
+///         Row { t.title { stretch, prefix: "#" }, t.public },
+///         if !t.title.is_empty() {
+///             Section("Crew"),
+///         }
+///         for m in t.members [divider, remove, reorder, add: "Add member"] {
+///             MemberRow(m)
+///         }
+///         Row {
+///             FormError { stretch },
+///             PushButton("Cancel") { on: Act::Cancel },
+///             Submit,
+///         }
+///     }
+/// }
+///
+/// fn team(ui: &mut MaterialUi<'_>, state: &mut FormState, team: &mut Team) {
+///     let r = TeamForm::show(ui, Form::new("team", state, team));
+///     if r.submitted || r.inner == Some(Act::Cancel) {
+///         // close
+///     }
+/// }
+/// ```
+///
+/// - `component Name(bind: T, extra: Ty..) -> Act { .. }`: a unit type with `show(ui, Form<T>, extra..)` returning
+///   [`FormResponse`](egui_mineral::form::FormResponse)`<Option<Act>>`, and `place(f, act, extra..)` for nesting.
+///   `bind` names the value: `&T` in expressions, `bind.field` the field's key.
+/// - Items are comma separated, the comma optional after `}`; props (`name: expr`) and flags (`name`) first.
+/// - `bind.field { props }`: the field with its [`FieldWidget::Props`](egui_mineral::form::FieldWidget::Props)
+///   setters, a flag sets `true`.
+/// - Layout props on any child: `stretch` (or `stretch: weight`), `width: points`, `align: top|center|bottom|start|end`.
+/// - `Row`, `Column` (props `gap`), `Spacer`, `Section(title)`, `Divider`, `Submit`, `FormError`.
+/// - `Name(args..) { props, children }`: `Name::new(salt, args..)` with props as builder calls, a
+///   [`Container`](egui_mineral::form::Container) with children, else a widget; `on: act` sets the action on a
+///   click. `key: salt` replaces the default salt `<component>-<n>`.
+/// - `Name(bind)`, `Name(bind.field, args..)`: another component on the value or a nested field.
+/// - `if cond { .. } else { .. }`, `for item in bind.list [divider, remove, reorder, add: label, add_with: expr] { .. }`.
+/// - `Custom { |ui, value| response }`: app content; edits through `value` are code edits.
+#[macro_export]
+macro_rules! view {
+    ($($t:tt)*) => {
+        $crate::egui_mineral::__view! { kit = $crate::Material; core = $crate::egui_mineral; $($t)* }
+    };
+}
+
 pub use egui_mineral;
 pub use egui_mineral::egui;
 pub use egui_mineral::icon::Icon;

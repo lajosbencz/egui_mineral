@@ -17,6 +17,9 @@
 //! (`T::KEYS.start_date`, keyed `start-date`), its presentation and rules, plus `FormModel` and `FormFields`
 //! impls. Use it through `egui_mineral::form::Form`, which documents the `#[form(..)]` attributes.
 //!
+//! `view!` writes form layouts as `component`s expanded to `FormUi` calls at compile time. Use it through a
+//! stylekit's `view!` (`egui_mineral_material::view!`), which binds the kit and documents the grammar.
+//!
 //! `messages!(mod msg = "locales/en-US.ftl")` turns the Fluent catalog at that path (relative to the crate root)
 //! into a module of typed message ids. Use it through `egui_mineral::i18n::messages`, which documents it.
 
@@ -25,6 +28,7 @@
 mod form;
 mod key_salt;
 mod messages;
+mod view;
 
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
@@ -293,4 +297,11 @@ pub fn messages(input: TokenStream) -> TokenStream {
     messages::expand(&input)
         .unwrap_or_else(Error::into_compile_error)
         .into()
+}
+
+/// Compile-time form layout; documented at a stylekit's `view!`, which supplies `kit = ..; core = ..;`.
+#[proc_macro]
+pub fn view(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as view::Input);
+    view::expand(&input).unwrap_or_else(Error::into_compile_error).into()
 }

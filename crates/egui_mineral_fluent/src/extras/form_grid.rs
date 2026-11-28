@@ -59,11 +59,11 @@ impl FormGrid {
 /// Grid of form fields, placed with [`FormUi::within`](egui_mineral::form::FormUi::within);
 /// [`FormUi::section`](egui_mineral::form::FormUi::section) adds headings.
 impl Container<Fluent> for FormGrid {
-    fn contain<R>(
+    fn contain(
         self,
         ui: &mut MineralUi<'_, Fluent>,
-        body: impl FnOnce(&mut MineralUi<'_, Fluent>, &mut dyn Placement<Fluent>) -> R,
-    ) -> R {
+        body: impl FnOnce(&mut MineralUi<'_, Fluent>, &mut dyn Placement<Fluent>),
+    ) -> Response {
         let rt = ui.rt();
         let id = ui.make_persistent_id(self.salt.id_salt());
         let mut place = GridPlacement(FormRows::begin(
@@ -73,7 +73,7 @@ impl Container<Fluent> for FormGrid {
             ui.available_width(),
             self.stack,
         ));
-        let r = ui.push_id(self.salt.id_salt(), |ui| body(ui, &mut place)).inner;
+        let r = ui.push_id(self.salt.id_salt(), |ui| body(ui, &mut place)).response;
         place.0.end(rt.ctx());
         r
     }

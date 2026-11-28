@@ -103,3 +103,6 @@ mineral-command-placeholder = Search commands
 mineral-command-empty = No results found.
 mineral-command-results = Commands
 mineral-submit = Submit
+mineral-list-remove = Remove
+mineral-list-move-up = Move up
+mineral-list-move-down = Move down

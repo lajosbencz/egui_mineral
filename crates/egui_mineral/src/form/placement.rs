@@ -111,12 +111,13 @@ pub trait Placement<K> {
 /// Box of form content, shown with [`FormUi::within`](super::FormUi::within): it opens its `Ui` and lays out
 /// the children `body` places through the [`Placement`] it hands over.
 pub trait Container<K> {
-    /// Shows the container in `ui`; calls `body` once.
-    fn contain<R>(
+    /// Shows the container in `ui`; calls `body` at most once, not at all while it shows no content (a closed
+    /// dialog).
+    fn contain(
         self,
         ui: &mut MineralUi<'_, K>,
-        body: impl FnOnce(&mut MineralUi<'_, K>, &mut dyn Placement<K>) -> R,
-    ) -> R;
+        body: impl FnOnce(&mut MineralUi<'_, K>, &mut dyn Placement<K>),
+    ) -> egui::Response;
 }
 
 /// Children side by side in the reading direction. A child sized by [`Cell::width`] keeps it, one sized by
@@ -164,11 +165,11 @@ struct RowPlacement {
 }
 
 impl<K> Container<K> for Row {
-    fn contain<R>(
+    fn contain(
         self,
         ui: &mut MineralUi<'_, K>,
-        body: impl FnOnce(&mut MineralUi<'_, K>, &mut dyn Placement<K>) -> R,
-    ) -> R {
+        body: impl FnOnce(&mut MineralUi<'_, K>, &mut dyn Placement<K>),
+    ) -> egui::Response {
         use crate::kit::state::TempState as _;
         let id = ui.scope_id().with(self.id_salt).with("mineral::form_row");
         let ctx = ui.ctx().clone();
@@ -191,16 +192,16 @@ impl<K> Container<K> for Row {
                 spare,
                 weights,
             };
-            let r = body(ui, &mut place);
-            (r, place.now)
+            body(ui, &mut place);
+            place.now
         });
-        let (r, mut now) = out.inner;
+        let mut now = out.inner;
         now.height = out.response.rect.height();
         if last.as_ref() != Some(&now) {
             perf::store_size(&ctx, id, vec2(width, now.height));
             now.store(&ctx, id);
         }
-        r
+        out.response
     }
 }
 
@@ -226,6 +227,9 @@ impl<K> Placement<K> for RowPlacement {
             .with_main_justify(stretched || cell.width.is_some());
         let rt = ui.rt();
         let out = ui.allocate_ui_with_layout(vec2(width, self.height), layout, |ui| {
+            if stretched || cell.width.is_some() {
+                ui.set_min_width(width);
+            }
             render(&mut rt.ui(ui), LabelSlot::Own)
         });
         let taken = if stretched { 0.0 } else { out.response.rect.width() };
@@ -258,19 +262,19 @@ impl Column {
 struct ColumnPlacement;
 
 impl<K> Container<K> for Column {
-    fn contain<R>(
+    fn contain(
         self,
         ui: &mut MineralUi<'_, K>,
-        body: impl FnOnce(&mut MineralUi<'_, K>, &mut dyn Placement<K>) -> R,
-    ) -> R {
+        body: impl FnOnce(&mut MineralUi<'_, K>, &mut dyn Placement<K>),
+    ) -> egui::Response {
         let layout = ui.i18n().direction().column();
         ui.with_layout(layout, |ui| {
             if let Some(gap) = self.gap {
                 ui.spacing_mut().item_spacing.y = gap;
             }
-            body(ui, &mut ColumnPlacement)
+            body(ui, &mut ColumnPlacement);
         })
-        .inner
+        .response
     }
 }
 
@@ -289,7 +293,12 @@ impl<K> Placement<K> for ColumnPlacement {
         let dir = ui.i18n().direction();
         let layout = dir.column().with_cross_align(cell.align.unwrap_or(Align::Min));
         let rt = ui.rt();
-        ui.allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| render(&mut rt.ui(ui), LabelSlot::Own))
-            .inner
+        ui.allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| {
+            if cell.width.is_some() {
+                ui.set_min_width(width);
+            }
+            render(&mut rt.ui(ui), LabelSlot::Own)
+        })
+        .inner
     }
 }

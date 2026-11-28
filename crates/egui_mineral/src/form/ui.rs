@@ -370,6 +370,40 @@ pub trait FormKit: Sized {
 
     /// Submit control ([`FormUi::submit`]); a click submits.
     fn submit(ui: &mut MineralUi<'_, Self>, control: &SubmitControl<'_>) -> egui::Response;
+
+    /// Line between list items or form parts ([`FormUi::divider`]).
+    fn divider(ui: &mut MineralUi<'_, Self>) -> egui::Response;
+
+    /// Button of `control` keyed `salt` ([`FormUi::list_control`]); a click applies it.
+    fn list_control(ui: &mut MineralUi<'_, Self>, salt: KeyedSalt, control: ListControl<'_>) -> egui::Response;
+}
+
+/// List change a [`FormKit::list_control`] button applies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ListControl<'a> {
+    /// Appends an item; the button text.
+    Add(&'a str),
+    /// Removes the item.
+    Remove,
+    /// Moves the item one up.
+    MoveUp,
+    /// Moves the item one down.
+    MoveDown,
+}
+
+/// Form value with generated keys, implemented by `#[derive(Form)]`: [`keys_of`] reaches them from a [`FormUi`].
+pub trait FormKeys {
+    /// `<Type>FormKeys` struct, one key per field.
+    type Keys;
+
+    /// Keys of the fields.
+    const KEYS: Self::Keys;
+}
+
+/// Keys of the value `f` places, without naming its type (for generated layout code).
+pub fn keys_of<K, T: FormKeys>(_: &FormUi<'_, '_, '_, K, T>) -> T::Keys {
+    T::KEYS
 }
 
 /// Submit control of a form for [`FormKit::submit`].
@@ -637,6 +671,20 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         self.value
     }
 
+    /// [`Self::ui`] and [`Self::value`] at once, e.g. for app content that reads the value.
+    pub fn split(&mut self) -> (&mut MineralUi<'s, K>, &mut T) {
+        (self.ui, self.value)
+    }
+
+    /// Salt of content named `part` at this value: the form salt, the value's path and `part`, so list items get
+    /// their own.
+    pub fn salt(&self, part: impl KeySalt + egui::AsIdSalt) -> KeyedSalt {
+        match &self.prefix {
+            Some(p) => self.pass.salt.join(p.salt()).child(part),
+            None => self.pass.salt.child(part),
+        }
+    }
+
     /// Path of the value these fields edit; `None` at the form root.
     pub fn prefix(&self) -> Option<&FieldPath> {
         self.prefix.as_ref()
@@ -825,23 +873,20 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
                 prefix,
                 placed,
             } = f;
-            ui.scope(|ui| {
-                container.contain(ui, |ui, placement| {
-                    let mut inner = pass.reborrow(None, Some(placement));
-                    let mut f = FormUi {
-                        ui,
-                        pass: &mut inner,
-                        value: &mut **value,
-                        prefix: prefix.clone(),
-                        placed: std::mem::take(&mut *placed),
-                    };
-                    add(&mut f);
-                    *placed = f.placed;
-                    let collected = inner.finish();
-                    pass.absorb(collected);
-                });
+            container.contain(ui, |ui, placement| {
+                let mut inner = pass.reborrow(None, Some(placement));
+                let mut f = FormUi {
+                    ui,
+                    pass: &mut inner,
+                    value: &mut **value,
+                    prefix: prefix.clone(),
+                    placed: std::mem::take(&mut *placed),
+                };
+                add(&mut f);
+                *placed = f.placed;
+                let collected = inner.finish();
+                pass.absorb(collected);
             })
-            .response
         })
     }
 
@@ -899,6 +944,25 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         )
     }
 
+    /// Kit's divider ([`FormKit::divider`]).
+    pub fn divider(&mut self) -> egui::Response
+    where
+        K: FormKit,
+    {
+        self.pass.place(self.ui, FormRow::Full, |ui, _| K::divider(ui))
+    }
+
+    /// Kit's button of `control` keyed [`Self::salt`]`(part)`; the caller applies it on a click, e.g. through
+    /// [`ListItem::remove`] or [`Self::insert`].
+    pub fn list_control(&mut self, part: impl KeySalt + egui::AsIdSalt, control: ListControl<'_>) -> egui::Response
+    where
+        K: FormKit,
+    {
+        let salt = self.salt(part);
+        self.pass
+            .place(self.ui, FormRow::Full, |ui, _| K::list_control(ui, salt, control))
+    }
+
     /// [`Self::form_error`] then [`Self::submit`], as a kit's `show` ends a form.
     pub fn footer(&mut self)
     where
@@ -922,6 +986,14 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             self.pass
                 .place(self.ui, FormRow::Section, |ui, _| K::section(ui, key, &title)),
         )
+    }
+
+    /// App content spanning the container that reads or edits the value; edits through it are code edits.
+    pub fn content(&mut self, render: impl FnOnce(&mut MineralUi<'_, K>, &mut T) -> egui::Response) -> egui::Response {
+        self.place(FormRow::Full, |f, _| {
+            let (ui, value) = f.split();
+            render(ui, value)
+        })
     }
 
     /// Non-field `row` laid out by the container's placement, e.g. a heading or a widget; `add` shows it in a
