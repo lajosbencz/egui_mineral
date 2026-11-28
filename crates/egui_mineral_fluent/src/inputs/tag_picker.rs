@@ -1,4 +1,5 @@
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::select::ItemKey;
 use std::{collections::HashSet, sync::Arc};
 
@@ -526,7 +527,7 @@ impl<K: ItemKey> MineralWidget for TagPicker<'_, K> {
     type State = ListState;
     type Output = ();
 
-    fn id_salt(&self) -> egui::IdSalt {
+    fn id_salt(&self) -> egui_mineral::semantic::Salt {
         self.salt.id_salt()
     }
 

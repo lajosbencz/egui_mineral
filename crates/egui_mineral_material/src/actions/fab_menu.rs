@@ -3,6 +3,7 @@ use crate::Material;
 use crate::MaterialExt;
 use crate::Rt;
 use crate::actions::button::{Elevation, Surface};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::i18n::I18n;
 use egui_mineral::kit::state::TempState;
 use egui_mineral::overlay::Dismiss;

@@ -1,4 +1,6 @@
-use egui::{Color32, CornerRadius, CursorIcon, Galley, Pos2, Rangef, Rect, Sense, emath::Numeric, vec2};
+use egui::{Color32, CornerRadius, CursorIcon, Galley, Pos2, Rangef, Rect, Sense, vec2};
+use egui_mineral::i18n::DirectionExt as _;
+use egui_mineral::range::Numeric;
 use egui_mineral::{
     edit::{EditEvent, FieldFocus},
     i18n::{Direction, I18n},

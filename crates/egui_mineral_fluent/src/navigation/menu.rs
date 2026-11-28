@@ -1,5 +1,6 @@
 use egui::{Id, Key, Margin, Modifiers, Rangef, Rect, Response, Sense, Stroke, Ui, pos2, text::LayoutJob, vec2};
 use egui_mineral::focus::Items;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::select::RadioMark;
 use egui_mineral::{
     action::{ActionValue, NoAction},
@@ -239,7 +240,7 @@ impl MineralWidget for Row<'_> {
     type State = ();
     type Output = ();
 
-    fn id_salt(&self) -> egui::IdSalt {
+    fn id_salt(&self) -> egui_mineral::semantic::Salt {
         self.salt.id_salt()
     }
 

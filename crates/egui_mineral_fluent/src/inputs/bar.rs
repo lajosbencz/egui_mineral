@@ -1,5 +1,6 @@
 use crate::msg;
 use egui::{Color32, CornerRadius, CursorIcon, Pos2, Rangef, Rect, Response, Sense, Stroke, Vec2, pos2, vec2};
+use egui_mineral::range::RangeModelExt as _;
 use egui_mineral::{
     focus::{self, TabStop},
     i18n::{Direction, I18n},

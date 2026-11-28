@@ -103,6 +103,7 @@ cargo add egui_mineral_material --no-default-features --features platform-clipbo
 | Crate | | Purpose |
 |---|---|---|
 | [`egui_mineral`](crates/egui_mineral) | [![crates.io](https://img.shields.io/crates/v/egui_mineral.svg)](https://crates.io/crates/egui_mineral) | Behavior core: input, layout, semantics, agents, i18n, persistence, platform |
+| [`egui_mineral_model`](crates/egui_mineral_model) | [![crates.io](https://img.shields.io/crates/v/egui_mineral_model.svg)](https://crates.io/crates/egui_mineral_model) | Toolkit-free model: form declarations and validation, message ids, keys |
 | [`egui_mineral_material`](crates/egui_mineral_material) | [![crates.io](https://img.shields.io/crates/v/egui_mineral_material.svg)](https://crates.io/crates/egui_mineral_material) | Material Design 3 stylekit |
 | [`egui_mineral_fluent`](crates/egui_mineral_fluent) | [![crates.io](https://img.shields.io/crates/v/egui_mineral_fluent.svg)](https://crates.io/crates/egui_mineral_fluent) | Fluent 2 stylekit |
 | [`egui_mineral_eframe`](crates/egui_mineral_eframe) | [![crates.io](https://img.shields.io/crates/v/egui_mineral_eframe.svg)](https://crates.io/crates/egui_mineral_eframe) | eframe adapter: owns the runtime, the app implements its UI |

@@ -3,7 +3,7 @@
 
 use crate::kit::state::TempState;
 use egui::{
-    Context, Id, IdSalt, InnerResponse, LayerId, Memory, ModalResponse, Rect, Response, Vec2,
+    Context, Id, InnerResponse, LayerId, Memory, ModalResponse, Rect, Response, Vec2,
     accesskit::{HasPopup, Role},
 };
 
@@ -11,7 +11,7 @@ use crate::{
     anchor::{Anchor, Placement, Surroundings},
     input::Gesture,
     runtime::{Core, Runtime},
-    semantic::KeyedSalt,
+    semantic::{KeyedSalt, Salt},
     widget::MineralUi,
 };
 
@@ -173,7 +173,7 @@ impl ModalFocus {
 #[derive(Clone, Debug)]
 #[must_use = "call .show(..)"]
 pub struct Popup {
-    salt: IdSalt,
+    salt: Salt,
     anchor: Anchor,
     role: Option<Role>,
     name: Option<String>,
@@ -454,7 +454,7 @@ impl Popup {
         add: impl FnOnce(&mut MineralUi<'_, K>, &Placement) -> R,
     ) -> OverlayResponse<R> {
         let ctx = rt.ctx();
-        let id = trigger.id.with_salt(self.salt);
+        let id = trigger.id.with_salt(egui::IdSalt::new(self.salt));
         self.owner.get_or_insert(trigger.id);
         let out = self.show_open(
             rt,
@@ -515,8 +515,8 @@ struct Toggled {
 
 impl TempState for Toggled {}
 
-fn toggled_key(trigger: Id, salt: IdSalt) -> Id {
-    trigger.with_salt(salt).with("mineral::popup-open")
+fn toggled_key(trigger: Id, salt: Salt) -> Id {
+    trigger.with_salt(egui::IdSalt::new(salt)).with("mineral::popup-open")
 }
 
 /// Why a non-modal overlay on `layer` closes this pass: Escape (consumed) or a press outside every rect of `inside`.
@@ -598,7 +598,7 @@ fn has_popup(role: Role) -> Option<HasPopup> {
     }
 }
 
-fn popup_id(salt: IdSalt) -> Id {
+fn popup_id(salt: Salt) -> Id {
     Id::unique(("mineral::popup", salt))
 }
 
@@ -646,7 +646,7 @@ mod tests {
 
         h.state_mut().value.open = true;
         h.run();
-        let area = Id::unique("trigger").with("popup");
+        let area = Id::unique("trigger").with(crate::semantic::KeyedSalt::from("popup").id_salt());
         let popup = h.ctx.memory(|m| m.area_rect(area)).expect("popup shown");
         h.input_mut().events.extend(press(popup.center()));
         h.step();

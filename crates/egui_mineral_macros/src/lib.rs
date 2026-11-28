@@ -14,8 +14,9 @@
 //! `#[key_salt(crate = path)]` on the type overrides the found `egui_mineral`.
 //!
 //! `#[derive(Form)]` declares a form on a struct with named fields: per field a typed key in `T::KEYS`
-//! (`T::KEYS.start_date`, keyed `start-date`), its presentation and rules, plus `FormModel` and `FormFields`
-//! impls. Use it through `egui_mineral::form::Form`, which documents the `#[form(..)]` attributes.
+//! (`T::KEYS.start_date`, keyed `start-date`), its presentation and rules, plus `FormModel`, `FormKeys` and
+//! `VisitFields` impls. Use it through `egui_mineral_model::form::Form` (or `egui_mineral::form::Form`), which
+//! documents the `#[form(..)]` attributes.
 //!
 //! `view!` writes form layouts as `component`s expanded to `FormUi` calls at compile time. Use it through a
 //! stylekit's `view!` (`egui_mineral_material::view!`), which binds the kit and documents the grammar.
@@ -156,6 +157,20 @@ pub(crate) fn host() -> syn::Path {
     syn::parse_quote!(::egui_mineral)
 }
 
+// Path of `egui_mineral_model` from the calling crate: its own dependency, else the `egui_mineral` re-export at the
+// same paths.
+pub(crate) fn model_host() -> syn::Path {
+    use proc_macro_crate::{FoundCrate, crate_name};
+    match crate_name("egui_mineral_model") {
+        Ok(FoundCrate::Itself) => syn::parse_quote!(::egui_mineral_model),
+        Ok(FoundCrate::Name(n)) => {
+            let n = syn::Ident::new(&n, proc_macro2::Span::call_site());
+            syn::parse_quote!(::#n)
+        }
+        Err(_) => host(),
+    }
+}
+
 fn crate_path(attrs: &[syn::Attribute]) -> syn::Result<syn::Path> {
     let mut root = None;
     for attr in attrs.iter().filter(|a| a.path().is_ident("route")) {
@@ -278,7 +293,7 @@ fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
 #[proc_macro]
 pub fn locale(input: TokenStream) -> TokenStream {
     let tag = parse_macro_input!(input as syn::LitStr);
-    let host = host();
+    let host = model_host();
     match tag.value().parse::<unic_langid::LanguageIdentifier>() {
         Ok(id) => {
             let canonical = id.to_string();

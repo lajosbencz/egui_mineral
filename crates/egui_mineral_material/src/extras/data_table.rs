@@ -3,15 +3,18 @@ use crate::MaterialExt;
 use crate::MaterialUiExt as _;
 use crate::Rt;
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::kit::state::TempState;
+use egui_mineral::range::RangeModelExt as _;
 use egui_mineral::select::ItemKey;
+use egui_mineral::select::ModifierKeys;
 use egui_mineral::semantic::KeyedSalt;
 use egui_mineral::table::{RowStyle, Rows};
 use egui_mineral::widget::MineralUi;
 use egui_mineral::widget::ShowIn as _;
 use std::{borrow::Cow, cmp::Ordering, sync::Arc};
 
-use egui::{Color32, Context, CursorIcon, Id, Modifiers, Pos2, Rangef, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Context, CursorIcon, Id, Pos2, Rangef, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
 use egui_mineral::widget::Availability;
 use egui_mineral::{
     focus::{self, Cell, GridSize},
@@ -723,7 +726,7 @@ impl<'a, K: ItemKey> DataTable<'a, K> {
         &mut self,
         keys: &dyn Rows<K>,
         (page_ids, order): (&[usize], &[usize]),
-        moved: Option<(usize, Modifiers)>,
+        moved: Option<(usize, ModifierKeys)>,
         select_all: bool,
         out: &mut Events,
     ) {
@@ -1146,7 +1149,10 @@ impl<K: ItemKey> TableView<'_, '_, K> {
             );
             kit::interact::hover_cursor(rt.core(), &r, Availability::disabled_if(disabled));
             if r.clicked() && !disabled {
-                pass.events.push(RowEvent::Check(d, RowInput::of(&ui.pass_input(), &r)));
+                pass.events.push(RowEvent::Check(
+                    d,
+                    egui_mineral::select::row_input(&ui.pass_input(), &r),
+                ));
             }
             take_cell(
                 ctx,
@@ -1184,7 +1190,7 @@ impl<K: ItemKey> TableView<'_, '_, K> {
                     &r,
                     &mut pass.focused,
                 );
-                let input = RowInput::of(&ui.pass_input(), &r);
+                let input = egui_mineral::select::row_input(&ui.pass_input(), &r);
                 if !input.is_empty() && !disabled {
                     pass.events.push(RowEvent::Click(d, input));
                 }
@@ -1267,13 +1273,13 @@ fn grid_keys(
     grid: focus::Grid,
     dir: Direction,
     st: &mut TableState,
-) -> Option<(usize, Modifiers)> {
+) -> Option<(usize, ModifierKeys)> {
     kit::interact::lock_arrows(ctx, id, kit::interact::Arrows::Both);
-    let (mut target, mut modifiers) = (from, Modifiers::NONE);
+    let (mut target, mut modifiers) = (from, ModifierKeys::default());
     for (k, m) in kit::interact::key_presses(ctx) {
         if let Some(next) = focus::on_grid_key(grid, target, k, m, dir) {
             target = next;
-            modifiers = m;
+            modifiers = egui_mineral::select::modifier_keys(m);
         }
     }
     if target == from {

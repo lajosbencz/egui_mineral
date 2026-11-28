@@ -1,0 +1,70 @@
+[package]
+name = "egui_mineral_model"
+description = "Toolkit-free model layer of egui_mineral: form declarations, validation, message ids, keys"
+version = "0.15.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["forms", "validation", "i18n", "egui"]
+categories = ["gui", "internationalization"]
+
+[package.metadata.docs.rs]
+features = ["icu"]
+rustdoc-args = ["--cfg", "docsrs"]
+targets = ["x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"]
+
+[features]
+default = ["icu"]
+# ICU4X locale formatting, collation and direction; without it `AsciiFormat`.
+icu = [
+    "dep:icu_decimal",
+    "dep:icu_locale_core",
+    "dep:icu_locale",
+    "dep:icu_datetime",
+    "dep:icu_calendar",
+    "dep:icu_time",
+    "dep:icu_list",
+    "dep:icu_collator",
+    "dep:icu_provider",
+    "dep:writeable",
+    "dep:fixed_decimal",
+]
+
+[dependencies]
+ahash.workspace = true
+egui_mineral_macros.workspace = true
+jiff.workspace = true
+tracing.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+parking_lot.workspace = true
+unic-langid.workspace = true
+fluent-bundle.workspace = true
+intl-memoizer.workspace = true
+sys-locale.workspace = true
+# 0.13 speaks unic-langid like fluent-bundle 0.16; 0.14 moved to icu_locid 1.x.
+fluent-langneg.workspace = true
+icu_decimal = { workspace = true, optional = true }
+icu_locale_core = { workspace = true, optional = true }
+icu_locale = { workspace = true, optional = true }
+icu_datetime = { workspace = true, optional = true }
+icu_calendar = { workspace = true, optional = true }
+icu_time = { workspace = true, optional = true }
+icu_list = { workspace = true, optional = true }
+icu_collator = { workspace = true, optional = true }
+icu_provider = { workspace = true, optional = true }
+writeable = { workspace = true, optional = true }
+fixed_decimal = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[package.metadata.cargo-machete]
+# Never imported; enables icu_provider/sync so ICU formatters are Send + Sync.
+ignored = ["icu_provider"]
+
+[lints]
+workspace = true

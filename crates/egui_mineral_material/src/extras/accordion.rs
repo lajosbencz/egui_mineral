@@ -2,6 +2,7 @@ use crate::Material;
 use crate::MaterialExt;
 use crate::MaterialUiExt as _;
 use crate::spec::TypeScale;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::i18n::I18n;
 use egui_mineral::select::ItemKey;
 use egui_mineral::semantic::KeyedSalt;

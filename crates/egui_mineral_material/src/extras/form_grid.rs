@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use egui::{Align, Rangef, Rect, Response, Sense, WidgetInfo, pos2, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     form::{Cell, Container, FormRow, LabelSlot, PlaceRender, Placement},
     layout::{FormRows, StackBelow},

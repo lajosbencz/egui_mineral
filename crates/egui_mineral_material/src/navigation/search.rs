@@ -1,6 +1,7 @@
 use crate::MaterialUiExt as _;
 use crate::adaptive::Density;
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use std::sync::Arc;
 
 use crate::Material;
@@ -50,7 +51,10 @@ fn bar_h(ui: &MineralUi<'_, Material>) -> f32 {
 pub(crate) fn icon_center(rt: &Rt, density: Density, rect: Rect, edge: Edge) -> Pos2 {
     let d = sb::ICON_OFFSET_X + text_field::icon_slot(density) / 2.0;
     pos2(
-        rt.i18n().direction().from_edge(edge).start_x(rect, Rangef::point(d)),
+        rt.i18n()
+            .direction()
+            .measured_from(edge)
+            .start_x(rect, Rangef::point(d)),
         rect.center().y,
     )
 }

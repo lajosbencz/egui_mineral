@@ -1,182 +1,12 @@
-use egui::Id;
-
 use super::{
-    Cell, Container, FieldInput, FieldKey, FieldKind, FieldPath, FieldState, FormEdit, FormModel, FormRow, FormState,
-    KeyName, Label, LabelSlot, ListKey, NestedKey, NumberOptions, Placement, Report, TextOptions, ValidateOn,
-    ValidationError, input::Choices,
+    Cell, Container, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState, FormEdit, FormKeys, FormModel,
+    FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey, Placement, Report, ValidateOn, ValidationError,
+    VisitField, VisitFields, VisitList, VisitNested,
 };
 use crate::{
-    range::RangeModel,
-    semantic::{KeySalt, KeyedSalt, StableId},
+    semantic::{KeySalt, KeyedSalt, Salt, StableId},
     widget::MineralUi,
 };
-
-/// Presentation of one field of type `V` shown as kind `Kd`: label, help text, when its shown error updates, and the
-/// options of its kind. Its rules live on the [`FormModel`].
-#[must_use]
-pub struct FieldSpec<V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kind> {
-    label: Label,
-    supporting: Option<Label>,
-    validate_on: ValidateOn,
-    disabled: bool,
-    commit_on_submit: bool,
-    options: Kd::Options,
-}
-
-impl<V: FieldInput, Kd: FieldKind<V>> Clone for FieldSpec<V, Kd>
-where
-    Kd::Options: Clone,
-{
-    fn clone(&self) -> Self {
-        Self {
-            label: self.label.clone(),
-            supporting: self.supporting.clone(),
-            validate_on: self.validate_on,
-            disabled: self.disabled,
-            commit_on_submit: self.commit_on_submit,
-            options: self.options.clone(),
-        }
-    }
-}
-
-impl<V: FieldInput, Kd: FieldKind<V>> std::fmt::Debug for FieldSpec<V, Kd>
-where
-    Kd::Options: std::fmt::Debug,
-{
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("FieldSpec")
-            .field("label", &self.label)
-            .field("supporting", &self.supporting)
-            .field("validate_on", &self.validate_on)
-            .field("disabled", &self.disabled)
-            .field("commit_on_submit", &self.commit_on_submit)
-            .field("options", &self.options)
-            .finish()
-    }
-}
-
-impl<V: FieldInput, Kd: FieldKind<V>> FieldSpec<V, Kd> {
-    /// `label` is the visible, accessible name.
-    pub fn new(label: impl Into<Label>) -> Self {
-        Self {
-            label: label.into(),
-            supporting: None,
-            validate_on: ValidateOn::default(),
-            disabled: false,
-            commit_on_submit: false,
-            options: Kd::Options::default(),
-        }
-    }
-
-    /// Visible text; also the accessible name.
-    pub fn label(&self) -> &Label {
-        &self.label
-    }
-
-    /// Value of [`Self::supporting`].
-    pub fn supporting_label(&self) -> Option<&Label> {
-        self.supporting.as_ref()
-    }
-
-    /// Value of [`Self::validate_on`].
-    pub fn validates_on(&self) -> ValidateOn {
-        self.validate_on
-    }
-
-    /// Value of [`Self::disabled`].
-    pub fn is_disabled(&self) -> bool {
-        self.disabled
-    }
-
-    /// Value of [`Self::commit_on_submit`].
-    pub fn commits_on_submit(&self) -> bool {
-        self.commit_on_submit
-    }
-
-    /// Options of the field's kind.
-    pub fn options(&self) -> &Kd::Options {
-        &self.options
-    }
-
-    /// Helper text shown with the field.
-    pub fn supporting(mut self, supporting: impl Into<Label>) -> Self {
-        self.supporting = Some(supporting.into());
-        self
-    }
-
-    /// Defaults to [`ValidateOn::Blur`].
-    pub fn validate_on(mut self, validate_on: ValidateOn) -> Self {
-        self.validate_on = validate_on;
-        self
-    }
-
-    /// Greys out the input and ignores edits; default `false`.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// Typed text reaches the value, and reports one edit, on Enter or focus loss instead of per keystroke; Escape
-    /// restores it. Kinds without typing ignore it. Default `false`.
-    pub fn commit_on_submit(mut self, commit_on_submit: bool) -> Self {
-        self.commit_on_submit = commit_on_submit;
-        self
-    }
-}
-
-impl<V: FieldInput, Kd: FieldKind<V, Options = TextOptions>> FieldSpec<V, Kd> {
-    /// Masked input (passwords); default `false`.
-    pub fn masked(mut self, masked: bool) -> Self {
-        self.options.masked = masked;
-        self
-    }
-
-    /// Visible text lines; more than one makes Enter insert a newline instead of submitting. Default 1.
-    pub fn rows(mut self, rows: usize) -> Self {
-        self.options.rows = rows.max(1);
-        self
-    }
-
-    /// Shown while empty.
-    pub fn placeholder(mut self, placeholder: impl Into<Label>) -> Self {
-        self.options.placeholder = Some(placeholder.into());
-        self
-    }
-}
-
-impl<V: FieldInput, T, Kd: FieldKind<V, Options = Choices<T>>> FieldSpec<V, Kd> {
-    /// `(value, label)` options in display order.
-    pub fn choices<L: Into<Label>>(mut self, items: impl IntoIterator<Item = (T, L)>) -> Self {
-        self.options = Choices(items.into_iter().map(|(v, l)| (v, l.into())).collect());
-        self
-    }
-}
-
-impl<V: FieldInput, Kd: FieldKind<V, Options = NumberOptions>> FieldSpec<V, Kd> {
-    /// Bounds, scale and step of the number.
-    pub fn range(mut self, range: impl Into<RangeModel>) -> Self {
-        self.options.range = Some(range.into());
-        self
-    }
-
-    /// Value grid over [`Self::range`]; a `step` that is not finite and > 0 is ignored.
-    pub fn step(mut self, step: f64) -> Self {
-        self.options.step = crate::kit::sanitize::finite(step, "FieldSpec step");
-        self
-    }
-
-    /// Fraction digits shown and kept, over [`Self::range`].
-    pub fn decimals(mut self, decimals: u8) -> Self {
-        self.options.decimals = Some(decimals);
-        self
-    }
-
-    /// Unit text after the value, e.g. `mm`.
-    pub fn suffix(mut self, suffix: impl Into<Label>) -> Self {
-        self.options.suffix = Some(suffix.into());
-        self
-    }
-}
 
 /// Per-field handle for stylekit widgets: the bound value, its spec with resolved texts, and edit, blur and Enter
 /// reports.
@@ -229,7 +59,7 @@ impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
 
     /// [`FieldSpec::disabled`]: kits grey out the input.
     pub fn disabled(&self) -> bool {
-        self.spec.disabled
+        self.spec.is_disabled()
     }
 
     /// Listed in [`Form::mixed`](struct@super::Form): kits show the input blank or indeterminate until an edit
@@ -271,21 +101,17 @@ impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
     /// under [`ValidateOn::Change`]. A shown rule error follows the rules under every mode, so it clears on the
     /// edit that fixes it.
     pub fn changed(&mut self) {
-        self.state.dirty = true;
+        self.state.edited();
         self.changed = true;
-        if self.state.external {
-            self.state.external = false;
-            self.state.error = None;
-        }
-        if self.spec.validate_on == ValidateOn::Change {
+        if self.spec.validates_on() == ValidateOn::Change {
             self.refresh = true;
         }
     }
 
     /// Call on focus loss: marks touched; the shown error updates unless [`ValidateOn::Submit`].
     pub fn blurred(&mut self) {
-        self.state.touched = true;
-        if self.spec.validate_on != ValidateOn::Submit {
+        self.state.blurred();
+        if self.spec.validates_on() != ValidateOn::Submit {
             self.refresh = true;
         }
     }
@@ -303,7 +129,7 @@ impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
 
     /// Error to display: only after the field was touched or a submit was attempted.
     pub fn visible_error(&self) -> Option<&ValidationError> {
-        self.state.error.as_ref().filter(|_| self.state.touched)
+        self.state.visible_error()
     }
 }
 
@@ -392,15 +218,6 @@ pub enum ListControl<'a> {
     MoveDown,
 }
 
-/// Form value with generated keys, implemented by `#[derive(Form)]`: [`keys_of`] reaches them from a [`FormUi`].
-pub trait FormKeys {
-    /// `<Type>FormKeys` struct, one key per field.
-    type Keys;
-
-    /// Keys of the fields.
-    const KEYS: Self::Keys;
-}
-
 /// Keys of the value `f` places, without naming its type (for generated layout code).
 pub fn keys_of<K, T: FormKeys>(_: &FormUi<'_, '_, '_, K, T>) -> T::Keys {
     T::KEYS
@@ -418,8 +235,9 @@ pub struct SubmitControl<'a> {
     pub enabled: bool,
 }
 
-/// Declared fields of a form value, rendered in order by [`FormUi::rest`]; implemented by `#[derive(Form)]`,
-/// [`DynForm`](super::DynForm), app derives or by hand. Indices are the [`FieldKey`] indices, `0..field_count`.
+/// Declared fields of a form value, rendered in order by [`FormUi::rest`]: every [`VisitFields`] value whose fields
+/// kit `K` renders (`#[derive(Form)]`, app derives, by hand), and [`DynForm`](super::DynForm). Indices are the
+/// [`FieldKey`] indices, `0..field_count`.
 pub trait FormFields<K>: FormModel {
     /// Number of declared fields.
     fn field_count(&self) -> usize;
@@ -428,11 +246,46 @@ pub trait FormFields<K>: FormModel {
     fn show_index(f: &mut FormUi<'_, '_, '_, K, Self>, index: usize);
 }
 
+impl<K, T> FormFields<K> for T
+where
+    T: for<'f, 's, 'a> VisitFields<FormUi<'f, 's, 'a, K, T>>,
+{
+    fn field_count(&self) -> usize {
+        <T as VisitFields<FormUi<'_, '_, '_, K, T>>>::field_count(self)
+    }
+
+    fn show_index(f: &mut FormUi<'_, '_, '_, K, Self>, index: usize) {
+        T::visit_index(f, index);
+    }
+}
+
+impl<K: FieldWidget<Kd, V>, T, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for FormUi<'_, '_, '_, K, T> {
+    fn visit_field(&mut self, key: FieldKey<T, V, Kd>) {
+        self.show(key);
+    }
+}
+
+impl<K, T, U: FormFields<K>> VisitNested<T, U> for FormUi<'_, '_, '_, K, T> {
+    fn visit_nested(&mut self, key: NestedKey<T, U>) {
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "the method path is not general over the `FormUi` lifetimes"
+        )]
+        self.nested(key, |f| f.rest());
+    }
+}
+
+impl<K, T, U: FormFields<K>> VisitList<T, U> for FormUi<'_, '_, '_, K, T> {
+    fn visit_list(&mut self, key: ListKey<T, U>) {
+        self.list(key, |f, _| f.rest());
+    }
+}
+
 // What a reborrowed pass collected.
 struct Collected {
-    seen: Vec<Id>,
-    refreshed: Vec<Id>,
-    filtered: Vec<Id>,
+    seen: Vec<Salt>,
+    refreshed: Vec<Salt>,
+    filtered: Vec<Salt>,
     edits: Vec<FormEdit>,
     submit: bool,
     control: Option<bool>,
@@ -443,10 +296,10 @@ pub(super) struct Pass<'a, K> {
     pub(super) salt: &'a KeyedSalt,
     pub(super) state: &'a mut FormState,
     pub(super) report: &'a Report,
-    pub(super) seen: Vec<Id>,
-    pub(super) refreshed: Vec<Id>,
+    pub(super) seen: Vec<Salt>,
+    pub(super) refreshed: Vec<Salt>,
     // Shown fields a `FormUi::filtered` left out: kept, but hidden to the form error.
-    pub(super) filtered: Vec<Id>,
+    pub(super) filtered: Vec<Salt>,
     pub(super) edits: Vec<FormEdit>,
     pub(super) mixed: &'a [FieldPath],
     pub(super) filter: Option<&'a mut dyn FnMut(&str) -> bool>,
@@ -562,7 +415,7 @@ impl<'a, K> Pass<'a, K> {
     }
 
     fn list_edit(&mut self, list: &FieldPath, edit: FormEdit) {
-        self.state.field_mut(list).dirty = true;
+        self.state.field_mut(list).edited();
         self.edits.push(edit);
     }
 
@@ -595,8 +448,7 @@ impl<'a, K> Pass<'a, K> {
         let supporting = spec.supporting_label().and_then(|l| l.optional(i18n));
         let required = self.report.required_id(id);
         let cell = std::mem::take(&mut self.cell);
-        let state = self.state.fields.entry(id).or_default();
-        state.path = Some(path.clone());
+        let state = self.state.entry(path);
         let mut ctx = FieldCtx {
             salt: self.salt.join(path.salt()),
             spec,
@@ -929,7 +781,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         let control = SubmitControl {
             form_salt: self.pass.salt,
             label: self.pass.controls.label.as_deref(),
-            enabled: !self.pass.state.submitting,
+            enabled: !self.pass.state.submitting(),
         };
         let r = self.pass.place(self.ui, FormRow::Full, |ui, _| K::submit(ui, &control));
         self.pass.control = Some(self.pass.control.unwrap_or(false) | r.clicked());
@@ -941,7 +793,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     where
         K: FormKit,
     {
-        let error = self.pass.state.form_error.as_ref()?.message(self.ui.i18n());
+        let error = self.pass.state.form_error()?.message(self.ui.i18n());
         let salt = self.pass.salt;
         Some(
             self.pass

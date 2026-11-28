@@ -7,6 +7,7 @@ use egui::{
     Color32, Context, CornerRadius, Frame, Id, Key, Margin, Rangef, Rect, ScrollArea, Sense, Shadow, UiBuilder, Vec2,
     pos2, vec2,
 };
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::kit::state::TempState;
 use egui_mineral::layout::Fraction;
 use egui_mineral::overlay::ModalFocus;

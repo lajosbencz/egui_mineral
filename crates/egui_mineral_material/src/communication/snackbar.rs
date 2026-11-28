@@ -4,6 +4,7 @@ use crate::Rt;
 use crate::TextAction;
 use crate::msg;
 use egui_mineral::action::{ActionValue, NoAction};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::kit::state::TempState;
 use egui_mineral::widget::MineralUi;
 use std::sync::Arc;

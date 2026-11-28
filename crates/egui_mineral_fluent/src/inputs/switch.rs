@@ -1,4 +1,5 @@
 use egui::{Color32, CornerRadius, Rangef, Rect, Stroke, StrokeKind, Vec2, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     i18n::I18n,
     kit,

@@ -26,7 +26,6 @@ pub mod menubar;
 pub mod nodes;
 pub mod paint;
 pub mod rating;
-pub mod sanitize;
 pub mod scroll;
 pub mod state;
 pub mod strip;
@@ -50,9 +49,7 @@ pub fn scoped_id(core: &crate::runtime::Core, id: egui::Id) -> egui::Id {
     id.with((core.ctx().viewport_id(), core.id()))
 }
 
-/// Implements `Debug` printing the type name only, for types holding closures, trait objects or borrows.
-/// Takes the type name with optional lifetime or type arguments: `opaque_debug!(Form<'_, T>)`, `opaque_debug!(Runtime<K>)`.
-pub use crate::__opaque_debug as opaque_debug;
+pub use egui_mineral_model::{opaque_debug, sanitize};
 
 /// Forwards every `MineralWidget` method except `layout`, `update` and `semantics` to field `$field` (`0`,
 /// `widget`), inside the `impl` block of a wrapping widget; new trait methods reach every wrapper.
@@ -68,12 +65,14 @@ pub use crate::__widget_meta as widget_meta;
 /// Common imports for widget authors.
 pub mod prelude {
     pub use crate::{
+        i18n::DirectionExt as _,
         input::{PanClaim, PanMode},
         kit::{choice::Choice, state::TempState},
         layout::{Constraints, Measure, MinTarget},
+        range::RangeModelExt as _,
         runtime::Stylekit,
         select::{ItemKey, Selection, SelectionResponse},
-        semantic::{Action, AgentKey, KeySalt, KeyedSalt, Role, SemanticNode, StableId},
+        semantic::{Action, AgentKey, KeySalt, KeyedSalt, Role, Salt, SemanticNode, StableId},
         shortcut::Mnemonic,
         widget::{
             Availability, Composite, Interaction, MineralUi, MineralWidget, PanGate, SizeExt, WidgetFrame,

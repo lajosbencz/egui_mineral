@@ -2,6 +2,7 @@ use crate::tokens::ShadowTint;
 use egui::{
     CornerRadius, Frame, Id, LayerId, Margin, Rangef, Rect, Response, ScrollArea, Sense, Stroke, StrokeKind, Vec2, vec2,
 };
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     anchor::{Align, Anchor, Side},
     kit::paint::FocusStroke,

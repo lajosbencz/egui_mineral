@@ -2,6 +2,8 @@
 
 use egui::{CursorIcon, Id, Key, Modifiers, Rect, Response, Sense, UiBuilder, pos2};
 
+use crate::i18n::DirectionExt as _;
+use crate::range::RangeModelExt as _;
 use crate::{
     kit,
     layout::{Axis, Fraction, MinTarget, Zones},

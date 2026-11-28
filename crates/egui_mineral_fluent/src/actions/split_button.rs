@@ -1,6 +1,7 @@
 use crate::msg;
 use crate::widget::vocab::{ButtonAppearance, ButtonShape};
 use egui::{KeyboardShortcut, Response, Vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     semantic::{AgentKey, KeyedSalt, StableId},
     widget::MineralUi,

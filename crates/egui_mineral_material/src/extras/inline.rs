@@ -1,5 +1,6 @@
 use crate::Material;
 use crate::MaterialExt;
+use egui_mineral::i18n::DirectionExt as _;
 use std::sync::Arc;
 
 use egui::{FontFamily, FontId, Galley, OpenUrl, Rangef, Rect, Stroke, StrokeKind, Vec2, vec2};

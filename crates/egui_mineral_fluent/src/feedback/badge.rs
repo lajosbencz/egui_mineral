@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use egui::{Color32, CornerRadius, Galley, Rangef, Rect, Stroke, StrokeKind, pos2, text::LayoutJob, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     i18n::{Direction, I18n},
     kit,

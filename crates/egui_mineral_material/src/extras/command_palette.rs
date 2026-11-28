@@ -1,5 +1,6 @@
 use crate::MaterialUiExt as _;
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::kit::command_palette::{self as palette, Entry, Labels, Row, State};
 use egui_mineral::kit::state::TempState;
 

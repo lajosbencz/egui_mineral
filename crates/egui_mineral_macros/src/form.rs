@@ -4,7 +4,7 @@ use syn::{
     Data, DeriveInput, Error, Expr, Fields, GenericArgument, Ident, LitStr, PathArguments, Type, spanned::Spanned,
 };
 
-use crate::key_salt::kebab;
+use crate::{key_salt::kebab, messages::pascal};
 
 #[derive(Default)]
 struct TypeAttrs {
@@ -12,6 +12,99 @@ struct TypeAttrs {
     checks: Vec<Expr>,
     messages: Option<syn::Path>,
     prefix: Option<LitStr>,
+    ids: Option<IdPattern>,
+    help_ids: Option<IdPattern>,
+}
+
+// Message id template of `ids`/`help_ids`: literal text and placeholders.
+#[derive(Clone)]
+struct IdPattern(Vec<Piece>);
+
+#[derive(Clone)]
+enum Piece {
+    Text(String),
+    // `{type}`, `{field}`: as written.
+    Raw(Name),
+    // `{Type}`, `{Field}`.
+    Pascal(Name),
+    // `{type-kebab}`, `{field-kebab}`.
+    Kebab(Name),
+}
+
+#[derive(Clone, Copy)]
+enum Name {
+    Type,
+    Field,
+}
+
+impl IdPattern {
+    fn parse(lit: &LitStr) -> syn::Result<Self> {
+        let text = lit.value();
+        let mut pieces = Vec::new();
+        let mut rest = text.as_str();
+        while let Some(open) = rest.find(['{', '}']) {
+            let (head, tail) = rest.split_at(open);
+            if !head.is_empty() {
+                pieces.push(Piece::Text(head.to_owned()));
+            }
+            let close = tail
+                .strip_prefix('{')
+                .and_then(|t| t.find('}'))
+                .ok_or_else(|| Error::new(lit.span(), "unbalanced `{` or `}` in the id pattern"))?;
+            let name = tail.get(1..=close).unwrap_or_default();
+            pieces.push(match name {
+                "type" => Piece::Raw(Name::Type),
+                "field" => Piece::Raw(Name::Field),
+                "Type" => Piece::Pascal(Name::Type),
+                "Field" => Piece::Pascal(Name::Field),
+                "type-kebab" => Piece::Kebab(Name::Type),
+                "field-kebab" => Piece::Kebab(Name::Field),
+                other => {
+                    return Err(Error::new(
+                        lit.span(),
+                        format!(
+                            "unknown placeholder `{{{other}}}`: expected `{{type}}`, `{{field}}`, `{{Type}}`, `{{Field}}`, \
+                             `{{type-kebab}}` or `{{field-kebab}}`"
+                        ),
+                    ));
+                }
+            });
+            rest = tail.get(close.saturating_add(2)..).unwrap_or_default();
+        }
+        if !rest.is_empty() {
+            pieces.push(Piece::Text(rest.to_owned()));
+        }
+        if !pieces.iter().any(|p| {
+            matches!(
+                p,
+                Piece::Raw(Name::Field) | Piece::Pascal(Name::Field) | Piece::Kebab(Name::Field)
+            )
+        }) {
+            return Err(Error::new(
+                lit.span(),
+                "the id pattern needs a field placeholder: every field would share one id",
+            ));
+        }
+        Ok(Self(pieces))
+    }
+
+    fn id(&self, ty: &str, field: &str) -> String {
+        self.0
+            .iter()
+            .map(|p| {
+                let name = |n: &Name| match n {
+                    Name::Type => ty,
+                    Name::Field => field,
+                };
+                match p {
+                    Piece::Text(t) => t.clone(),
+                    Piece::Raw(n) => name(n).to_owned(),
+                    Piece::Pascal(n) => pascal(name(n)),
+                    Piece::Kebab(n) => kebab(name(n)),
+                }
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,13 +143,24 @@ fn type_attrs(attrs: &[syn::Attribute]) -> syn::Result<TypeAttrs> {
                 out.messages = Some(meta.value()?.parse()?);
             } else if meta.path.is_ident("prefix") {
                 out.prefix = Some(meta.value()?.parse()?);
+            } else if meta.path.is_ident("ids") {
+                out.ids = Some(IdPattern::parse(&meta.value()?.parse()?)?);
+            } else if meta.path.is_ident("help_ids") {
+                out.help_ids = Some(IdPattern::parse(&meta.value()?.parse()?)?);
             } else {
-                return Err(
-                    meta.error("expected `crate = path`, `check = path`, `messages = path` or `prefix = \"..\"`")
-                );
+                return Err(meta.error(
+                    "expected `crate = path`, `check = path`, `messages = path`, `prefix = \"..\"`, `ids = \"..\"` or \
+                     `help_ids = \"..\"`",
+                ));
             }
             Ok(())
         })?;
+    }
+    if let (Some(m), true) = (&out.messages, out.ids.is_some() || out.help_ids.is_some()) {
+        return Err(Error::new(
+            m.span(),
+            "`messages` and `ids`/`help_ids` both name the labels; use one",
+        ));
     }
     Ok(out)
 }
@@ -183,7 +287,7 @@ struct Out {
     names: std::collections::HashSet<String>,
     specs: Vec<TokenStream2>,
     checks: Vec<TokenStream2>,
-    // Field index and its `show_index` statements.
+    // Field index and its `visit_index` statements.
     arms: Vec<(usize, TokenStream2)>,
     bounds: Vec<TokenStream2>,
 }
@@ -198,6 +302,9 @@ struct Ctx<'a> {
     s: Ident,
     messages: Option<&'a syn::Path>,
     prefix: String,
+    type_name: String,
+    ids: Option<&'a IdPattern>,
+    help_ids: Option<&'a IdPattern>,
 }
 
 fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &FieldAttrs, key: &str, i: usize) {
@@ -217,18 +324,27 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         let item = Ident::new(&shouty(&format!("{}-{}", cx.prefix, kebab(raw))), ident.span());
         quote!(#m::#item)
     });
-    let label = match (&a.label, &message) {
-        (Some(l), _) => quote!(#form::Label::from(#l)),
-        (None, Some(m)) => quote!(#form::Label::from(#m)),
-        (None, None) => {
+    let id_of = |p: &IdPattern| LitStr::new(&p.id(&cx.type_name, raw), ident.span());
+    let label = match (&a.label, cx.ids, &message) {
+        (Some(l), ..) => quote!(#form::Label::from(#l)),
+        (None, Some(p), _) => {
+            let id = id_of(p);
+            quote!(#form::Label::Message(#id))
+        }
+        (None, None, Some(m)) => quote!(#form::Label::from(#m)),
+        (None, None, None) => {
             let text = humanize(raw);
             quote!(#form::Label::from(#text))
         }
     };
-    let supporting = match (&a.supporting, &message) {
-        (Some(s), _) => quote!(.supporting(#s)),
-        (None, Some(m)) => quote!(.supporting(#form::Label::attribute(#m, "supporting"))),
-        (None, None) => quote!(),
+    let supporting = match (&a.supporting, cx.help_ids, &message) {
+        (Some(s), ..) => quote!(.supporting(#s)),
+        (None, Some(p), _) => {
+            let id = id_of(p);
+            quote!(.supporting(#form::Label::Message(#id)))
+        }
+        (None, None, Some(m)) => quote!(.supporting(#form::Label::attribute(#m, "supporting"))),
+        (None, None, None) => quote!(),
     };
     let on = a.on.as_ref().map(|on| quote!(.validate_on(#form::ValidateOn::#on)));
     let disabled = a
@@ -258,8 +374,9 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         Some(e) => quote_spanned!(e.span()=> if (#e)(self) { #check }),
         None => check,
     });
-    out.arms.push((i, quote!(#f.show(Self::KEYS.#ident);)));
-    out.bounds.push(quote!(__K: #form::FieldWidget<#kd, #fty>));
+    out.arms
+        .push((i, quote!(#form::VisitField::visit_field(#f, Self::KEYS.#ident);)));
+    out.bounds.push(quote!(__V: #form::VisitField<#ty, #fty, #kd>));
 }
 
 fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> syn::Result<()> {
@@ -294,8 +411,8 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
             });
             out.checks.push(quote!(#v.nested(Self::KEYS.#ident);));
             out.arms
-                .push((i, quote!(#f.nested(Self::KEYS.#ident, |#f| #f.rest());)));
-            out.bounds.push(quote!(#fty: #form::FormFields<__K>));
+                .push((i, quote!(#form::VisitNested::visit_nested(#f, Self::KEYS.#ident);)));
+            out.bounds.push(quote!(__V: #form::VisitNested<#ty, #fty>));
         }
         Shape::List => {
             let item = list_item(fty).ok_or_else(|| Error::new(fty.span(), "`list` fields must be `Vec<Item>`"))?;
@@ -311,8 +428,8 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
             });
             out.checks.push(quote!(#v.each(Self::KEYS.#ident);));
             out.arms
-                .push((i, quote!(#f.list(Self::KEYS.#ident, |#f, _| #f.rest());)));
-            out.bounds.push(quote!(#item: #form::FormFields<__K>));
+                .push((i, quote!(#form::VisitList::visit_list(#f, Self::KEYS.#ident);)));
+            out.bounds.push(quote!(__V: #form::VisitList<#ty, #item>));
         }
     }
     guard(out, &a);
@@ -337,7 +454,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
         return Err(Error::new(ty.span(), "Form needs a struct with named fields"));
     };
     let attrs = type_attrs(&input.attrs)?;
-    let root = attrs.root.clone().unwrap_or_else(crate::host);
+    let root = attrs.root.clone().unwrap_or_else(crate::model_host);
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     let cx = Ctx {
         form: quote!(#root::form),
@@ -346,6 +463,9 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
         f: Ident::new("f", Span::mixed_site()),
         s: Ident::new("s", Span::mixed_site()),
         messages: attrs.messages.as_ref(),
+        type_name: ty.to_string().trim_start_matches("r#").to_owned(),
+        ids: attrs.ids.as_ref(),
+        help_ids: attrs.help_ids.as_ref(),
         prefix: attrs
             .prefix
             .as_ref()
@@ -375,9 +495,9 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let key_tys = keys.iter().map(|k| &k.ty);
     let key_inits = keys.iter().map(|k| &k.init);
     let generics = &input.generics;
-    let mut kit_generics = input.generics.clone();
-    kit_generics.params.push(syn::parse_quote!(__K));
-    let (kit_impl, _, _) = kit_generics.split_for_impl();
+    let mut visit_generics = input.generics.clone();
+    visit_generics.params.push(syn::parse_quote!(__V));
+    let (visit_impl, _, _) = visit_generics.split_for_impl();
     let predicates = where_clause.map(|w| &w.predicates);
     Ok(quote! {
         #[doc = #keys_doc]
@@ -416,7 +536,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
         }
 
         #[automatically_derived]
-        impl #kit_impl #form::FormFields<__K> for #ty #ty_generics
+        impl #visit_impl #form::VisitFields<__V> for #ty #ty_generics
         where
             #(#bounds,)*
             #predicates
@@ -425,7 +545,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
                 #index
             }
 
-            fn show_index(#f: &mut #form::FormUi<'_, '_, '_, __K, Self>, index: usize) {
+            fn visit_index(#f: &mut __V, index: usize) {
                 match index {
                     #(#indices => { #bodies })*
                     _ => {}

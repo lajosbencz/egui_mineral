@@ -1,4 +1,5 @@
 use egui::{Align, Color32, CornerRadius, Id, Pos2, Rangef, Rect, Response, Stroke, StrokeKind, TextFormat, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     edit::EditEvent,
     i18n::{Direction, Sides},

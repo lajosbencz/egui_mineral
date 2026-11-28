@@ -67,7 +67,7 @@ pub(crate) fn runtime(ctx: &Context) -> Arc<Runtime<TestKit>> {
 }
 
 pub(crate) fn runtime_with(ctx: &Context, policies: Policies) -> Arc<Runtime<TestKit>> {
-    let i18n = I18n::with_format(ctx, crate::i18n::locale!("en-US"), en_us(), &[]).unwrap();
+    let i18n = I18n::with_format(crate::i18n::locale!("en-US"), en_us(), &[]).unwrap();
     Runtime::with_i18n(ctx, TestKit(policies), i18n).unwrap()
 }
 

@@ -45,7 +45,7 @@ mod mirror {
         text_inputs::{TextField, TextFieldVariant},
     };
 
-    use egui_mineral::widget::SizeExt;
+    use egui_mineral::{i18n::DirectionExt as _, widget::SizeExt};
 
     use crate::support::{Mui, Pass, TreeNode, render_directed};
 

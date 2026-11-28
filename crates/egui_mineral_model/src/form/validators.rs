@@ -1,8 +1,9 @@
-use egui::emath::Numeric;
-
 use super::{Blank, ValidationError, Validator};
-use crate::i18n::{LocaleFormat, msg};
-use crate::select::Selection;
+use crate::{
+    i18n::{LocaleFormat, msg},
+    range::Numeric,
+    select::Selection,
+};
 
 /// Fails on blank values ([`Blank`]): blank text, an unchecked checkbox, nothing picked.
 #[derive(Clone, Debug)]

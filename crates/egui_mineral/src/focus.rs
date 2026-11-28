@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use egui::{Context, Event, Id, Key, Modifiers, Sense, TouchPhase};
 
+use crate::i18n::DirectionExt as _;
+use crate::select::{ModifierKeys, modifier_keys};
 use crate::{
     i18n::Direction,
     kit::interact::{Arrows, key_presses, lock_arrows, plain_key_presses, remember},
@@ -223,18 +225,18 @@ impl RovingFocus {
         focused: Id,
         current: usize,
         items: &Items<impl Fn(usize) -> bool>,
-    ) -> Option<(usize, Modifiers)> {
+    ) -> Option<(usize, ModifierKeys)> {
         let ctx = core.ctx();
         lock_arrows(ctx, focused, self.arrows());
         let dir = core.i18n().direction();
-        let (mut idx, mut modifiers) = (current, Modifiers::NONE);
+        let (mut idx, mut modifiers) = (current, ModifierKeys::default());
         for (key, m) in key_presses(ctx) {
             if !(m.is_none() || m.shift_only() || m.command_only()) {
                 continue;
             }
             if let Some(next) = self.target(key, dir, idx, items) {
                 idx = next;
-                modifiers = m;
+                modifiers = modifier_keys(m);
             }
         }
         (idx != current).then_some((idx, modifiers))
@@ -300,7 +302,7 @@ impl RovingFocus {
         group: Id,
         ids: &[Id],
         enabled: impl Fn(usize) -> bool,
-    ) -> Option<(usize, Modifiers)> {
+    ) -> Option<(usize, ModifierKeys)> {
         let ctx = core.ctx();
         let moved = ctx.memory(egui::Memory::focused).and_then(|focused| {
             let current = ids.iter().position(|id| *id == focused)?;

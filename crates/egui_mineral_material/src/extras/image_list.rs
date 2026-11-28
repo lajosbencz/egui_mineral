@@ -1,6 +1,7 @@
 use crate::Material;
 use crate::MaterialExt;
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use std::{cmp::Ordering, ops::Range, sync::Arc};
 
 use egui::{Color32, CornerRadius, ImageSource, Rangef, Rect, Sense, UiBuilder, pos2, vec2};

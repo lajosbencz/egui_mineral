@@ -6,6 +6,7 @@ use jiff::ToSpan;
 pub use jiff::civil::{Date, Time, Weekday};
 
 pub use self::segments::DateSegments;
+use crate::i18n::DirectionExt as _;
 use crate::i18n::{DayPeriod, Direction};
 
 mod segments;

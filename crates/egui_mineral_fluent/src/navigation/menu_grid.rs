@@ -1,4 +1,5 @@
 use egui::{Id, Margin, Rangef, Rect, Response, Sense, Stroke, UiBuilder, pos2, text::LayoutJob, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     action::ActionValue,
     anchor::{Align, Anchor, Side},
@@ -212,7 +213,7 @@ impl MineralWidget for GridCell<'_> {
     type State = ();
     type Output = ();
 
-    fn id_salt(&self) -> egui::IdSalt {
+    fn id_salt(&self) -> egui_mineral::semantic::Salt {
         self.salt.id_salt()
     }
 

@@ -41,11 +41,11 @@ pub fn child<K, R>(
 
 #[cfg(test)]
 mod tests {
-    use egui::{IdSalt, Layout, Rect, Sense, vec2};
+    use egui::{Layout, Rect, Sense, vec2};
 
     use crate::{
         layout::{Constraints, Measure},
-        semantic::{Role, SemanticNode, StableId},
+        semantic::{Role, Salt, SemanticNode, StableId},
         test_support::{TestKit, harness},
         widget::{MineralUi, MineralWidget, WidgetFrame, WidgetResponse},
     };
@@ -61,8 +61,8 @@ mod tests {
         type State = ();
         type Output = ();
 
-        fn id_salt(&self) -> IdSalt {
-            IdSalt::new("slotted")
+        fn id_salt(&self) -> Salt {
+            Salt::new("slotted")
         }
 
         fn layout(&self, _: &MineralUi<'_, TestKit>, c: Constraints, (): &Self::State) -> Measure {

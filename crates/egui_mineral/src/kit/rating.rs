@@ -2,6 +2,7 @@
 
 use egui::{Pos2, Rect};
 
+use crate::range::RangeModelExt as _;
 use crate::{
     i18n::Direction,
     range::{RangeModel, Track},

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use egui::{Align, Color32, Galley, Pos2, Response, Sense, UiBuilder, text::LayoutJob, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     layout::Axis,
     semantic::{self, KeyedSalt, Role, SemanticNode, StableId},

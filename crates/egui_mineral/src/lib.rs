@@ -8,6 +8,9 @@
 //! - Fluent and ICU4X i18n, right-to-left layout
 //! - An accessibility semantic tree and an agent API
 //!
+//! The toolkit-free parts (form declarations, validation, i18n, keys, selections, ranges) live in
+//! [egui_mineral_model](https://crates.io/crates/egui_mineral_model), re-exported here at the same paths.
+//!
 //! Targets egui 0.37 on native and wasm. Pre-1.0: any minor release may break the API.
 //!
 //! # Writing a stylekit
@@ -98,43 +101,17 @@ pub use egui;
 pub use egui::accesskit;
 #[doc(hidden)]
 pub use egui_mineral_macros::view as __view;
+pub use egui_mineral_model::{agent_key, agent_kind, model_messages};
 pub use futures_util;
 pub use jiff;
 pub use serde;
-
-// Public path: `kit::opaque_debug`.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __opaque_debug {
-    ($name:ident <$($lt:lifetime),+, $($ty:ident),+>) => {
-        impl<$($ty),+> ::core::fmt::Debug for $name<$($lt),+, $($ty),+> {
-            fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-                f.debug_struct(stringify!($name)).finish_non_exhaustive()
-            }
-        }
-    };
-    ($name:ident <$($ty:ident),+>) => {
-        impl<$($ty),+> ::core::fmt::Debug for $name<$($ty),+> {
-            fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-                f.debug_struct(stringify!($name)).finish_non_exhaustive()
-            }
-        }
-    };
-    ($name:ident $(<$($lt:lifetime),+>)?) => {
-        impl ::core::fmt::Debug for $name $(<$($lt),+>)? {
-            fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-                f.debug_struct(stringify!($name)).finish_non_exhaustive()
-            }
-        }
-    };
-}
 
 // Public path: `kit::delegate_widget_meta`.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __delegate_widget_meta {
     ($field:tt) => {
-        fn id_salt(&self) -> $crate::egui::IdSalt {
+        fn id_salt(&self) -> $crate::semantic::Salt {
             $crate::widget::MineralWidget::id_salt(&self.$field)
         }
 
@@ -174,7 +151,7 @@ macro_rules! __delegate_widget_meta {
 macro_rules! __widget_meta {
     () => {};
     (salt $(, $($rest:tt)*)?) => {
-        fn id_salt(&self) -> $crate::egui::IdSalt {
+        fn id_salt(&self) -> $crate::semantic::Salt {
             self.salt.id_salt()
         }
         $crate::__widget_meta!($($($rest)*)?);
@@ -251,10 +228,12 @@ pub mod perf;
 pub mod persist;
 pub mod platform;
 pub mod policy;
-/// Value ranges, scales and slider track model.
+/// Value ranges and scales of [`egui_mineral_model::range`], plus their screen and input mapping:
+/// [`Track`](range::Track), [`RangeModelExt`](range::RangeModelExt).
 pub mod range;
 pub mod runtime;
-/// Selection models and tri-state checks.
+/// Selection models and tri-state checks of [`egui_mineral_model::select`], plus their egui input:
+/// [`row_input`](select::row_input), [`modifier_keys`](select::modifier_keys).
 pub mod select;
 /// Accessibility semantic tree and its serializers.
 pub mod semantic;

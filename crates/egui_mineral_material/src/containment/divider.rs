@@ -1,7 +1,8 @@
 use crate::Material;
 use crate::MaterialExt;
-use egui::{IdSalt, Rangef, Sense};
+use egui::{Rangef, Sense};
 use egui_mineral::i18n::I18n;
+use egui_mineral::semantic::Salt;
 use egui_mineral::widget::MineralUi;
 use egui_mineral::{
     layout::{Axis, Constraints, Measure, MinTarget},
@@ -15,7 +16,7 @@ use crate::spec::tokens::divider;
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[must_use = "show with ui.mineral(..)"]
 pub struct Divider {
-    id_salt: IdSalt,
+    id_salt: Salt,
     axis: Axis,
     start: f32,
     end: f32,
@@ -58,7 +59,7 @@ impl MineralWidget for Divider {
     type State = ();
     type Output = ();
 
-    fn id_salt(&self) -> IdSalt {
+    fn id_salt(&self) -> Salt {
         self.id_salt
     }
 

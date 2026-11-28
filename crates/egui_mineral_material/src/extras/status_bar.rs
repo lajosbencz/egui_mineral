@@ -2,6 +2,7 @@ use crate::Material;
 use crate::MaterialExt;
 use crate::MaterialUiExt as _;
 use egui::{Pos2, Rangef, Rect, Response, Sense, Stroke, Vec2, pos2, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::kit::strip;
 use egui_mineral::layout::Fraction;
 use egui_mineral::semantic::KeyedSalt;

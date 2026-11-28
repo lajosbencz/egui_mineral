@@ -1,6 +1,7 @@
 use crate::msg;
 use crate::tokens::ShadowTint;
 use egui::{Align, Frame, Margin, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     kit::paint::VisualState,
     layout::Axis,

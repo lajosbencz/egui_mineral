@@ -1,4 +1,5 @@
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::select::ItemKey;
 use std::time::Duration;
 

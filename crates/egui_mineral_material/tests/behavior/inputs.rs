@@ -273,6 +273,61 @@ fn form_renders_every_core_kind() {
 }
 
 #[test]
+fn form_labels_fields_from_app_string_ids() {
+    use egui_mineral::{
+        form::{Form, FormState},
+        i18n::{Args, Locale, Localizer},
+    };
+    use egui_mineral_material::text_inputs::FormExt;
+
+    struct Table(Locale);
+
+    impl Localizer for Table {
+        fn locale(&self) -> &Locale {
+            &self.0
+        }
+
+        fn message(&self, id: &str, _: &Args<'_>) -> Option<String> {
+            match id {
+                "Label.Trip.StartDate" => Some("Departure".to_owned()),
+                "Help.Trip.StartDate" => Some("Local time".to_owned()),
+                "Label.Trip.Notify" => Some("Remind me".to_owned()),
+                _ => None,
+            }
+        }
+    }
+
+    #[derive(Default, Form)]
+    #[form(ids = "Label.{Type}.{Field}", help_ids = "Help.{Type}.{Field}")]
+    struct Trip {
+        start_date: String,
+        notify: bool,
+    }
+
+    let (mut state, mut value) = (FormState::default(), Trip::default());
+    let p = crate::support::render_on(SCREEN, |ui| {
+        if ui.i18n().localizer().is_none() {
+            ui.i18n().set_localizer(Table(ui.i18n().locale())).expect("localizer");
+        }
+        Form::new("k", &mut state, &mut value).show_all(ui);
+    });
+    for text in ["Departure", "Local time", "Remind me"] {
+        assert!(p.text(text).width() > 0.0, "{text} painted");
+    }
+    let texts: Vec<_> = p
+        .shapes()
+        .filter_map(|s| match s {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !texts.iter().any(|t| t.starts_with("Help.")),
+        "a missing help id hides the line: {texts:?}"
+    );
+}
+
+#[test]
 fn form_switch_and_slider_show_errors_below() {
     use egui_mineral::form::{Form, FormState, NumberRange};
     use egui_mineral_material::text_inputs::FormExt;

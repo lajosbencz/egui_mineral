@@ -7,6 +7,7 @@ use crate::TextAction;
 use crate::msg;
 use egui::{Color32, Frame, Sense, Stroke, Ui, Vec2, vec2};
 use egui_mineral::action::{self, ActionValue, NoAction, Widen};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::select::ItemKey;
 use egui_mineral::semantic::KeyedSalt;
 use egui_mineral::widget::MineralUi;

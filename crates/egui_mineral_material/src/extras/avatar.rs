@@ -4,6 +4,7 @@ use crate::msg;
 use egui::{
     Color32, ImageSource, Painter, Pos2, Rangef, Rect, Stroke, Ui, Vec2, load::TexturePoll, text::LayoutJob, vec2,
 };
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::semantic::AgentKey;
 use egui_mineral::semantic::KeyedSalt;
 use egui_mineral::widget::MineralUi;

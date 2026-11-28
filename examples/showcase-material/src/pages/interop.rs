@@ -70,8 +70,8 @@ impl<W: Widget> MineralWidget for Interop<W> {
     type State = ();
     type Output = ();
 
-    fn id_salt(&self) -> egui::IdSalt {
-        egui::IdSalt::new(self.key)
+    fn id_salt(&self) -> Salt {
+        Salt::new(self.key)
     }
 
     // The raw widget senses input itself.

@@ -1,4 +1,5 @@
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use std::time::Duration;
 
 use egui::{Align2, Frame, Id, Margin, Panel, Rect, Response, ScrollArea, Ui, UiBuilder, Vec2, pos2, vec2};

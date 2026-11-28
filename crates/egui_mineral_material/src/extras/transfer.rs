@@ -5,6 +5,7 @@ use crate::Rt;
 use crate::adaptive::Density;
 use crate::msg;
 use egui::{Align, Layout, Margin, Rangef, Rect, Sense, Vec2, pos2, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::kit::state::TempState;
 use egui_mineral::semantic::KeyedSalt;
 use egui_mineral::widget::Composite;

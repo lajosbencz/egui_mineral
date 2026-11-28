@@ -53,7 +53,7 @@ fn err(tag: &str, e: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> I18
 
 fn icu_date(d: Date) -> Option<IcuDate<Gregorian>> {
     IcuDate::try_new_gregorian(i32::from(d.year()), d.month().unsigned_abs(), d.day().unsigned_abs())
-        .inspect_err(|e| crate::kit::sanitize::report(format_args!("ICU rejects {d}: {e}")))
+        .inspect_err(|e| crate::sanitize::report(format_args!("ICU rejects {d}: {e}")))
         .ok()
 }
 
@@ -64,13 +64,13 @@ fn icu_time(t: Time) -> Option<IcuTime> {
         t.second().unsigned_abs(),
         0,
     )
-    .inspect_err(|e| crate::kit::sanitize::report(format_args!("ICU rejects {t}: {e}")))
+    .inspect_err(|e| crate::sanitize::report(format_args!("ICU rejects {t}: {e}")))
     .ok()
 }
 
 fn month_index(month: i8) -> usize {
     if !(1..=12).contains(&month) {
-        crate::kit::sanitize::report(format_args!("month must be in 1..=12, got {month}"));
+        crate::sanitize::report(format_args!("month must be in 1..=12, got {month}"));
     }
     usize::from(month.clamp(1, 12).unsigned_abs()).saturating_sub(1)
 }
@@ -336,7 +336,7 @@ impl LocaleFormat for IcuFormat {
     fn month_year(&self, year: i16, month: i8) -> String {
         let month = u8::try_from(month_index(month).saturating_add(1)).unwrap_or(1);
         IcuDate::try_new_gregorian(i32::from(year), month, 1)
-            .inspect_err(|e| crate::kit::sanitize::report(format_args!("ICU rejects year {year}: {e}")))
+            .inspect_err(|e| crate::sanitize::report(format_args!("ICU rejects year {year}: {e}")))
             .map_or_else(|_| String::new(), |d| self.month_year.format(&d).to_string())
     }
 
@@ -389,7 +389,7 @@ fn format_f64(f: &DecimalFormatter, value: f64, fraction_digits: Option<i16>) ->
     match Decimal::try_from_f64(value, precision) {
         Ok(d) => f.format(&d).to_string(),
         Err(e) => {
-            crate::kit::sanitize::report(format_args!("number {value} is not formattable: {e}"));
+            crate::sanitize::report(format_args!("number {value} is not formattable: {e}"));
             value.to_string()
         }
     }
@@ -415,7 +415,7 @@ pub(super) fn fluent_number(v: &FluentValue<'_>, memo: &intl_memoizer::concurren
     };
     let digits = super::format::fluent_fraction_digits(n);
     memo.with_try_get::<FluentDecimal, _, _>((), |f| format_f64(&f.0, n.value, digits))
-        .inspect_err(|e| crate::kit::sanitize::report(format_args!("fluent NUMBER formatter: {e}")))
+        .inspect_err(|e| crate::sanitize::report(format_args!("fluent NUMBER formatter: {e}")))
         .ok()
 }
 

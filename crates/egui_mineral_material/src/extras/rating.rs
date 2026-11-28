@@ -1,4 +1,6 @@
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
+use egui_mineral::range::RangeModelExt as _;
 use egui_mineral::semantic::AgentKey;
 
 use crate::Material;

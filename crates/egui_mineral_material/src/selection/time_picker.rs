@@ -7,8 +7,10 @@ use egui::{
     Align2, Color32, Context, CornerRadius, Frame, Id, Margin, Pos2, Rangef, Rect, Sense, Stroke, StrokeKind, TextEdit,
     Ui, UiBuilder, Vec2, pos2, vec2,
 };
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::input::PanMode;
 use egui_mineral::kit::state::TempState;
+use egui_mineral::range::RangeModelExt as _;
 use egui_mineral::semantic::KeyedSalt;
 use egui_mineral::widget::Availability;
 use egui_mineral::widget::MineralUi;

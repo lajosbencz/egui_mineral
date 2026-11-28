@@ -1,4 +1,5 @@
 use egui::{Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, text::LayoutJob, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::kit::choice::Choice;
 use egui_mineral::select::ItemKey;
 use egui_mineral::{

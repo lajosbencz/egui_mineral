@@ -2,6 +2,7 @@ use crate::MaterialExt;
 use crate::Rt;
 use crate::msg;
 use egui::{Painter, Rangef, Rect, Vec2, pos2, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 
 use crate::spec::{defaults, tokens::badge};
 use crate::widget::parts;

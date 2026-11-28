@@ -1,8 +1,9 @@
 use std::panic::Location;
 
-use egui::{Align, Id, IdSalt, Layout, Rangef, Rect, Ui, UiBuilder, Vec2, Vec2b, pos2, vec2};
+use egui::{Align, Id, Layout, Rangef, Rect, Ui, UiBuilder, Vec2, Vec2b, pos2, vec2};
 use egui_taffy::{Tui, TuiBuilderLogic, TuiContainerResponse, taffy};
 
+use crate::i18n::DirectionExt as _;
 use crate::{
     i18n::Direction,
     runtime::{Runtime, Stylekit},
@@ -18,7 +19,7 @@ use crate::{
 pub struct Flow {
     gap: Vec2,
     align: Align,
-    id_salt: Option<IdSalt>,
+    id_salt: Option<crate::semantic::Salt>,
 }
 
 impl Flow {

@@ -8,7 +8,7 @@ macro_rules! paint_widget {
             type State = ();
             type Output = ();
 
-            fn id_salt(&self) -> egui::IdSalt {
+            fn id_salt(&self) -> egui_mineral::semantic::Salt {
                 self.salt.id_salt()
             }
 

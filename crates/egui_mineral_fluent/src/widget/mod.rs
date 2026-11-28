@@ -4,6 +4,8 @@ pub(crate) mod state;
 pub(crate) mod tween;
 pub(crate) mod vocab;
 
+use egui_mineral::i18n::DirectionExt as _;
+
 /// Builder setters shared by widgets; doc comments pass through.
 macro_rules! setters {
     ($(#[$m:meta])* disabled) => {

@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use egui::{Align, IdSalt, Rect, ScrollArea, Ui, UiBuilder, pos2, vec2};
+use egui::{Align, Rect, ScrollArea, Ui, UiBuilder, pos2, vec2};
 
 use super::HeightIndex;
 use crate::semantic::KeyedSalt;
@@ -25,7 +25,7 @@ pub struct VirtualListResponse {
 /// Virtualized scrolling list; paints only visible rows.
 #[must_use = "call .show(..)"]
 pub struct VirtualList {
-    id_salt: IdSalt,
+    id_salt: crate::semantic::Salt,
     mode: Mode,
     scroll_to: Option<usize>,
     scroll_align: Option<Align>,

@@ -1,15 +1,16 @@
 use std::ops::{Bound, Deref, DerefMut, RangeBounds};
 use std::{cell::OnceCell, rc::Rc};
 
-use egui::{IdSalt, KeyboardShortcut, Pos2, Sense, Ui, Vec2, vec2};
+use egui::{KeyboardShortcut, Pos2, Sense, Ui, Vec2, vec2};
 
+use crate::i18n::DirectionExt as _;
 use crate::{
     i18n::I18n,
     input::{InputContext, PanClaim, PanMode, PointerKind},
     layout::{Constraints, Measure, MinTarget, Zones},
     perf,
     runtime::{Core, Runtime, Stylekit},
-    semantic::{self, SemanticNode},
+    semantic::{self, Salt, SemanticNode},
     shortcut::{self, ActionId, Mnemonic, Trigger},
 };
 
@@ -587,7 +588,7 @@ pub trait MineralWidget {
     type Output: Default;
 
     /// Salts the persistent id of the state and response; keys default from it.
-    fn id_salt(&self) -> IdSalt;
+    fn id_salt(&self) -> Salt;
 
     /// Defaults to click; ignored while disabled.
     fn sense(&self) -> Sense {
@@ -782,13 +783,13 @@ pub trait Composite {
     type Output: Default;
 
     /// Salts the child ui and the stored size of the previous pass.
-    fn id_salt(&self) -> IdSalt;
+    fn id_salt(&self) -> Salt;
 
     /// `constraints` bound the child ui; forward them to the child that should fill it.
     fn compose(&mut self, ui: &mut MineralUi<'_, Self::Kit>, constraints: Constraints) -> WidgetResponse<Self::Output>;
 }
 
-fn composite_size_id(ui: &Ui, id_salt: IdSalt) -> egui::Id {
+fn composite_size_id(ui: &Ui, id_salt: Salt) -> egui::Id {
     ui.make_persistent_id(id_salt).with("composite-size")
 }
 
@@ -797,7 +798,7 @@ impl<C: Composite> MineralWidget for C {
     type State = ();
     type Output = C::Output;
 
-    fn id_salt(&self) -> IdSalt {
+    fn id_salt(&self) -> Salt {
         Composite::id_salt(self)
     }
 
@@ -949,12 +950,12 @@ fn bounds(range: &impl RangeBounds<f32>) -> (f32, f32) {
 
 #[cfg(test)]
 mod tests {
-    use egui::{IdSalt, Vec2, vec2};
+    use egui::{Vec2, vec2};
 
     use super::{Interaction, InteractionKind, MineralUi, MineralWidget, ShowIn, SizeExt, WidgetFrame, WidgetResponse};
     use crate::{
         layout::{Constraints, Measure, MinTarget},
-        semantic::{Role, SemanticNode, StableId},
+        semantic::{Role, Salt, SemanticNode, StableId},
         test_support::{TestKit, harness},
     };
 
@@ -971,8 +972,8 @@ mod tests {
         type State = u32;
         type Output = Seen;
 
-        fn id_salt(&self) -> IdSalt {
-            IdSalt::new("probe")
+        fn id_salt(&self) -> Salt {
+            Salt::new("probe")
         }
 
         fn min_target(&self, _: &MineralUi<'_, Self::Kit>) -> MinTarget {
@@ -1037,8 +1038,8 @@ mod tests {
         type Kit = TestKit;
         type Output = ();
 
-        fn id_salt(&self) -> IdSalt {
-            IdSalt::new("box")
+        fn id_salt(&self) -> Salt {
+            Salt::new("box")
         }
 
         fn compose(&mut self, ui: &mut MineralUi<'_, TestKit>, _: Constraints) -> WidgetResponse<()> {

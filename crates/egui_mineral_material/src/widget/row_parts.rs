@@ -7,6 +7,7 @@ use crate::adaptive::Density;
 use egui::{Color32, CornerRadius, Id, Painter, Rangef, Rect, Response, Sense, pos2, vec2};
 #[cfg(feature = "extras")]
 use egui::{Pos2, Stroke};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::semantic::{Role, SemanticNode, StableId};
 use egui_mineral::widget::Availability;
 use egui_mineral::widget::MineralUi;

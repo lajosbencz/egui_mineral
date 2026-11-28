@@ -4,6 +4,7 @@ use crate::MaterialUiExt as _;
 use crate::Rt;
 use crate::adaptive::Density;
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::i18n::I18n;
 use egui_mineral::i18n::Sides;
 use egui_mineral::kit::state::TempState;
@@ -1068,7 +1069,7 @@ impl TextField<'_> {
             let x = ui
                 .i18n()
                 .direction()
-                .from_edge(align)
+                .measured_from(align)
                 .start_x(cx.rect, Rangef::new(0.0, 0.0 + g.size().x));
             ui.painter()
                 .galley(pos2(x, cx.rect.top()), Arc::clone(g), Color32::PLACEHOLDER);

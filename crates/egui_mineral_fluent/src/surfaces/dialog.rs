@@ -1,5 +1,6 @@
 use crate::msg;
 use egui::{Align2, Frame, Id, Margin, Order, Rect, Response, Ui, Vec2, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     action::{ActionValue, NoAction, Widen},
     kit::{self, state::TempState},

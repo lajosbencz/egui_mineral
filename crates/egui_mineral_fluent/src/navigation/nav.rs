@@ -1,3 +1,4 @@
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::kit::choice::Choice;
 use egui_mineral::select::ItemKey;
 use std::collections::{HashMap, HashSet};

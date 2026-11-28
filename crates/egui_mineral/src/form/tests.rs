@@ -104,7 +104,7 @@ fn derive_declares_keys_rules_and_presentation() {
     assert!(r.is_required(Signup::KEYS.email) && r.is_required(Signup::KEYS.pw) && !r.is_required(Signup::KEYS.pw2));
     assert_eq!(
         r.error(Signup::KEYS.email).map(|e| e.code.as_ref()),
-        Some(i18n::msg::REQUIRED.id())
+        Some("mineral-required")
     );
     assert!(Signup::valid().report(&en_us()).is_valid());
 
@@ -176,9 +176,7 @@ struct Contact {
 
 #[test]
 fn messages_convention_resolves_labels_and_attributes() {
-    let ctx = egui::Context::default();
     let i18n = crate::i18n::I18n::with_format(
-        &ctx,
         crate::i18n::locale!("en-US"),
         crate::i18n::AsciiFormat::default(),
         &[tmsg::CATALOG],
@@ -345,7 +343,7 @@ fn hidden_invalid_field_reports_and_touches_by_path() {
     assert_eq!(app.first_invalid, Some(Signup::KEYS.extra.into()));
     assert_eq!(
         app.state.form_error().map(|e| e.code.as_ref()),
-        Some(i18n::msg::FORM_HIDDEN_ERRORS.id())
+        Some("mineral-form-hidden-errors")
     );
     assert!(!app.state.touch(Signup::KEYS.extra), "the step's field still fails");
     assert!(app.state.touch(Signup::KEYS.email));
@@ -402,7 +400,7 @@ fn review_regressions() {
     assert!(!app.submitted);
     assert_eq!(
         app.state.form_error().map(|e| e.code.as_ref()),
-        Some(i18n::msg::FORM_HIDDEN_ERRORS.id())
+        Some("mineral-form-hidden-errors")
     );
     assert!(!app.state.touch(Signup::KEYS.extra));
     app.state.set_error(Signup::KEYS.extra, None);
@@ -704,14 +702,14 @@ impl FormModel for Manual {
     }
 }
 
-impl<K: FieldWidget<kind::Text, String>> FormFields<K> for Manual {
+impl<V: VisitField<Self, String, kind::Text>> VisitFields<V> for Manual {
     fn field_count(&self) -> usize {
         1
     }
 
-    fn show_index(f: &mut FormUi<'_, '_, '_, K, Self>, index: usize) {
+    fn visit_index(visitor: &mut V, index: usize) {
         if index == 0 {
-            f.show(Self::NAME);
+            visitor.visit_field(Self::NAME);
         }
     }
 }
@@ -773,7 +771,7 @@ fn filtered_out_errors_count_as_hidden_and_enter_needs_a_submit_control() {
     assert_eq!(state.submit_count(), 1);
     assert_eq!(
         state.form_error().map(|e| e.code.as_ref()),
-        Some(i18n::msg::FORM_HIDDEN_ERRORS.id()),
+        Some("mineral-form-hidden-errors"),
         "the filtered-out invalid email counts as hidden"
     );
 }

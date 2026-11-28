@@ -236,7 +236,7 @@ impl MineralWidget for Handle<'_> {
     type State = ();
     type Output = ();
 
-    fn id_salt(&self) -> egui::IdSalt {
+    fn id_salt(&self) -> egui_mineral::semantic::Salt {
         self.part.salt.id_salt()
     }
 

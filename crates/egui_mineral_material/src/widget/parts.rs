@@ -1,6 +1,7 @@
 use crate::Material;
 use crate::MaterialExt;
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::runtime::Core;
 use egui_mineral::widget::MineralUi;
 use std::sync::Arc;

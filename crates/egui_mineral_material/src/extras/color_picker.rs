@@ -4,6 +4,7 @@ use crate::MaterialUiExt as _;
 use crate::msg;
 use egui_mineral::i18n::I18n;
 use egui_mineral::kit::state::{Memo, TempState};
+use egui_mineral::range::RangeModelExt as _;
 use egui_mineral::semantic::KeyedSalt;
 use egui_mineral::widget::Composite;
 use egui_mineral::widget::MineralUi;

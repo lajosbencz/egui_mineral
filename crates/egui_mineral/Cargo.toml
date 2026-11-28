@@ -20,19 +20,7 @@ targets = ["x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"]
 [features]
 default = ["icu", "persist-fs", "persist-toml"]
 # ICU4X locale formatting, collation and direction; without it `AsciiFormat`.
-icu = [
-    "dep:icu_decimal",
-    "dep:icu_locale_core",
-    "dep:icu_locale",
-    "dep:icu_datetime",
-    "dep:icu_calendar",
-    "dep:icu_time",
-    "dep:icu_list",
-    "dep:icu_collator",
-    "dep:icu_provider",
-    "dep:writeable",
-    "dep:fixed_decimal",
-]
+icu = ["egui_mineral_model/icu"]
 # `Json` codec.
 persist-json = ["dep:serde_json"]
 # `Toml` codec.
@@ -64,33 +52,17 @@ thiserror.workspace = true
 futures-channel.workspace = true
 futures-util.workspace = true
 egui_mineral_macros.workspace = true
+egui_mineral_model.workspace = true
 percent-encoding.workspace = true
 unicode-segmentation.workspace = true
 egui_taffy.workspace = true
 parking_lot.workspace = true
 toml = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
-unic-langid.workspace = true
-fluent-bundle.workspace = true
 nucleo-matcher.workspace = true
-icu_decimal = { workspace = true, optional = true }
-icu_locale_core = { workspace = true, optional = true }
-icu_locale = { workspace = true, optional = true }
-icu_datetime = { workspace = true, optional = true }
-icu_calendar = { workspace = true, optional = true }
-icu_time = { workspace = true, optional = true }
-icu_list = { workspace = true, optional = true }
-icu_collator = { workspace = true, optional = true }
-intl-memoizer.workspace = true
-icu_provider = { workspace = true, optional = true }
-writeable = { workspace = true, optional = true }
-fixed_decimal = { workspace = true, optional = true }
 
 # `file-handle-inner`: the browser `File` behind a picked handle, for chunked reads.
 rfd = { workspace = true, optional = true, features = ["file-handle-inner"] }
-sys-locale.workspace = true
-# 0.13 speaks unic-langid like fluent-bundle 0.16; 0.14 moved to icu_locid 1.x.
-fluent-langneg.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 dirs = { workspace = true, optional = true }
@@ -123,10 +95,6 @@ required-features = ["icu"]
 [[bench]]
 name = "perf"
 harness = false
-
-[package.metadata.cargo-machete]
-# Never imported; enables icu_provider/sync so ICU formatters are Send + Sync.
-ignored = ["icu_provider"]
 
 [lints]
 workspace = true

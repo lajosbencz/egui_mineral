@@ -1,8 +1,9 @@
 use crate::msg;
 use egui_mineral::focus::Items;
+use egui_mineral::i18n::DirectionExt as _;
 use std::{borrow::Cow, ops::Range, sync::Arc};
 
-use egui::{CursorIcon, Galley, Id, Modifiers, Rangef, Rect, Sense, Stroke, UiBuilder, pos2, text::LayoutJob, vec2};
+use egui::{CursorIcon, Galley, Id, Rangef, Rect, Sense, Stroke, UiBuilder, pos2, text::LayoutJob, vec2};
 use egui_mineral::{
     focus::{self, Cell, RovingFocus, TabStop},
     i18n::{Direction, I18n},
@@ -624,7 +625,7 @@ impl Grid {
 
 #[derive(Default)]
 struct GridKeys {
-    moved: Option<(usize, Modifiers)>,
+    moved: Option<(usize, egui_mineral::select::ModifierKeys)>,
 }
 
 struct Geometry {
@@ -968,7 +969,7 @@ fn body_row<K: ItemKey>(
     row_background(ui, rect, tb.appearance, selected, &row, &tokens);
     let mut clicked = clickable && row.clicked();
     let mut input = if clickable {
-        RowInput::of(&ui.pass_input(), &row)
+        egui_mineral::select::row_input(&ui.pass_input(), &row)
     } else {
         RowInput::default()
     };
@@ -1009,7 +1010,7 @@ fn body_row<K: ItemKey>(
                 focus_outline(ui, crect, &tokens);
             }
             clicked |= resp.clicked();
-            input = input.or(RowInput::of(&ui.pass_input(), &resp));
+            input = input.or(egui_mineral::select::row_input(&ui.pass_input(), &resp));
             whole |= resp;
         }
         // Cell content clipped to its cell.

@@ -143,7 +143,7 @@ pub trait LocaleFormat: Send + Sync {
         if value.is_finite() {
             self.number(value, fraction_digits)
         } else {
-            crate::kit::sanitize::report(format_args!("non-finite number {value} rendered unformatted"));
+            crate::sanitize::report(format_args!("non-finite number {value} rendered unformatted"));
             value.to_string()
         }
     }

@@ -171,7 +171,7 @@ impl LocaleFormat for AsciiFormat {
 
     fn number(&self, value: f64, fraction_digits: Option<i16>) -> String {
         if !value.is_finite() {
-            crate::kit::sanitize::report(format_args!("number {value} is not formattable"));
+            crate::sanitize::report(format_args!("number {value} is not formattable"));
             return value.to_string();
         }
         let plain = match fraction_digits {

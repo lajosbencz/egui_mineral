@@ -4,10 +4,12 @@ use crate::Material;
 use crate::MaterialExt;
 use crate::Rt;
 use crate::actions::button::Surface;
-use egui::{Color32, CornerRadius, Galley, IdSalt, KeyboardShortcut, Painter, Rangef, Rect, pos2, vec2};
+use egui::{Color32, CornerRadius, Galley, KeyboardShortcut, Painter, Rangef, Rect, pos2, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::i18n::I18n;
 use egui_mineral::semantic::AgentKey;
 use egui_mineral::semantic::KeyedSalt;
+use egui_mineral::semantic::Salt;
 use egui_mineral::widget::Availability;
 use egui_mineral::widget::MineralUi;
 use egui_mineral::{
@@ -320,7 +322,7 @@ macro_rules! fab_setters {
 
 macro_rules! fab_widget_meta {
     () => {
-        fn id_salt(&self) -> IdSalt {
+        fn id_salt(&self) -> Salt {
             self.core.salt.id_salt()
         }
 

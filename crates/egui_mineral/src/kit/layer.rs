@@ -2,6 +2,7 @@
 
 use egui::{Area, Context, Event, Id, Key, LayerId, Memory, Modifiers, Order, Pos2, Response, Ui};
 
+use crate::i18n::DirectionExt as _;
 use crate::{overlay::top_modal, runtime::Core};
 
 /// `Area` that skips egui's fade-in under reduced motion and lays out from the reading start; use

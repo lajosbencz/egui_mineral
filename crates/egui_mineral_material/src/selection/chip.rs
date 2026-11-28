@@ -5,6 +5,7 @@ use crate::MaterialUiExt as _;
 use crate::actions::button::Surface;
 use crate::msg;
 use crate::widget::common::elevation_tokens;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::i18n::I18n;
 use egui_mineral::semantic::AgentKey;
 use egui_mineral::semantic::KeyedSalt;

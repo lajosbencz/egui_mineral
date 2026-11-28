@@ -182,7 +182,7 @@ egui_mineral::i18n::messages!(
     )]
     pub(crate) mod msg = "locales/en-US.ftl",
     prefix = "mineral-",
-    inherit = egui_mineral::core_messages
+    inherit = [egui_mineral::core_messages, egui_mineral::model_messages]
 );
 
 /// Compile-time form layout: `component`s that place a `#[derive(Form)]` value's fields with this kit, expanded

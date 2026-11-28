@@ -3,6 +3,7 @@ use crate::MaterialExt;
 use crate::Rt;
 use crate::TextAction;
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::semantic::AgentKey;
 use egui_mineral::semantic::KeyedSalt;
 use egui_mineral::widget::MineralUi;

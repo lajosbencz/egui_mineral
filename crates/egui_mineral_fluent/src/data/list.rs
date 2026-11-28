@@ -1,5 +1,6 @@
 use crate::msg;
 use egui::{Align, Id, Response, Sense, Stroke, Ui, UiBuilder};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     focus::{self as roving, RovingFocus, TabStop},
     kit,
@@ -280,7 +281,7 @@ kit::opaque_debug!(ListUi<'_, '_, K>);
 impl<K: ItemKey> ListUi<'_, '_, K> {
     // Pointer and key input of an enabled item: activation now, selection once every key is known.
     fn take_input(&mut self, key: &K, response: &Response) {
-        let mut input = RowInput::of(&self.rt.core().input(), response);
+        let mut input = egui_mineral::select::row_input(&self.rt.core().input(), response);
         let source = input.click.map(|c| c.1);
         let Some(sel) = self.selection.as_deref_mut() else {
             if source.is_some() {

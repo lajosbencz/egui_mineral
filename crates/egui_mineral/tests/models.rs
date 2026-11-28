@@ -14,8 +14,8 @@ use egui_mineral::{
     i18n::{DatePart, DayPeriod, Direction, LocaleFormat},
     input::{WheelRate, WheelScroll},
     pagination::{PageItem, Paging, Spread},
-    range::{RangeModel, Scale, Track, nearest_thumb},
-    select::Selection,
+    range::{RangeModel, RangeModelExt, Scale, Track, nearest_thumb},
+    select::{ModifierKeys, Selection},
     table::{ColumnSize, ColumnWidths, SortColumn, SortOrder, SortState, sort_order},
     tree::{self, DropPosition, TreeData, TreeDataMut, TreeMove, TreeNav},
 };
@@ -1374,12 +1374,12 @@ proptest! {
                 SelectionOp::Toggle(k) => s.toggle(k),
                 SelectionOp::Clear => s.clear(),
                 SelectionOp::Click(k, shift, command) => {
-                    s.click(k, Modifiers { shift, command, ..Modifiers::NONE }, &order)
+                    s.click(k, ModifierKeys { shift, command }, &order)
                 }
                 SelectionOp::Press(k, shift, command) => {
-                    s.press(k, Modifiers { shift, command, ..Modifiers::NONE }, &order)
+                    s.press(k, ModifierKeys { shift, command }, &order)
                 }
-                SelectionOp::Release(k, shift, command) => s.release(k, Modifiers { shift, command, ..Modifiers::NONE }),
+                SelectionOp::Release(k, shift, command) => s.release(k, ModifierKeys { shift, command }),
                 SelectionOp::ExtendTo(k) => s.extend_to(k, &order),
                 SelectionOp::SelectAll => s.select_all(&order),
                 SelectionOp::SetCurrent(k) => {

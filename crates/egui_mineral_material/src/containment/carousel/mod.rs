@@ -1,5 +1,6 @@
 // Compose carousel/Carousel.kt, Keylines.kt, KeylineList.kt, Arrangement.kt, Strategy.kt, KeylineSnapPosition.kt
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::kit::state::TempState;
 use std::sync::Arc;
 

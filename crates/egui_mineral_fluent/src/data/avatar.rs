@@ -1,5 +1,6 @@
 use crate::msg;
 use egui::{Color32, CornerRadius, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, epaint::RectShape, pos2, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     i18n::I18n,
     kit,

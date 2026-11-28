@@ -1,23 +1,23 @@
 use std::borrow::Cow;
 
-use egui::emath::Numeric;
+use jiff::civil::Date;
 
 use crate::{
-    date::Date,
     i18n::{I18n, IntoMessage, Message},
-    range::RangeModel,
+    range::{Numeric, RangeModel},
     select::Selection,
 };
 
-/// Text of a label or help line: literal, or a catalog message resolved at display time.
+/// Text of a label or help line: literal, or a catalog message resolved at display time. A help line of a missing
+/// message or attribute is hidden ([`Self::optional`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Label {
     /// Shown as is.
     Text(Cow<'static, str>),
-    /// Message id of an app catalog.
+    /// Message id of an app catalog or localizer.
     Message(&'static str),
-    /// Fluent attribute of a message: `(message id, attribute)`; optional lines are hidden while it is missing.
+    /// Fluent attribute of a message: `(message id, attribute)`.
     Attribute(&'static str, &'static str),
 }
 
@@ -29,17 +29,18 @@ impl Label {
 
     /// Text in the active locale; a missing message shows its id.
     pub fn text(&self, i18n: &I18n) -> String {
-        self.optional(i18n).unwrap_or_else(|| match self {
+        match self {
             Self::Text(t) => t.to_string(),
-            Self::Message(id) | Self::Attribute(id, _) => (*id).to_owned(),
-        })
+            Self::Message(id) => i18n.lookup(id, &[]),
+            Self::Attribute(id, _) => self.optional(i18n).unwrap_or_else(|| (*id).to_owned()),
+        }
     }
 
-    /// Text in the active locale; `None` for a missing [`Self::Attribute`].
+    /// Text in the active locale; `None` for a missing message or attribute.
     pub fn optional(&self, i18n: &I18n) -> Option<String> {
         match self {
             Self::Text(t) => Some(t.to_string()),
-            Self::Message(id) => Some(i18n.lookup(id, &[])),
+            Self::Message(id) => i18n.message(id),
             Self::Attribute(id, a) => i18n.attribute(crate::i18n::__private::message(id, []), a),
         }
     }
@@ -75,7 +76,7 @@ pub trait FieldInput {
     }
 }
 
-/// Widget family a field of value `V` renders as; stylekits implement [`FieldWidget`](super::FieldWidget) per kind
+/// Widget family a field of value `V` renders as; stylekits implement `egui_mineral::form::FieldWidget` per kind
 /// and value. Apps add kinds with their own marker types.
 pub trait FieldKind<V: ?Sized> {
     /// Presentation options of the kind, set on [`FieldSpec`](super::FieldSpec).

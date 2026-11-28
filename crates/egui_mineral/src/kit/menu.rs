@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use egui::{Context, Key, Modifiers};
 
+use crate::i18n::DirectionExt as _;
 use crate::{i18n::Direction, input::HoverIntent, kit::state::TempState, layout::Edge};
 
 /// Item a level focuses when it opens.

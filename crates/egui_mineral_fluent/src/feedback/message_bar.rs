@@ -5,6 +5,7 @@ use egui::{
     text::{LayoutJob, TextFormat},
     vec2,
 };
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     semantic::{self, AgentKey, KeyedSalt, Live, Role, SemanticNode},
     widget::MineralUi,

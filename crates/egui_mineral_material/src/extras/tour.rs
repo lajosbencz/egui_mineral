@@ -3,6 +3,7 @@ use crate::MaterialExt;
 use crate::Rt;
 use crate::msg;
 use egui::{Id, Layout, Order, Rect, Sense, Stroke, StrokeKind};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::overlay::Dismiss;
 use egui_mineral::select::ItemKey;
 use egui_mineral::semantic::{KeyedSalt, SemanticNode, StableId};

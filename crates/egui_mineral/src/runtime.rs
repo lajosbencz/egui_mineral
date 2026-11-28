@@ -434,7 +434,7 @@ impl<K: Stylekit> Runtime<K> {
     /// [`InitError::Stylekit`] when setup fails, [`InitError::I18n`] when the root locale fails to load or a
     /// catalog does not parse.
     pub fn new(ctx: &Context, kit: K) -> Result<Arc<Self>, InitError> {
-        let i18n = I18n::new(ctx, kit.catalogs())?;
+        let i18n = I18n::new(kit.catalogs())?;
         Self::with_i18n(ctx, kit, i18n)
     }
 
@@ -447,6 +447,9 @@ impl<K: Stylekit> Runtime<K> {
         #[cfg(all(feature = "unstable-hotpatch", not(target_arch = "wasm32")))]
         crate::hotpatch::connect(ctx);
         kit.setup(ctx).map_err(InitError::Stylekit)?;
+        let repaint = ctx.clone();
+        #[expect(clippy::disallowed_methods, reason = "one pass after the locale or format changed")]
+        let i18n = i18n.on_change(move || repaint.request_repaint());
         for catalog in kit.catalogs() {
             i18n.add_resource(catalog)?;
         }

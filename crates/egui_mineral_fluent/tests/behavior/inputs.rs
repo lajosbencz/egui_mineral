@@ -790,6 +790,54 @@ fn form_renders_every_core_kind() {
 }
 
 #[test]
+fn form_labels_fields_from_app_string_ids() {
+    use egui_mineral::{
+        form::{Form, FormState},
+        i18n::{Args, Locale, Localizer},
+    };
+    use egui_mineral_fluent::inputs::FormExt;
+
+    struct Table(Locale);
+
+    impl Localizer for Table {
+        fn locale(&self) -> &Locale {
+            &self.0
+        }
+
+        fn message(&self, id: &str, _: &Args<'_>) -> Option<String> {
+            match id {
+                "Label.Trip.StartDate" => Some("Departure".to_owned()),
+                "Help.Trip.StartDate" => Some("Local time".to_owned()),
+                "Label.Trip.Notify" => Some("Remind me".to_owned()),
+                _ => None,
+            }
+        }
+    }
+
+    #[derive(Default, Form)]
+    #[form(ids = "Label.{Type}.{Field}", help_ids = "Help.{Type}.{Field}")]
+    struct Trip {
+        start_date: String,
+        notify: bool,
+    }
+
+    let mut h = harness((FormState::default(), Trip::default()), |ui, (state, value)| {
+        if ui.i18n().localizer().is_none() {
+            ui.i18n().set_localizer(Table(ui.i18n().locale())).expect("localizer");
+        }
+        Form::new("k", state, value).show_all(ui);
+    });
+    h.run();
+    assert_eq!(h.node("k-start-date-field-hint").name, "Local time");
+    assert_eq!(h.node("k-start-date-input").name, "Departure");
+    assert_eq!(h.node("k-notify-checkbox").name, "Remind me");
+    assert!(
+        h.tree().find_key("k-notify-field-hint").is_none(),
+        "a missing help id hides the line"
+    );
+}
+
+#[test]
 fn form_number_field_binds_integers_and_validates_them() {
     use egui_mineral_fluent::{
         egui_mineral::form::{Form, FormState, NumberRange},

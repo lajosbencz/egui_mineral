@@ -2,6 +2,7 @@ use crate::Material;
 use crate::MaterialExt;
 use crate::widget::common::elevation_tokens;
 use egui::{Color32, Margin, Rangef, Sense, Shape, Stroke, StrokeKind, UiBuilder};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::semantic::AgentKey;
 use egui_mineral::semantic::KeyedSalt;
 use egui_mineral::widget::Availability;

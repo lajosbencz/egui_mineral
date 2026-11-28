@@ -8,6 +8,7 @@ use egui::{
     Align, Color32, Context, CornerRadius, Frame, Id, Key, Margin, Rangef, Rect, ScrollArea, Sense, Stroke, StrokeKind,
     Ui, UiBuilder, Vec2, pos2, scroll_area::ScrollBarVisibility, vec2,
 };
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::i18n::Sides;
 use egui_mineral::kit::state::TempState;
 use egui_mineral::semantic::KeyedSalt;

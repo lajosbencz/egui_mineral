@@ -1,4 +1,5 @@
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use std::sync::Arc;
 
 use egui::{Color32, Galley, Pos2, Rangef, Rect, Shape, Stroke, pos2, vec2};

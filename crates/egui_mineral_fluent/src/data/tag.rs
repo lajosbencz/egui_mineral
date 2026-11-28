@@ -1,8 +1,10 @@
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::select::ItemKey;
+use egui_mineral::semantic::Salt;
 use std::sync::Arc;
 
-use egui::{CornerRadius, Galley, IdSalt, Key, Rect, Sense, Stroke, StrokeKind, pos2, text::LayoutJob, vec2};
+use egui::{CornerRadius, Galley, Key, Rect, Sense, Stroke, StrokeKind, pos2, text::LayoutJob, vec2};
 use egui_mineral::{
     focus::{self, RovingFocus, TabStop},
     i18n::I18n,
@@ -850,9 +852,9 @@ enum Entry<'a> {
 
 // Entry to refocus, by its salt, after the entry `gone` leaves the data, and whether its last stop: the next
 // entry with a stop, else the previous one.
-type Refocus = (IdSalt, bool);
+type Refocus = (Salt, bool);
 
-fn neighbor(entries: &[Entry<'_>], d: Defaults, gone: IdSalt) -> Option<Refocus> {
+fn neighbor(entries: &[Entry<'_>], d: Defaults, gone: Salt) -> Option<Refocus> {
     let at = entries.iter().position(|e| e.id() == gone)?;
     let has_stop = |e: &&Entry<'_>| !e.stops(d).is_empty();
     entries
@@ -868,7 +870,7 @@ fn neighbor(entries: &[Entry<'_>], d: Defaults, gone: IdSalt) -> Option<Refocus>
 }
 
 // Index among all stops of the first (or last) stop of the entry `id`.
-fn stop_of(entries: &[Entry<'_>], d: Defaults, id: IdSalt, last: bool) -> Option<usize> {
+fn stop_of(entries: &[Entry<'_>], d: Defaults, id: Salt, last: bool) -> Option<usize> {
     let before: usize = entries
         .iter()
         .take_while(|e| e.id() != id)
@@ -879,7 +881,7 @@ fn stop_of(entries: &[Entry<'_>], d: Defaults, id: IdSalt, last: bool) -> Option
 }
 
 impl Entry<'_> {
-    fn id(&self) -> IdSalt {
+    fn id(&self) -> Salt {
         match self {
             Self::Tag(t) => t.salt.id_salt(),
             Self::Interaction(t) => t.salt.id_salt(),
@@ -1026,7 +1028,7 @@ impl<'a, K: ItemKey> TagGroup<'a, K> {
         let stop = focus::tab_stop(ui.ctx(), id, target, &focus::Items::new(disabled.len(), enabled));
         let gap = defaults.size.metrics().group_gap;
         let mut ids: Vec<egui::Id> = Vec::with_capacity(disabled.len());
-        let mut dismissed: Option<(&K, IdSalt)> = None;
+        let mut dismissed: Option<(&K, Salt)> = None;
         let mut toggled = false;
         let group = ui
             .push_id(salt.id_salt(), |ui| {

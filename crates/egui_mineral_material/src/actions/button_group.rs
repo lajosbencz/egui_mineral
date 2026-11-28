@@ -1,6 +1,7 @@
 use crate::Material;
 use crate::MaterialUiExt as _;
 use egui::{Id, Response, Sense, Vec2, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::kit::state::TempState;
 use egui_mineral::select::ItemKey;
 use egui_mineral::semantic::KeyedSalt;

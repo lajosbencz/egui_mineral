@@ -1,5 +1,6 @@
 use crate::msg;
 use egui::{CornerRadius, Layout, Rect, Response, Sense, UiBuilder, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     anchor::{Align, Side},
     kit::state::TempState,

@@ -16,7 +16,8 @@ struct Inherited {
 }
 
 pub(crate) struct Input {
-    inherited: Option<Vec<Inherited>>,
+    // `@[..]` groups the inherited export macros prepended, the latest first.
+    groups: Vec<Vec<Inherited>>,
     attrs: Vec<Attribute>,
     vis: Visibility,
     module: Ident,
@@ -24,12 +25,13 @@ pub(crate) struct Input {
     prefix: Option<LitStr>,
     root: Option<syn::Path>,
     export: Option<Ident>,
-    inherit: Option<syn::Path>,
+    inherit: Vec<syn::Path>,
 }
 
 impl Parse for Input {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
-        let inherited = if input.peek(Token![@]) {
+        let mut groups = Vec::new();
+        while input.peek(Token![@]) {
             input.parse::<Token![@]>()?;
             let list;
             syn::bracketed!(list in input);
@@ -44,17 +46,15 @@ impl Parse for Input {
                 }
                 out.push(Inherited { id, args });
             }
-            Some(out)
-        } else {
-            None
-        };
+            groups.push(out);
+        }
         let attrs = input.call(Attribute::parse_outer)?;
         let vis = input.parse()?;
         input.parse::<Token![mod]>()?;
         let module = input.parse()?;
         input.parse::<Token![=]>()?;
         let mut parsed = Self {
-            inherited,
+            groups,
             attrs,
             vis,
             module,
@@ -62,7 +62,7 @@ impl Parse for Input {
             prefix: None,
             root: None,
             export: None,
-            inherit: None,
+            inherit: Vec::new(),
         };
         while !input.is_empty() {
             input.parse::<Token![,]>()?;
@@ -75,7 +75,14 @@ impl Parse for Input {
                 "prefix" => parsed.prefix = Some(input.parse()?),
                 "crate" => parsed.root = Some(input.parse()?),
                 "export" => parsed.export = Some(input.parse()?),
-                "inherit" => parsed.inherit = Some(input.parse()?),
+                "inherit" if input.peek(syn::token::Bracket) => {
+                    let list;
+                    syn::bracketed!(list in input);
+                    parsed.inherit = syn::punctuated::Punctuated::<syn::Path, Token![,]>::parse_terminated(&list)?
+                        .into_iter()
+                        .collect();
+                }
+                "inherit" => parsed.inherit = vec![input.parse()?],
                 _ => {
                     return Err(Error::new(
                         key.span(),
@@ -183,7 +190,7 @@ fn words(name: &str) -> impl Iterator<Item = &str> {
     name.split(['-', '_']).filter(|w| !w.is_empty())
 }
 
-fn pascal(name: &str) -> String {
+pub(crate) fn pascal(name: &str) -> String {
     words(name)
         .flat_map(|word| {
             let mut chars = word.chars();
@@ -205,17 +212,26 @@ fn ident(name: &str, of: &str, at: Span) -> syn::Result<Ident> {
 
 fn forward(input: &Input, inherit: &syn::Path) -> TokenStream2 {
     let Input {
+        groups,
         attrs,
         vis,
         module,
         path,
         ..
     } = input;
+    let groups = groups.iter().map(|g| {
+        let items = g.iter().map(|Inherited { id, args }| quote!(#id (#(#args)*)));
+        quote!(@[#(#items)*])
+    });
     let prefix = input.prefix.iter();
     let root = input.root.iter();
     let export = input.export.iter();
+    let all = &input.inherit;
     quote! {
-        #inherit! { #(#attrs)* #vis mod #module = #path #(, prefix = #prefix)* #(, crate = #root)* #(, export = #export)* }
+        #inherit! {
+            #(#groups)* #(#attrs)* #vis mod #module = #path #(, prefix = #prefix)* #(, crate = #root)*
+            #(, export = #export)*, inherit = [#(#all),*]
+        }
     }
 }
 
@@ -248,7 +264,7 @@ impl Scope<'_> {
             .ok_or_else(|| self.error(format!("`{id}` has no value")))
     }
 
-    fn check_inherited(&self, catalog: &Catalog<'_>, inherited: &[Inherited]) -> syn::Result<()> {
+    fn check_inherited(&self, catalog: &Catalog<'_>, inherited: &[&Inherited]) -> syn::Result<()> {
         for Inherited { id, args } in inherited {
             let (id, message) = catalog
                 .messages
@@ -336,12 +352,12 @@ fn item_visibility(vis: &Visibility, at: Span) -> syn::Result<TokenStream2> {
 pub(crate) fn expand(input: &Input) -> syn::Result<TokenStream2> {
     let at = input.path.span();
     let relative = input.path.value();
-    if let (Some(inherit), None) = (&input.inherit, &input.inherited) {
+    if let Some(inherit) = input.inherit.get(input.groups.len()) {
         return Ok(forward(input, inherit));
     }
     let root = input.root.as_ref().map_or_else(
         || {
-            let host = crate::host();
+            let host = crate::model_host();
             quote_spanned!(at=> #host)
         },
         |root| quote!(#root),
@@ -376,8 +392,8 @@ pub(crate) fn expand(input: &Input) -> syn::Result<TokenStream2> {
             return Err(scope.error(format!("`{}` is defined twice", message.id.name)));
         }
     }
-    let inherited = input.inherited.as_deref().unwrap_or_default();
-    scope.check_inherited(&catalog, inherited)?;
+    let inherited: Vec<&Inherited> = input.groups.iter().flatten().collect();
+    scope.check_inherited(&catalog, &inherited)?;
 
     let prefix = input.prefix.as_ref().map_or_else(String::new, LitStr::value);
     let mut items = Vec::new();

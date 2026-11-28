@@ -1,4 +1,5 @@
 use egui::{Pos2, Rangef, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::select::ItemKey;
 use egui_mineral::{
     combobox::{ComboKind, ComboList},

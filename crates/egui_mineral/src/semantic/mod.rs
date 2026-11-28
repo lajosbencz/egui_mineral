@@ -1,14 +1,13 @@
 /// Serializers of the semantic tree.
 pub mod serialize;
 
-mod key;
-
 pub use egui::accesskit::{Action, Live, Role};
 use std::collections::HashMap;
 
 use egui::{Context, Id, KeyboardShortcut, LayerId, Rect, WidgetRects};
-pub use egui_mineral_macros::KeySalt;
-pub use key::{AgentKey, DisplaySalt, KeyKind, KeyParts, KeySalt, KeyedSalt, StableId};
+pub use egui_mineral_model::semantic::{
+    AgentKey, AsSalt, DisplaySalt, KeyKind, KeyParts, KeySalt, KeyedSalt, NumericRange, Salt, StableId,
+};
 
 use crate::{
     kit::nodes::{push_from, wanted},
@@ -45,19 +44,6 @@ pub struct SemanticState {
     pub live: Option<Live>,
     /// 1-based level of a tree item in its data hierarchy (ARIA `aria-level`); rows of a tree are siblings.
     pub level: Option<usize>,
-}
-
-/// Value, bounds and step of a ranged node.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
-pub struct NumericRange {
-    /// Current value within `min..=max`.
-    pub value: f64,
-    /// Lower bound, inclusive.
-    pub min: f64,
-    /// Upper bound, inclusive.
-    pub max: f64,
-    /// Increment of AccessKit `Increment`/`Decrement`; `None` when continuous.
-    pub step: Option<f64>,
 }
 
 /// One accessible element: stable key, role, name, value, state and actions.

@@ -20,8 +20,9 @@ keyed by its fields alone. `#[key_salt(rename = "key")]` on a variant or the typ
 `#[key_salt(crate = path)]` on the type overrides the found `egui_mineral`.
 
 `#[derive(Form)]` declares a form on a struct with named fields: per field a typed key in `T::KEYS`
-(`T::KEYS.start_date`, keyed `start-date`), its presentation and rules, plus `FormModel` and `FormFields`
-impls. Use it through `egui_mineral::form::Form`, which documents the `#[form(..)]` attributes.
+(`T::KEYS.start_date`, keyed `start-date`), its presentation and rules, plus `FormModel`, `FormKeys` and
+`VisitFields` impls. Use it through `egui_mineral_model::form::Form` (or `egui_mineral::form::Form`), which
+documents the `#[form(..)]` attributes.
 
 `view!` writes form layouts as `component`s expanded to `FormUi` calls at compile time. Use it through a
 stylekit's `view!` (`egui_mineral_material::view!`), which binds the kit and documents the grammar.

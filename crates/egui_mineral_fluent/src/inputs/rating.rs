@@ -1,5 +1,7 @@
 use crate::msg;
 use egui::{Color32, CornerRadius, CursorIcon, Painter, Pos2, Rangef, Rect, pos2, vec2};
+use egui_mineral::i18n::DirectionExt as _;
+use egui_mineral::range::RangeModelExt as _;
 use egui_mineral::{
     i18n::{Direction, I18n},
     kit,

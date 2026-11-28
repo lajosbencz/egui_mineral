@@ -1,5 +1,6 @@
 use crate::msg;
-use egui::{Sense, emath::Numeric};
+use egui::Sense;
+use egui_mineral::range::Numeric;
 use egui_mineral::{
     i18n::I18n,
     input::PanMode,

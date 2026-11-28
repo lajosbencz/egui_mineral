@@ -3,6 +3,7 @@ use crate::tokens::ShadowTint;
 use egui::{
     Align, Align2, Color32, CornerRadius, Id, Layout, Margin, Order, Sense, Stroke, StrokeKind, UiBuilder, vec2,
 };
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     action::{ActionValue, NoAction},
     i18n::Direction,

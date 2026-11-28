@@ -3,6 +3,7 @@ use egui::{
     Align2, CornerRadius, Frame, Id, KeyboardShortcut, Margin, Rangef, ScrollArea, Sense, Stroke, Ui, Vec2, pos2,
     text::LayoutJob, vec2,
 };
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
     action::{ActionValue, NoAction, Widen},
     i18n::Direction,

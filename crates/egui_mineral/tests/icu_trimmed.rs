@@ -38,8 +38,7 @@ fn baked_locales_format_natively_and_others_as_root() {
 #[ignore = "needs ICU4X_DATA_DIR baked for en and ar; run by ci.yml"]
 fn switching_to_an_unbaked_locale_keeps_its_tag() {
     assert!(option_env!("ICU4X_DATA_DIR").is_some(), "{IGNORED}");
-    let ctx = egui::Context::default();
-    let i18n = I18n::new(&ctx, &[msg::CATALOG]).expect("i18n");
+    let i18n = I18n::new(&[msg::CATALOG]).expect("i18n");
     i18n.set_locale(&egui_mineral::i18n::locale!("de-DE"))
         .expect("unbaked locale");
     assert_eq!(*i18n.format().locale(), egui_mineral::i18n::locale!("de-DE"));

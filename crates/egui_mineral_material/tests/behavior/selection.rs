@@ -2,7 +2,7 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 use egui_mineral::{
     date::{Date, DateBounds, DateRange},
     overlay::Dismiss,
-    range::{RangeModel, Track},
+    range::{RangeModel, RangeModelExt as _, Track},
 };
 use egui_mineral_material::{
     MaterialUiExt as _,

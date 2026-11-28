@@ -1,9 +1,10 @@
-use egui::emath::Numeric;
 use egui_mineral::date::Date;
 use egui_mineral::form::{
     FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi, Label, LabelSlot,
     ListControl, NumberOptions, SubmitControl, kind,
 };
+use egui_mineral::i18n::DirectionExt as _;
+use egui_mineral::range::Numeric;
 use egui_mineral::select::{ItemKey, Selection};
 use egui_mineral::semantic::{self, KeyedSalt, Role, SemanticNode, StableId};
 use egui_mineral::widget::MineralUi;

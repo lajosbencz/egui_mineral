@@ -1,5 +1,6 @@
 use egui::{Align, Id, vec2};
 
+use crate::i18n::DirectionExt as _;
 use crate::{perf, widget::MineralUi};
 
 /// Where a field shows its label, as its [`Placement`] decides.

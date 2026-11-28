@@ -8,6 +8,7 @@ use egui::{
     TextEdit, TextFormat, Ui, UiBuilder, text::LayoutJob,
 };
 
+use crate::i18n::DirectionExt as _;
 use crate::{
     edit::{EditBuffer, EditEvent, FieldFocus},
     layout::Edge,
@@ -101,7 +102,7 @@ impl BareEdit {
         text: &mut dyn TextBuffer,
         add: impl FnOnce(TextEdit<'_>) -> TextEdit<'_>,
     ) -> Response {
-        let dir = ui.i18n().direction().from_edge(self.h_align);
+        let dir = ui.i18n().direction().measured_from(self.h_align);
         let mut layouter = layouter(self.format, self.mask, self.rows.is_some());
         let edit = match self.rows {
             Some(rows) => TextEdit::multiline(text).desired_rows(rows),

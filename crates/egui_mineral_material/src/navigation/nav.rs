@@ -4,6 +4,7 @@ use crate::MaterialUiExt as _;
 use crate::Rt;
 use crate::msg;
 use egui::{Align, Align2, Color32, Frame, Id, Layout, Pos2, Rangef, Rect, Response, Sense, Vec2, pos2, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::i18n::I18n;
 use egui_mineral::kit::choice::Choice;
 use egui_mineral::kit::state::TempState;

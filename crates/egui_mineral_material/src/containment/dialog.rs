@@ -4,6 +4,7 @@ use crate::Rt;
 use crate::msg;
 use egui::{Align, Color32, Frame, Id, Layout, Margin, Rangef, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use egui_mineral::action::{self, ActionValue, NoAction, Widen};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::select::ItemKey;
 use egui_mineral::semantic::KeyedSalt;
 use egui_mineral::widget::MineralUi;
@@ -1013,6 +1014,6 @@ fn focus_id(base: egui::Id) -> egui::Id {
     base.with("focus")
 }
 
-fn dialog_id(salt: egui::IdSalt) -> Id {
+fn dialog_id(salt: egui_mineral::semantic::Salt) -> Id {
     Id::unique(("mineral::dialog", salt))
 }

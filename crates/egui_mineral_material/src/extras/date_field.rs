@@ -9,6 +9,7 @@ use egui::{
     output::IMEOutput,
     pos2, vec2,
 };
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::i18n::I18n;
 use egui_mineral::semantic::AgentKey;
 use egui_mineral::semantic::KeyedSalt;

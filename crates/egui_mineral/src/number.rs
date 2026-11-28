@@ -1,5 +1,6 @@
 use egui::{Context, Id, Key, Response, Sense, Vec2};
 
+use crate::range::RangeModelExt as _;
 use crate::{
     edit::{EditBuffer, EditEvent, FieldFocus},
     i18n::LocaleFormat,
@@ -30,12 +31,12 @@ pub enum NumberRef<'a, N> {
     Optional(&'a mut Option<N>),
 }
 
-impl<N: egui::emath::Numeric> NumberRef<'_, N> {
+impl<N: crate::range::Numeric> NumberRef<'_, N> {
     /// Bound value as `f64`.
     pub fn get(&self) -> Option<f64> {
         match self {
             Self::Value(v) => Some(v.to_f64()),
-            Self::Optional(v) => v.map(egui::emath::Numeric::to_f64),
+            Self::Optional(v) => v.map(crate::range::Numeric::to_f64),
         }
     }
 
@@ -137,7 +138,7 @@ impl NumberEdit {
     /// when the app changed the value during an edit, the buffer shows the formatted value. A
     /// [`NumberRef::Optional`] lets cleared text set it to `None`; a [`NumberRef::Value`] keeps the previous
     /// number. `fmt` formats the buffer for the rest of the pass.
-    pub fn begin<'a, N: egui::emath::Numeric>(
+    pub fn begin<'a, N: crate::range::Numeric>(
         &'a mut self,
         range: RangeModel,
         bound: &NumberRef<'_, N>,
@@ -163,7 +164,7 @@ impl NumberEdit {
 
     /// End of a pass, once its [`NumberPass`] is done: when `write`, stores the draft in `bound` and records it
     /// ([`Self::wrote`]); whether `bound` changed, a blank-to-number change included.
-    pub fn finish<N: egui::emath::Numeric>(&mut self, bound: &mut NumberRef<'_, N>, write: bool) -> bool {
+    pub fn finish<N: crate::range::Numeric>(&mut self, bound: &mut NumberRef<'_, N>, write: bool) -> bool {
         let before = bound.get();
         if write {
             bound.set(self.value());
@@ -367,10 +368,7 @@ impl NumberPass<'_> {
                 }
                 let from = self.edit.scrub.unwrap_or_else(|| self.anchor());
                 let n = px / f64::from(per);
-                let to = match range.scale_kind() {
-                    crate::range::Scale::Linear => from + n * range.arrow_step(),
-                    crate::range::Scale::Log => from * n.exp2(),
-                };
+                let to = range.scrub(from, n);
                 if !to.is_finite() {
                     return false;
                 }

@@ -5,7 +5,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use egui::{AsIdSalt, IdSalt};
+use super::salt::{AsSalt, Salt};
 
 // Inline parts; a longer key renders its prefix into `base`.
 const CAP: usize = 5;
@@ -366,7 +366,7 @@ impl KeySalt for KeyKind {
 /// [`KeyKind`] checked at compile time: `agent_kind!("date-field")`.
 ///
 /// ```compile_fail
-/// let kind = egui_mineral::agent_kind!("Date Field");
+/// let kind = egui_mineral_model::agent_kind!("Date Field");
 /// ```
 #[macro_export]
 macro_rules! agent_kind {
@@ -637,30 +637,32 @@ tuple_key_salt!(A 0, B 1);
 tuple_key_salt!(A 0, B 1, C 2);
 tuple_key_salt!(A 0, B 1, C 2, D 3);
 
-/// Id parameter of the whole API: an egui [`IdSalt`] plus its normalized agent key text. Converts from any
-/// [`KeySalt`] + [`AsIdSalt`] value (`"save"`, `("row", 3)`, `42usize`), hashing as `IdSalt::new(value)`. The key
+/// Id parameter of the whole API: a [`Salt`] plus its normalized agent key text. Converts from any
+/// [`KeySalt`] + [`AsSalt`] value (`"save"`, `("row", 3)`, `42usize`), hashing as `Salt::new(value)`. The key
 /// keeps alphanumerics (lowercased) and turns other runs into `-`: `"Save file"` -> `save-file`.
 // No `Hash`: it would overlap the reflexive `From<KeyedSalt>`.
 #[derive(Clone)]
 pub struct KeyedSalt {
-    salt: IdSalt,
+    salt: Salt,
     key: Key,
 }
 
 impl KeyedSalt {
     /// Salt of `(self, part)` keyed `<key>-<part key>`; an empty side drops the `-`.
     #[must_use]
-    pub fn child(&self, part: impl KeySalt + AsIdSalt) -> Self {
+    pub fn child(&self, part: impl KeySalt + AsSalt) -> Self {
         Self {
-            salt: IdSalt::new((self.salt, &part)),
+            salt: Salt::new((self.salt, &part)),
             key: self.key.appended(&part, Join::Salt),
         }
     }
 
-    // `child(key_part)`'s key over the salt of `(self, salt_part)`: an item keyed by its index, salted by its identity.
-    pub(crate) fn child_salted(&self, salt_part: IdSalt, key_part: impl KeySalt) -> Self {
+    /// [`Self::child`] keyed by `key_part` over the salt of `(self, salt_part)`: an item keyed by its index, salted
+    /// by its identity.
+    #[must_use]
+    pub fn child_salted(&self, salt_part: Salt, key_part: impl KeySalt) -> Self {
         Self {
-            salt: IdSalt::new((self.salt, salt_part)),
+            salt: Salt::new((self.salt, salt_part)),
             key: self.key.appended(&key_part, Join::Salt),
         }
     }
@@ -669,7 +671,7 @@ impl KeyedSalt {
     #[must_use]
     pub fn join(&self, part: &KeyedSalt) -> Self {
         Self {
-            salt: IdSalt::new((self.salt, part.salt)),
+            salt: Salt::new((self.salt, part.salt)),
             key: self.key.appended(part, Join::Salt),
         }
     }
@@ -686,8 +688,8 @@ impl KeyedSalt {
         self.key.text()
     }
 
-    /// Hashed egui salt.
-    pub fn id_salt(&self) -> IdSalt {
+    /// Hashed salt.
+    pub fn id_salt(&self) -> Salt {
         self.salt
     }
 }
@@ -709,10 +711,10 @@ impl fmt::Debug for KeyedSalt {
     }
 }
 
-impl<T: KeySalt + AsIdSalt> From<T> for KeyedSalt {
+impl<T: KeySalt + AsSalt> From<T> for KeyedSalt {
     fn from(value: T) -> Self {
         Self {
-            salt: IdSalt::new(&value),
+            salt: Salt::new(&value),
             key: Key::new().appended(&value, Join::Salt),
         }
     }
@@ -793,19 +795,17 @@ mod tests {
         let ip = Ipv4Addr::new(10, 0, 0, 1);
         let salt = KeyedSalt::from(DisplaySalt(ip));
         assert_eq!(salt.key(), "10-0-0-1");
-        assert_eq!(salt.id_salt(), egui::IdSalt::new(ip));
+        assert_eq!(salt.id_salt(), super::Salt::new(ip));
         assert_eq!(format!("{:?}", DisplaySalt(ip)), format!("{ip:?}"));
     }
 
     #[test]
-    fn salts_hash_like_egui() {
-        use egui::{Id, IdSalt};
+    fn salts_hash_their_source() {
+        use super::Salt;
 
-        assert_eq!(KeyedSalt::from("save").id_salt(), IdSalt::new("save"));
-        assert_eq!(KeyedSalt::from(("row", 3)).id_salt(), IdSalt::new(("row", 3)));
-        assert_eq!(KeyedSalt::from(String::from("s")).id_salt(), IdSalt::new("s"));
-        let parent = Id::unique("parent");
-        assert_eq!(parent.with_salt(KeyedSalt::from("save").id_salt()), parent.with("save"));
+        assert_eq!(KeyedSalt::from("save").id_salt(), Salt::new("save"));
+        assert_eq!(KeyedSalt::from(("row", 3)).id_salt(), Salt::new(("row", 3)));
+        assert_eq!(KeyedSalt::from(String::from("s")).id_salt(), Salt::new("s"));
     }
 
     #[test]
@@ -862,7 +862,7 @@ mod tests {
 
     #[test]
     fn child_keys_join_parent_and_part() {
-        use egui::IdSalt;
+        use super::Salt;
 
         let parent = KeyedSalt::from("Dialog");
         assert_eq!(parent.child("confirm").key(), "dialog-confirm");
@@ -873,7 +873,7 @@ mod tests {
         assert_eq!(parent.clone().with_key("My Key").child(1).key(), "My Key-1");
         assert_eq!(
             parent.child("confirm").id_salt(),
-            IdSalt::new((parent.id_salt(), "confirm"))
+            Salt::new((parent.id_salt(), "confirm"))
         );
         assert_ne!(parent.child("a").id_salt(), parent.child("b").id_salt());
     }
@@ -929,7 +929,7 @@ mod tests {
         impl std::fmt::Debug for Hashed {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 if cfg!(debug_assertions) {
-                    write!(f, "IdSalt::new({})", self.0)
+                    write!(f, "Salt::new({})", self.0)
                 } else {
                     write!(f, "salt_{:04X}", self.0)
                 }

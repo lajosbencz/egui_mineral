@@ -5,6 +5,7 @@ use std::{any::Any, collections::BTreeSet, fmt::Debug, hash::Hash, sync::Arc};
 
 use egui::{Key, Modifiers};
 
+use crate::i18n::DirectionExt as _;
 use crate::{expand::Expansion, i18n::Direction, select::Check, semantic::KeySalt};
 
 /// Flattened visible row of a tree.
@@ -482,7 +483,7 @@ pub enum TreeNav {
         /// Row index.
         row: usize,
         /// Modifiers of the key.
-        modifiers: Modifiers,
+        modifiers: crate::select::ModifierKeys,
     },
     /// Expands the row; focus stays.
     Expand(usize),
@@ -503,6 +504,7 @@ pub fn on_key<N>(
     if !(modifiers.is_none() || modifiers.shift_only() || modifiers.command_only()) {
         return None;
     }
+    let modifiers = crate::select::modifier_keys(modifiers);
     let focus = |row: usize| TreeNav::Focus { row, modifiers };
     let fwd = dir.forward_key();
     let enabled = |i: &usize| rows.get(*i).is_some_and(|r| !r.disabled);
@@ -663,7 +665,7 @@ mod tests {
             on_key(&rows, 2, Key::ArrowLeft, Modifiers::NONE, Direction::Ltr),
             Some(TreeNav::Focus {
                 row: 0,
-                modifiers: Modifiers::NONE
+                modifiers: crate::select::modifier_keys(Modifiers::NONE)
             })
         );
         assert_eq!(
@@ -690,14 +692,14 @@ mod tests {
             on_key(&rows, 0, Key::End, Modifiers::SHIFT, ltr),
             Some(TreeNav::Focus {
                 row: 2,
-                modifiers: Modifiers::SHIFT
+                modifiers: crate::select::modifier_keys(Modifiers::SHIFT)
             })
         );
         assert_eq!(
             on_key(&rows, 1, Key::ArrowUp, Modifiers::COMMAND, ltr),
             Some(TreeNav::Focus {
                 row: 0,
-                modifiers: Modifiers::COMMAND
+                modifiers: crate::select::modifier_keys(Modifiers::COMMAND)
             })
         );
         assert_eq!(
@@ -726,7 +728,7 @@ mod tests {
             on_key(&rows, 0, Key::ArrowDown, Modifiers::NONE, ltr),
             Some(TreeNav::Focus {
                 row: 4,
-                modifiers: Modifiers::NONE
+                modifiers: crate::select::modifier_keys(Modifiers::NONE)
             }),
             "skips 2, 3 and 4"
         );
@@ -734,7 +736,7 @@ mod tests {
             on_key(&rows, 4, Key::ArrowUp, Modifiers::NONE, ltr),
             Some(TreeNav::Focus {
                 row: 0,
-                modifiers: Modifiers::NONE
+                modifiers: crate::select::modifier_keys(Modifiers::NONE)
             })
         );
         assert_eq!(

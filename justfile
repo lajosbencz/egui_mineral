@@ -67,7 +67,7 @@ check-test: test icu-trimmed
 check-docs: doc readme-check versions-check fmt unstable-guard
 
 # CI "Docs and packaging" job, pull requests that change a manifest, the lockfile or the toolchain
-check-deps: minimal-versions
+check-deps: minimal-versions toolkit-free
 
 # CI "Docs and packaging" job, release pull requests
 check-release: package
@@ -86,6 +86,8 @@ fmt:
 
 # Every feature alone, the default set and none, per published crate, native and wasm32 (core also Windows); the all-features line covers `unstable-hotpatch` (native only, never in the matrix)
 clippy:
+    cargo hack clippy -p egui_mineral_model --each-feature --all-targets -- -D warnings
+    cargo hack clippy -p egui_mineral_model --each-feature --target wasm32-unknown-unknown -- -D warnings
     cargo hack clippy -p egui_mineral --each-feature --exclude-features unstable-hotpatch --all-targets -- -D warnings
     cargo hack clippy -p egui_mineral --each-feature --exclude-features unstable-hotpatch --target wasm32-unknown-unknown -- -D warnings
     # cfg(windows) code; no --all-targets: criterion's alloca build script needs a Windows C compiler
@@ -110,11 +112,11 @@ test_features := "egui_mineral/platform-native,egui_mineral/persist-json,egui_mi
 # Default features (+spec) without the showcases' feature unification, every feature, none; extra args go to nextest, e.g. `--no-run`
 test *args: (test-default args)
     cargo nextest run --workspace --features {{ test_features }} {{ args }}
-    cargo nextest run -p egui_mineral -p egui_mineral_material -p egui_mineral_fluent --no-default-features --features egui_mineral_material/bundled-icons,egui_mineral_fluent/bundled-icons {{ args }}
+    cargo nextest run -p egui_mineral_model -p egui_mineral -p egui_mineral_material -p egui_mineral_fluent --no-default-features --features egui_mineral_material/bundled-icons,egui_mineral_fluent/bundled-icons {{ args }}
 
 # First leg of `test`: default features (+spec)
 test-default *args:
-    cargo nextest run -p egui_mineral -p egui_mineral_material -p egui_mineral_fluent --features egui_mineral_material/unstable-spec,egui_mineral_fluent/unstable-spec {{ args }}
+    cargo nextest run -p egui_mineral_model -p egui_mineral -p egui_mineral_material -p egui_mineral_fluent --features egui_mineral_material/unstable-spec,egui_mineral_fluent/unstable-spec {{ args }}
 
 # icu4x-datagen matching the locked ICU4X version
 icu-datagen:
@@ -165,9 +167,9 @@ doc:
     set -euo pipefail
     cargo test --doc --workspace --features {{ test_features }}
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --features {{ test_features }}
-    RUSTDOCFLAGS="-D warnings" cargo doc -p egui_mineral -p egui_mineral_material -p egui_mineral_fluent --no-deps --no-default-features
+    RUSTDOCFLAGS="-D warnings" cargo doc -p egui_mineral_model -p egui_mineral -p egui_mineral_material -p egui_mineral_fluent --no-deps --no-default-features
     meta=$(cargo metadata --no-deps --format-version 1)
-    for c in egui_mineral egui_mineral_material egui_mineral_fluent; do
+    for c in egui_mineral_model egui_mineral egui_mineral_material egui_mineral_fluent; do
         features=$(jq -r --arg c "$c" '.packages[] | select(.name == $c) | .metadata.docs.rs.features | join(",")' <<<"$meta")
         for t in $(jq -r --arg c "$c" '.packages[] | select(.name == $c) | .metadata.docs.rs.targets[]' <<<"$meta"); do
             RUSTDOCFLAGS="--cfg docsrs -D warnings" cargo +{{ nightly_version }} doc -p "$c" --no-deps --target "$t" --features "$features"
@@ -342,6 +344,15 @@ linux-deps:
 
 # Every Hygiene job
 hygiene: typos deny rules machete workflows
+
+# `egui_mineral_model` stays toolkit-free: no egui crate in its dependency graph
+toolkit-free:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if cargo tree -p egui_mineral_model --all-features -e normal,build --prefix none | grep -E '^(egui|emath|epaint|ecolor)\b'; then
+        echo "egui_mineral_model depends on egui"
+        exit 1
+    fi
 
 # Native showcase under `dx` subsecond hot-patching (dioxus-cli `dx_version`)
 hotpatch:

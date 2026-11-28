@@ -1,6 +1,7 @@
 use crate::MaterialUiExt as _;
 use crate::adaptive::Density;
 use crate::msg;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::kit::state::TempState;
 
 use crate::Material;
@@ -403,7 +404,7 @@ impl<A: ActionValue> MineralWidget for RowWidget<'_, A> {
         }
         let on_control = out.toggled || out.action.is_some();
         let on_chevron = |p: Option<egui::Pos2>| self.has_children && p.is_some_and(|p| chevron_hit.contains(p));
-        let mut input = RowInput::of(&ui.pass_input(), r);
+        let mut input = egui_mineral::select::row_input(&ui.pass_input(), r);
         if self.disabled || on_chevron(ui.input(|i| i.pointer.press_origin())) {
             input.press = None;
         }

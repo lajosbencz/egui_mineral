@@ -14,6 +14,9 @@ stylekit or headless widgets.
 - Fluent and ICU4X i18n, right-to-left layout
 - An accessibility semantic tree and an agent API
 
+The toolkit-free parts (form declarations, validation, i18n, keys, selections, ranges) live in
+[egui_mineral_model](https://crates.io/crates/egui_mineral_model), re-exported here at the same paths.
+
 Targets egui 0.37 on native and wasm. Pre-1.0: any minor release may break the API.
 
 ## Writing a stylekit

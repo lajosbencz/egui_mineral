@@ -4,6 +4,7 @@ use crate::Material;
 use crate::MaterialExt;
 use crate::MaterialUiExt as _;
 use crate::adaptive::Density;
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::i18n::I18n;
 use egui_mineral::semantic::AgentKey;
 use egui_mineral::semantic::KeyedSalt;

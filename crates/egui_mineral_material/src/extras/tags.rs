@@ -3,6 +3,7 @@ use crate::MaterialExt;
 use crate::MaterialUiExt as _;
 use crate::text_inputs::text_field::FieldChrome;
 use egui::{Key, Modifiers, Rangef, Rect, Ui, pos2, vec2};
+use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::i18n::I18n;
 use egui_mineral::kit::state::TempState;
 use egui_mineral::semantic::AgentKey;
