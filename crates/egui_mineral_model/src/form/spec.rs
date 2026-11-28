@@ -137,7 +137,7 @@ impl<V: FieldInput, Kd: FieldKind<V, Options = TextOptions>> FieldSpec<V, Kd> {
 impl<V: FieldInput, T, Kd: FieldKind<V, Options = Choices<T>>> FieldSpec<V, Kd> {
     /// `(value, label)` options in display order.
     pub fn choices<L: Into<Label>>(mut self, items: impl IntoIterator<Item = (T, L)>) -> Self {
-        self.options = Choices(items.into_iter().map(|(v, l)| (v, l.into())).collect());
+        self.options = items.into_iter().collect();
         self
     }
 }

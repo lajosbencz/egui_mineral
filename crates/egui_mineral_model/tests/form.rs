@@ -78,7 +78,7 @@ fn texts<T: for<'a> VisitFields<Texts<'a, T>>>(value: &T, i18n: &I18n) -> Vec<(S
         i18n,
         out: Vec::new(),
     };
-    value.visit_all(&mut texts);
+    T::visit_all(&mut texts);
     texts.out
 }
 
@@ -109,6 +109,6 @@ fn id_patterns_label_fields_from_the_app_table() {
 #[test]
 fn visitors_see_fields_in_declaration_order() {
     let trip = Trip::default();
-    assert_eq!(VisitFields::<Texts<'_, Trip>>::field_count(&trip), 5);
+    assert_eq!(<Trip as VisitFields<Texts<'_, Trip>>>::FIELD_COUNT, 5);
     assert!(trip.report(&AsciiFormat::default()).is_valid());
 }

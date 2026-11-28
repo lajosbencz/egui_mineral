@@ -306,7 +306,7 @@ pub mod __private {
 }
 
 messages!(
-    pub(crate) mod msg = "src/i18n/model.ftl",
+    pub mod msg = "src/i18n/model.ftl",
     prefix = "mineral-",
     crate = crate,
     export = model_messages

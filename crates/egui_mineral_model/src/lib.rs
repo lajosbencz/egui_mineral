@@ -36,7 +36,7 @@
 //! let i18n = I18n::with_format(locale!("en-US"), AsciiFormat::default(), &[])?;
 //! let value = Signup::default();
 //! let mut labels = Labels { value: &value, i18n: &i18n, out: Vec::new() };
-//! value.visit_all(&mut labels);
+//! Signup::visit_all(&mut labels);
 //! assert_eq!(labels.out, ["Name", "Password"]);
 //!
 //! let report = value.report(&*i18n.format());
@@ -50,6 +50,7 @@ extern crate self as egui_mineral_model;
 pub mod form;
 pub mod i18n;
 pub mod range;
+#[doc(hidden)]
 pub mod sanitize;
 pub mod select;
 pub mod semantic;
@@ -58,6 +59,7 @@ pub use jiff;
 
 /// Implements `Debug` printing the type name only, for types holding closures, trait objects or borrows.
 /// Takes the type name with optional lifetime or type arguments: `opaque_debug!(Form<'_, T>)`, `opaque_debug!(Runtime<K>)`.
+#[doc(hidden)]
 #[macro_export]
 macro_rules! opaque_debug {
     ($name:ident <$($lt:lifetime),+, $($ty:ident),+>) => {

@@ -53,8 +53,10 @@ mod visit;
 /// ```
 pub use egui_mineral_macros::Form;
 pub use input::{Blank, Choices, FieldInput, FieldKind, Label, NumberOptions, TextOptions, kind};
-pub use model::{FieldCheck, FieldKey, FieldPath, FormModel, KeyName, ListKey, NestedKey, Report, Validation};
+pub use model::{FieldCheck, FieldId, FieldKey, FieldPath, FormModel, KeyName, ListKey, NestedKey, Report, Validation};
 pub use spec::{FieldSpec, FormKeys};
-pub use state::{FieldState, FormEdit, FormState, SubmitError, ValidateOn, ValidationError, Validator, item_salt};
+pub use state::{
+    FieldState, FormEdit, FormPass, FormState, SubmitError, ValidateOn, ValidationError, Validator, item_salt,
+};
 pub use validators::{MaxLength, MinLength, NumberRange, Required};
 pub use visit::{VisitField, VisitFields, VisitList, VisitNested};

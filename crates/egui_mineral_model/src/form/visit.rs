@@ -4,14 +4,14 @@ use super::{FieldInput, FieldKey, FieldKind, FormModel, ListKey, NestedKey};
 /// listing labels. `#[derive(Form)]` implements it for every `V` that visits each field's key.
 pub trait VisitFields<V>: FormModel {
     /// Number of declared fields.
-    fn field_count(&self) -> usize;
+    const FIELD_COUNT: usize;
 
-    /// Hands the key of the field declared at `index` to `visitor`; nothing past [`Self::field_count`].
+    /// Hands the key of the field declared at `index` to `visitor`; nothing past [`Self::FIELD_COUNT`].
     fn visit_index(visitor: &mut V, index: usize);
 
     /// Hands every field key to `visitor`, in declaration order.
-    fn visit_all(&self, visitor: &mut V) {
-        for index in 0..self.field_count() {
+    fn visit_all(visitor: &mut V) {
+        for index in 0..Self::FIELD_COUNT {
             Self::visit_index(visitor, index);
         }
     }

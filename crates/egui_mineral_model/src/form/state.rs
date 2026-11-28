@@ -2,7 +2,7 @@ use std::{borrow::Cow, collections::HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use super::{FieldPath, Report};
+use super::{FieldId, FieldPath, Report};
 use crate::{
     i18n::{self, Arg, LocaleFormat},
     semantic::{AsSalt, Salt},
@@ -171,11 +171,11 @@ impl FieldState {
     }
 }
 
-/// Meta state of a form: fields by their path, and the submission. A UI pass drives it through [`Self::entry`],
-/// [`Self::sync`] and [`Self::submit`]; `egui_mineral::form::Form` is one.
+/// Meta state of a form: fields by their path, and the submission. A UI pass drives it through
+/// [`Self::field_mut`], [`Self::sync`] and [`Self::submit`]; `egui_mineral::form::Form` is one.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct FormState {
-    fields: HashMap<Salt, FieldState>,
+    fields: HashMap<FieldId, FieldState>,
     #[serde(skip)]
     submitting: bool,
     #[serde(skip)]
@@ -202,19 +202,19 @@ enum FormErrorSource {
 
 impl FormState {
     /// `None` for a field the form neither checks nor shows; [`Self::sync`] drops the others each pass.
-    pub fn field(&self, path: impl Into<FieldPath>) -> Option<&FieldState> {
-        self.fields.get(&path.into().id())
+    pub fn field(&self, field: impl Into<FieldId>) -> Option<&FieldState> {
+        self.fields.get(&field.into())
     }
 
-    /// Inserts a default state on first access.
+    /// Inserts a default state on first access; `path` is kept for [`Self::touch`].
     pub fn field_mut(&mut self, path: impl Into<FieldPath>) -> &mut FieldState {
         let path = path.into();
         let f = self.fields.entry(path.id()).or_default();
-        f.path.get_or_insert(path);
+        f.path = Some(path);
         f
     }
 
-    /// `true` from a valid `pending` [`Self::submit`] until [`Self::finish_submit`]; blocks re-submit.
+    /// `true` from a valid [`Self::submit`] until [`Self::finish_submit`]; blocks re-submit.
     pub fn submitting(&self) -> bool {
         self.submitting
     }
@@ -297,22 +297,15 @@ impl FormState {
         }
     }
 
-    /// State of the field at `path`, inserted on first access; `path` is kept for [`Self::touch`].
-    pub fn entry(&mut self, path: &FieldPath) -> &mut FieldState {
-        let f = self.fields.entry(path.id()).or_default();
-        f.path = Some(path.clone());
-        f
-    }
-
     /// Takes a [`Self::request_submit`] request.
     pub fn take_submit_request(&mut self) -> bool {
         std::mem::take(&mut self.submit_requested)
     }
 
-    /// Submit attempt over `report`, after [`Self::sync`]: reveals every error and is `true` when valid. `seen`
-    /// are the fields the UI showed; errors on others become the form error. A valid `pending` submission keeps
-    /// [`Self::submitting`] until [`Self::finish_submit`].
-    pub fn submit(&mut self, report: &Report, seen: &[Salt], pending: bool) -> bool {
+    /// Submit attempt over `report`, after [`Self::sync`]: reveals every error and is `true` when valid; errors
+    /// on fields `pass` did not show become the form error. A valid submission is [`Self::submitting`] until
+    /// [`Self::finish_submit`].
+    pub fn submit(&mut self, report: &Report, pass: &FormPass) -> bool {
         self.submit_count = self.submit_count.saturating_add(1);
         if self.submitting {
             return false;
@@ -321,19 +314,15 @@ impl FormState {
         self.form_error_source = FormErrorSource::Rules;
         self.fields.values_mut().for_each(FieldState::reveal);
         let valid = self.is_valid();
-        if !valid && self.form_error.is_none() && self.hidden_errors(seen) {
+        if !valid && self.form_error.is_none() && self.hidden_errors(&pass.shown) {
             self.form_error = Some(ValidationError::localized(i18n::msg::FORM_HIDDEN_ERRORS));
             self.form_error_source = FormErrorSource::Hidden;
         }
-        if valid && !pending {
-            self.finish_submit(Ok(()));
-        } else {
-            self.submitting = valid;
-        }
+        self.submitting = valid;
         valid
     }
 
-    fn hidden_errors(&self, seen: &[Salt]) -> bool {
+    fn hidden_errors(&self, seen: &[FieldId]) -> bool {
         self.fields
             .iter()
             .any(|(id, f)| !seen.contains(id) && (f.error.is_some() || f.pending))
@@ -344,11 +333,15 @@ impl FormState {
         *self = Self::default();
     }
 
-    /// Applies a validation `report` after a UI pass: keeps the fields the rules check or the pass showed
-    /// (`seen`) or filtered out (`filtered`), stores the rule results, and updates shown errors on each
-    /// `refreshed` field and on every field showing a rule error, so a fix elsewhere (a cross-field rule) clears
-    /// it.
-    pub fn sync(&mut self, report: &Report, seen: &[Salt], filtered: &[Salt], refreshed: &[Salt]) {
+    /// Applies a validation `report` after a UI `pass`: keeps the fields the rules check or the pass showed or
+    /// filtered out, stores the rule results, and updates the shown error of each refreshed field and of every
+    /// field showing a rule error, so a fix elsewhere (a cross-field rule) clears it.
+    pub fn sync(&mut self, report: &Report, pass: &FormPass) {
+        let FormPass {
+            shown: seen,
+            filtered,
+            refreshed,
+        } = pass;
         let checked = report.checked();
         self.fields.retain(|id, f| {
             seen.contains(id)
@@ -361,7 +354,7 @@ impl FormState {
             self.fields.entry(path.id()).or_default().path = Some(path.clone());
         }
         for (id, f) in &mut self.fields {
-            f.latest = report.error_of(*id).cloned();
+            f.latest = report.error(*id).cloned();
             let live = f.touched && f.error.is_some() && !f.external;
             if !f.pending && !f.external && (live || refreshed.contains(id)) {
                 f.error.clone_from(&f.latest);
@@ -375,18 +368,49 @@ impl FormState {
     }
 }
 
+/// Fields one UI pass of a form showed, left out by a filter, or asked to refresh their shown error; the input of
+/// [`FormState::sync`] and [`FormState::submit`].
+#[derive(Clone, Debug, Default)]
+pub struct FormPass {
+    shown: Vec<FieldId>,
+    filtered: Vec<FieldId>,
+    refreshed: Vec<FieldId>,
+}
+
+impl FormPass {
+    /// Records `path` as shown; `false` when it was shown already this pass.
+    pub fn show(&mut self, path: &FieldPath) -> bool {
+        let id = path.id();
+        let first = !self.shown.contains(&id);
+        if first {
+            self.shown.push(id);
+        }
+        first
+    }
+
+    /// Records `path` as left out by a filter: kept, and hidden to the form error.
+    pub fn filter(&mut self, path: &FieldPath) {
+        self.filtered.push(path.id());
+    }
+
+    /// Updates the shown error of `path` on [`FormState::sync`] (an edit or blur under its [`ValidateOn`]).
+    pub fn refresh(&mut self, path: &FieldPath) {
+        self.refreshed.push(path.id());
+    }
+}
+
 /// Failed submission, attached to a field or to the form.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SubmitError {
-    field: Option<Salt>,
+    field: Option<FieldId>,
     error: ValidationError,
 }
 
 impl SubmitError {
-    /// Error shown on the field at `path`.
-    pub fn on_field(path: impl Into<FieldPath>, error: ValidationError) -> Self {
+    /// Error shown on the field `field`.
+    pub fn on_field(field: impl Into<FieldId>, error: ValidationError) -> Self {
         Self {
-            field: Some(path.into().id()),
+            field: Some(field.into()),
             error,
         }
     }
@@ -396,9 +420,9 @@ impl SubmitError {
         Self { field: None, error }
     }
 
-    /// Shows on the field at `path`; `false` for a form error.
-    pub fn targets(&self, path: impl Into<FieldPath>) -> bool {
-        self.field == Some(path.into().id())
+    /// Shows on the field `field`; `false` for a form error.
+    pub fn targets(&self, field: impl Into<FieldId>) -> bool {
+        self.field == Some(field.into())
     }
 
     /// What failed.

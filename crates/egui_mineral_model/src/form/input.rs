@@ -139,11 +139,17 @@ impl Default for TextOptions {
 
 /// `(value, label)` options of a pick field.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Choices<T>(pub Vec<(T, Label)>);
+pub struct Choices<T>(Vec<(T, Label)>);
 
 impl<T> Default for Choices<T> {
     fn default() -> Self {
         Self(Vec::new())
+    }
+}
+
+impl<T, L: Into<Label>> FromIterator<(T, L)> for Choices<T> {
+    fn from_iter<I: IntoIterator<Item = (T, L)>>(items: I) -> Self {
+        Self(items.into_iter().map(|(v, l)| (v, l.into())).collect())
     }
 }
 

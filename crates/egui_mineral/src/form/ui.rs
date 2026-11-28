@@ -1,10 +1,10 @@
 use super::{
     Cell, Container, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState, FormEdit, FormKeys, FormModel,
-    FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey, Placement, Report, ValidateOn, ValidationError,
-    VisitField, VisitFields, VisitList, VisitNested,
+    FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey, Placement, Report, ValidateOn,
+    ValidationError, VisitField, VisitFields, VisitList, VisitNested,
 };
 use crate::{
-    semantic::{KeySalt, KeyedSalt, Salt, StableId},
+    semantic::{KeySalt, KeyedSalt, StableId},
     widget::MineralUi,
 };
 
@@ -251,7 +251,7 @@ where
     T: for<'f, 's, 'a> VisitFields<FormUi<'f, 's, 'a, K, T>>,
 {
     fn field_count(&self) -> usize {
-        <T as VisitFields<FormUi<'_, '_, '_, K, T>>>::field_count(self)
+        <T as VisitFields<FormUi<'_, '_, '_, K, T>>>::FIELD_COUNT
     }
 
     fn show_index(f: &mut FormUi<'_, '_, '_, K, Self>, index: usize) {
@@ -283,9 +283,7 @@ impl<K, T, U: FormFields<K>> VisitList<T, U> for FormUi<'_, '_, '_, K, T> {
 
 // What a reborrowed pass collected.
 struct Collected {
-    seen: Vec<Salt>,
-    refreshed: Vec<Salt>,
-    filtered: Vec<Salt>,
+    fields: FormPass,
     edits: Vec<FormEdit>,
     submit: bool,
     control: Option<bool>,
@@ -296,10 +294,7 @@ pub(super) struct Pass<'a, K> {
     pub(super) salt: &'a KeyedSalt,
     pub(super) state: &'a mut FormState,
     pub(super) report: &'a Report,
-    pub(super) seen: Vec<Salt>,
-    pub(super) refreshed: Vec<Salt>,
-    // Shown fields a `FormUi::filtered` left out: kept, but hidden to the form error.
-    pub(super) filtered: Vec<Salt>,
+    pub(super) fields: FormPass,
     pub(super) edits: Vec<FormEdit>,
     pub(super) mixed: &'a [FieldPath],
     pub(super) filter: Option<&'a mut dyn FnMut(&str) -> bool>,
@@ -333,9 +328,7 @@ impl<'a, K> Pass<'a, K> {
             salt,
             state,
             report,
-            seen: Vec::new(),
-            refreshed: Vec::new(),
-            filtered: Vec::new(),
+            fields: FormPass::default(),
             edits: Vec::new(),
             mixed,
             filter: None,
@@ -364,9 +357,7 @@ impl<'a, K> Pass<'a, K> {
             salt: self.salt,
             state: &mut *self.state,
             report: self.report,
-            seen: std::mem::take(&mut self.seen),
-            refreshed: std::mem::take(&mut self.refreshed),
-            filtered: std::mem::take(&mut self.filtered),
+            fields: std::mem::take(&mut self.fields),
             edits: std::mem::take(&mut self.edits),
             mixed: self.mixed,
             filter,
@@ -380,9 +371,7 @@ impl<'a, K> Pass<'a, K> {
 
     fn finish(self) -> Collected {
         Collected {
-            seen: self.seen,
-            refreshed: self.refreshed,
-            filtered: self.filtered,
+            fields: self.fields,
             edits: self.edits,
             submit: self.submit,
             control: self.control,
@@ -390,9 +379,7 @@ impl<'a, K> Pass<'a, K> {
     }
 
     fn absorb(&mut self, c: Collected) {
-        self.seen = c.seen;
-        self.refreshed = c.refreshed;
-        self.filtered = c.filtered;
+        self.fields = c.fields;
         self.edits = c.edits;
         self.submit |= c.submit;
         if let Some(clicked) = c.control {
@@ -434,21 +421,19 @@ impl<'a, K> Pass<'a, K> {
         value: &mut V,
         render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
     ) -> egui::Response {
-        let id = path.id();
-        if self.seen.contains(&id) {
-            crate::kit::sanitize::report(format_args!("form field {path:?} shown twice in one pass"));
-        }
         let i18n = ui.i18n();
         let label = spec.label().text(i18n);
         if self.filter.as_mut().is_some_and(|keep| !keep(&label)) {
-            self.filtered.push(id);
+            self.fields.filter(path);
             return self.hidden(ui, path);
         }
-        self.seen.push(id);
+        if !self.fields.show(path) {
+            crate::kit::sanitize::report(format_args!("form field {path:?} shown twice in one pass"));
+        }
         let supporting = spec.supporting_label().and_then(|l| l.optional(i18n));
-        let required = self.report.required_id(id);
+        let required = self.report.is_required(path);
         let cell = std::mem::take(&mut self.cell);
-        let state = self.state.entry(path);
+        let state = self.state.field_mut(path);
         let mut ctx = FieldCtx {
             salt: self.salt.join(path.salt()),
             spec,
@@ -480,7 +465,7 @@ impl<'a, K> Pass<'a, K> {
             None => render(ui, &mut ctx),
         };
         if ctx.refresh {
-            self.refreshed.push(id);
+            self.fields.refresh(path);
         }
         if ctx.changed {
             self.edits.push(FormEdit::Field(path.clone()));
@@ -548,7 +533,9 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     }
 
     fn path(&self, key: impl KeyName) -> FieldPath {
-        FieldPath::under(self.prefix.as_ref(), key.name())
+        self.prefix
+            .as_ref()
+            .map_or_else(|| FieldPath::named(key.name()), |p| p.then(key))
     }
 
     pub(super) fn mark(&mut self, key: impl KeyName) {

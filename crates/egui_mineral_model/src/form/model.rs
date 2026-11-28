@@ -1,5 +1,7 @@
 use std::{collections::HashSet, fmt, sync::Arc};
 
+use serde::{Deserialize, Serialize};
+
 use super::{Blank, FieldInput, FieldKind, FieldSpec, Required, ValidationError, Validator};
 use crate::{
     i18n::LocaleFormat,
@@ -7,15 +9,18 @@ use crate::{
 };
 
 /// Leaf field `V` of the form value `T` shown as kind `Kd`: its key, accessors and presentation. `#[derive(Form)]`
-/// generates one const per field; another derive or hand-written code builds them with [`Self::new`].
+/// generates one const per field; another derive or hand-written code builds them with [`Self::new`] and
+/// [`Self::spec_with`].
 pub struct FieldKey<T, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kind> {
     name: &'static str,
     index: usize,
     get: fn(&T) -> &V,
     get_mut: fn(&mut T) -> &mut V,
-    spec: fn(&T) -> FieldSpec<V, Kd>,
+    spec: Option<SpecFn<T, V, Kd>>,
     visible: Option<fn(&T) -> bool>,
 }
+
+type SpecFn<T, V, Kd> = fn(&T) -> FieldSpec<V, Kd>;
 
 /// Field of `T` holding a nested form value `U`, validated and shown with `U`'s own fields.
 pub struct NestedKey<T, U> {
@@ -39,23 +44,24 @@ pub struct ListKey<T, U> {
 }
 
 impl<T, V: FieldInput, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
-    /// `name` keys the field (salt and agent key part); `index` is its declaration order, the index
-    /// [`VisitFields::visit_index`](super::VisitFields::visit_index) hands it out at.
-    pub const fn new(
-        name: &'static str,
-        index: usize,
-        get: fn(&T) -> &V,
-        get_mut: fn(&mut T) -> &mut V,
-        spec: fn(&T) -> FieldSpec<V, Kd>,
-    ) -> Self {
+    /// `name` keys the field (salt and agent key part) and labels it until [`Self::spec_with`]; `index` is its
+    /// declaration order, the index [`VisitFields::visit_index`](super::VisitFields::visit_index) hands it out at.
+    pub const fn new(name: &'static str, index: usize, get: fn(&T) -> &V, get_mut: fn(&mut T) -> &mut V) -> Self {
         Self {
             name,
             index,
             get,
             get_mut,
-            spec,
+            spec: None,
             visible: None,
         }
+    }
+
+    /// Presentation computed from the form value, e.g. a label that depends on another field.
+    #[must_use]
+    pub const fn spec_with(mut self, spec: fn(&T) -> FieldSpec<V, Kd>) -> Self {
+        self.spec = Some(spec);
+        self
     }
 
     /// Field value in `value`.
@@ -70,7 +76,7 @@ impl<T, V: FieldInput, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
 
     /// Presentation of the field, computed from `value`.
     pub fn spec(self, value: &T) -> FieldSpec<V, Kd> {
-        (self.spec)(value)
+        self.spec.map_or_else(|| FieldSpec::new(self.name), |spec| spec(value))
     }
 }
 
@@ -222,6 +228,12 @@ macro_rules! key_common {
                 Self::root(key.name)
             }
         }
+
+        impl<$t $(, $p $(: $bound)?)*> From<$key<$t $(, $p)*>> for FieldId {
+            fn from(key: $key<$t $(, $p)*>) -> Self {
+                FieldPath::from(key).id
+            }
+        }
     };
 }
 
@@ -233,16 +245,34 @@ key_common!(ListKey<T, U>);
 #[derive(Clone)]
 pub struct FieldPath {
     salt: KeyedSalt,
-    id: Salt,
+    id: FieldId,
     // Ids of the strict prefixes, root first.
-    ancestors: Arc<[Salt]>,
+    ancestors: Arc<[FieldId]>,
+}
+
+/// Identity of a [`FieldPath`]: field state, errors and required marks are keyed by it. Keys, paths and
+/// `&FieldPath` convert into it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct FieldId(Salt);
+
+impl From<&FieldPath> for FieldId {
+    fn from(path: &FieldPath) -> Self {
+        path.id
+    }
+}
+
+impl From<FieldPath> for FieldId {
+    fn from(path: FieldPath) -> Self {
+        path.id
+    }
 }
 
 impl FieldPath {
     fn root(name: &str) -> Self {
         let salt = KeyedSalt::from(name);
         Self {
-            id: salt.id_salt(),
+            id: FieldId(salt.id_salt()),
             salt,
             ancestors: Arc::from([]),
         }
@@ -251,7 +281,7 @@ impl FieldPath {
     fn child(&self, salt: KeyedSalt) -> Self {
         let ancestors = self.ancestors.iter().copied().chain([self.id]).collect();
         Self {
-            id: salt.id_salt(),
+            id: FieldId(salt.id_salt()),
             salt,
             ancestors,
         }
@@ -262,9 +292,8 @@ impl FieldPath {
         Self::root(name)
     }
 
-    /// Path of the field `name` under `prefix`, or at the root.
-    pub fn under(prefix: Option<&Self>, name: &str) -> Self {
-        prefix.map_or_else(|| Self::root(name), |p| p.child(p.salt.child(name)))
+    fn under(prefix: Option<&Self>, name: &str) -> Self {
+        prefix.map_or_else(|| Self::root(name), |p| p.then_named(name))
     }
 
     /// Item `index` of the list at this path.
@@ -276,7 +305,13 @@ impl FieldPath {
     /// Field `key` of the value at this path.
     #[must_use]
     pub fn then(&self, key: impl KeyName) -> Self {
-        self.child(self.salt.child(key.name()))
+        self.then_named(key.name())
+    }
+
+    /// Field `name` of the value at this path, for fields named at runtime.
+    #[must_use]
+    pub fn then_named(&self, name: &str) -> Self {
+        self.child(self.salt.child(name))
     }
 
     /// `self` is `prefix` or lies under it, e.g. a field of a wizard step's nested value.
@@ -289,8 +324,8 @@ impl FieldPath {
         &self.salt
     }
 
-    /// Hash of the path; field state is keyed by it.
-    pub const fn id(&self) -> Salt {
+    /// Identity of the path.
+    pub const fn id(&self) -> FieldId {
         self.id
     }
 }
@@ -320,7 +355,7 @@ impl fmt::Debug for FieldPath {
 pub struct Report {
     checked: Vec<FieldPath>,
     errors: Vec<(FieldPath, ValidationError)>,
-    required: HashSet<Salt>,
+    required: HashSet<FieldId>,
     form: Option<ValidationError>,
 }
 
@@ -330,13 +365,9 @@ impl Report {
         self.errors.is_empty() && self.form.is_none()
     }
 
-    /// First error of the field at `path`.
-    pub fn error(&self, path: impl Into<FieldPath>) -> Option<&ValidationError> {
-        self.error_of(path.into().id)
-    }
-
-    /// [`Self::error`] by path id ([`FieldPath::id`]).
-    pub fn error_of(&self, id: Salt) -> Option<&ValidationError> {
+    /// First error of the field `field`.
+    pub fn error(&self, field: impl Into<FieldId>) -> Option<&ValidationError> {
+        let id = field.into();
         self.errors.iter().find(|(p, _)| p.id == id).map(|(_, e)| e)
     }
 
@@ -355,37 +386,26 @@ impl Report {
         self.form.as_ref()
     }
 
-    /// Field at `path` was checked with [`FieldCheck::required`].
-    pub fn is_required(&self, path: impl Into<FieldPath>) -> bool {
-        self.required.contains(&path.into().id)
+    /// Field `field` was checked with [`FieldCheck::required`].
+    pub fn is_required(&self, field: impl Into<FieldId>) -> bool {
+        self.required.contains(&field.into())
     }
 
-    /// [`Self::is_required`] by path id ([`FieldPath::id`]).
-    pub fn required_id(&self, id: Salt) -> bool {
-        self.required.contains(&id)
-    }
-
-    /// Fields the rules checked, in check order.
-    pub fn checked(&self) -> &[FieldPath] {
+    // Fields the rules checked, in check order.
+    pub(super) fn checked(&self) -> &[FieldPath] {
         &self.checked
     }
 
-    /// Records `path` as checked.
-    pub fn check(&mut self, path: &FieldPath) {
+    fn check(&mut self, path: &FieldPath) {
         if !self.checked.contains(path) {
             self.checked.push(path.clone());
         }
     }
 
-    /// Records `path` as required.
-    pub fn require(&mut self, path: &FieldPath) {
-        self.required.insert(path.id);
-    }
-
-    /// Records `error` on `path` unless it already has one.
-    pub fn fail(&mut self, path: FieldPath, error: ValidationError) {
+    // First error of a field wins.
+    fn fail(&mut self, path: FieldPath, error: ValidationError) {
         self.check(&path);
-        if self.error_of(path.id).is_none() {
+        if self.error(&path).is_none() {
             self.errors.push((path, error));
         }
     }
@@ -403,7 +423,7 @@ pub trait FormModel: Sized {
     /// [`Self::validate`] outside a form: on load, in tests, server side.
     fn report(&self, locale: &dyn LocaleFormat) -> Report {
         let mut report = Report::default();
-        self.validate(&mut Validation::new(self, locale, None, &mut report));
+        self.validate(&mut Validation::new(self, locale, &mut report));
         report
     }
 }
@@ -419,8 +439,12 @@ pub struct Validation<'a, T> {
 crate::opaque_debug!(Validation<'_, T>);
 
 impl<'a, T> Validation<'a, T> {
-    /// Checks of `value` into `report`, for fields under `prefix` (`None` at the root).
-    pub fn new(
+    /// Checks of the form value `value` into `report`, e.g. app rules run after [`FormModel::validate`].
+    pub fn new(value: &'a T, locale: &'a dyn LocaleFormat, report: &'a mut Report) -> Self {
+        Self::under(value, locale, None, report)
+    }
+
+    fn under(
         value: &'a T,
         locale: &'a dyn LocaleFormat,
         prefix: Option<&'a FieldPath>,
@@ -466,9 +490,18 @@ impl<'a, T> Validation<'a, T> {
         }
     }
 
-    /// Path of the field `name` under this value, the report and the locale, for fields named at runtime.
-    pub fn named(&mut self, name: &str) -> (FieldPath, &mut Report, &'a dyn LocaleFormat) {
-        (FieldPath::under(self.prefix, name), self.report, self.locale)
+    /// Checks of the field `name` holding `value`, for fields named at runtime.
+    pub fn field_named<'v, V: FieldInput>(&'v mut self, name: &str, value: &'v V) -> FieldCheck<'v, V> {
+        let path = FieldPath::under(self.prefix, name);
+        self.report.check(&path);
+        FieldCheck {
+            value,
+            report: self.report,
+            locale: self.locale,
+            path,
+            failed: false,
+            hidden: false,
+        }
     }
 
     /// Error on the field `name` of this value, for fields named at runtime.
@@ -495,7 +528,7 @@ impl<'a, T> Validation<'a, T> {
         }
         let path = self.path(key);
         let value = key.get(self.value);
-        value.validate(&mut Validation::new(value, self.locale, Some(&path), self.report));
+        value.validate(&mut Validation::under(value, self.locale, Some(&path), self.report));
     }
 
     /// Validates each item of list `key` with its own rules, under `key.at(index)`.
@@ -507,7 +540,7 @@ impl<'a, T> Validation<'a, T> {
         self.report.check(&path);
         for (i, item) in key.get(self.value).iter().enumerate() {
             let at = key.item_under(&path, i, item);
-            item.validate(&mut Validation::new(item, self.locale, Some(&at), self.report));
+            item.validate(&mut Validation::under(item, self.locale, Some(&at), self.report));
         }
     }
 }

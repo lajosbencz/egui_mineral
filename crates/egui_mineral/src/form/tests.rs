@@ -92,7 +92,7 @@ impl Signup {
     }
 }
 
-fn code(state: &FormState, path: impl Into<FieldPath>) -> Option<String> {
+fn code(state: &FormState, path: impl Into<FieldId>) -> Option<String> {
     state.field(path)?.error().map(|e| e.code.to_string())
 }
 
@@ -693,7 +693,7 @@ struct Manual {
 
 impl Manual {
     const NAME: FieldKey<Self, String> =
-        FieldKey::new("name", 0, |m| &m.name, |m| &mut m.name, |_| FieldSpec::new("Name"));
+        FieldKey::new("name", 0, |m: &Self| &m.name, |m| &mut m.name).spec_with(|_| FieldSpec::new("Name"));
 }
 
 impl FormModel for Manual {
@@ -703,9 +703,7 @@ impl FormModel for Manual {
 }
 
 impl<V: VisitField<Self, String, kind::Text>> VisitFields<V> for Manual {
-    fn field_count(&self) -> usize {
-        1
-    }
+    const FIELD_COUNT: usize = 1;
 
     fn visit_index(visitor: &mut V, index: usize) {
         if index == 0 {

@@ -42,7 +42,7 @@ impl<T, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for Labels<'_, T> 
 let i18n = I18n::with_format(locale!("en-US"), AsciiFormat::default(), &[])?;
 let value = Signup::default();
 let mut labels = Labels { value: &value, i18n: &i18n, out: Vec::new() };
-value.visit_all(&mut labels);
+Signup::visit_all(&mut labels);
 assert_eq!(labels.out, ["Name", "Password"]);
 
 let report = value.report(&*i18n.format());

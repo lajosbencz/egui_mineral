@@ -365,7 +365,7 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         doc,
         ident: ident.clone(),
         ty: quote!(#form::FieldKey<#ty, #fty, #kd>),
-        init: quote!(#form::FieldKey::<#ty, #fty, #kd>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident, Self::#spec_fn)),
+        init: quote!(#form::FieldKey::<#ty, #fty, #kd>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident).spec_with(Self::#spec_fn)),
     });
     let required = a.required.then(|| quote!(.required()));
     let checks = a.checks.iter().map(|c| quote_spanned!(c.span()=> .check(#c)));
@@ -541,9 +541,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
             #(#bounds,)*
             #predicates
         {
-            fn field_count(&self) -> usize {
-                #index
-            }
+            const FIELD_COUNT: usize = #index;
 
             fn visit_index(#f: &mut __V, index: usize) {
                 match index {

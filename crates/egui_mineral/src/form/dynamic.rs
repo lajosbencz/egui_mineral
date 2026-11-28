@@ -3,12 +3,10 @@ use std::{fmt, sync::Arc};
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
 use super::{
-    Blank, FieldCtx, FieldInput, FieldKind, FieldPath, FieldSpec, FormFields, FormModel, FormUi, Report, Required,
-    ValidationError, Validator, kind,
+    Blank, FieldCheck, FieldCtx, FieldInput, FieldKind, FieldPath, FieldSpec, FormFields, FormModel, FormUi,
+    Validation, Validator, kind,
 };
 use crate::{date::Date, i18n::LocaleFormat, select::Selection, widget::MineralUi};
-
-type Check<V> = fn(&V, &dyn LocaleFormat) -> Result<(), ValidationError>;
 
 /// Field of kind `Kd` over value `V` described at runtime: the static form's [`FieldSpec`], the value and its rules.
 /// Built by the per-kind constructors ([`Self::text`], [`Self::switch`], ...).
@@ -16,7 +14,7 @@ type Check<V> = fn(&V, &dyn LocaleFormat) -> Result<(), ValidationError>;
 pub struct DynCell<V: FieldInput, Kd: FieldKind<V>> {
     spec: FieldSpec<V, Kd>,
     value: V,
-    required: Option<Check<V>>,
+    required: Option<fn(&mut FieldCheck<'_, V>)>,
     checks: Vec<Arc<dyn Validator<V>>>,
 }
 
@@ -79,26 +77,23 @@ impl<V: FieldInput, Kd: FieldKind<V>> DynCell<V, Kd> {
         &mut self.value
     }
 
-    fn validate(&self, path: FieldPath, report: &mut Report, locale: &dyn LocaleFormat) {
-        report.check(&path);
-        if self.required.is_some() {
-            report.require(&path);
+    fn validate(&self, v: &mut Validation<'_, DynForm>, key: &str) {
+        let mut c = v.field_named(key, &self.value);
+        if let Some(required) = self.required {
+            required(&mut c);
         }
-        let failed = if self.value.is_blank() {
-            self.required.and_then(|r| r(&self.value, locale).err())
-        } else {
-            self.checks.iter().find_map(|c| c.validate(&self.value, locale).err())
-        };
-        if let Some(e) = failed {
-            report.fail(path, e);
+        for check in &self.checks {
+            c.check(|value: &V, locale: &dyn LocaleFormat| check.validate(value, locale));
         }
     }
 }
 
 impl<V: Blank, Kd: FieldKind<V>> DynCell<V, Kd> {
-    /// Blank fails with [`Required`] and the label is marked.
+    /// Blank fails with [`Required`](super::Required) and the label is marked.
     pub fn required(mut self) -> Self {
-        self.required = Some(|v, locale| Required.validate(v, locale));
+        self.required = Some(|c| {
+            c.required();
+        });
         self
     }
 }
@@ -264,10 +259,9 @@ impl Serialize for DynForm {
 }
 
 impl FormModel for DynForm {
-    fn validate(&self, v: &mut super::Validation<'_, Self>) {
+    fn validate(&self, v: &mut Validation<'_, Self>) {
         for f in &self.fields {
-            let (path, report, locale) = v.named(&f.key);
-            on_cell!(&f.input, c => c.validate(path, report, locale));
+            on_cell!(&f.input, c => c.validate(v, &f.key));
         }
     }
 }
@@ -353,7 +347,10 @@ impl<K: DynWidgets> FormUi<'_, '_, '_, K, DynForm> {
             self.mark_index(index);
         }
         let DynField { key, input } = self.value.fields.get_mut(index)?;
-        let path = FieldPath::under(self.prefix.as_ref(), key);
+        let path = self
+            .prefix
+            .as_ref()
+            .map_or_else(|| FieldPath::named(key), |p| p.then_named(key));
         let (pass, ui) = (&mut *self.pass, &mut *self.ui);
         let t = &K::WIDGETS;
         let shown = match input {

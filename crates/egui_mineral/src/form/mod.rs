@@ -169,7 +169,7 @@ impl<'a, T: FormModel> Form<'a, T> {
 
     fn report(&self, locale: &dyn LocaleFormat) -> Report {
         let mut report = Report::default();
-        let mut v = Validation::new(&*self.value, locale, None, &mut report);
+        let mut v = Validation::new(&*self.value, locale, &mut report);
         self.value.validate(&mut v);
         for rule in &self.rules {
             rule(self.value, &mut v);
@@ -203,9 +203,7 @@ impl<'a, T: FormModel> Form<'a, T> {
                 placed: Vec::new(),
             });
             let ui::Pass {
-                seen,
-                refreshed,
-                filtered,
+                fields,
                 edits,
                 submit,
                 control,
@@ -213,18 +211,21 @@ impl<'a, T: FormModel> Form<'a, T> {
             } = pass;
             let changed = !edits.is_empty();
             let mut report = if changed { self.report(locale.as_ref()) } else { start };
-            self.state.sync(&report, &seen, &filtered, &refreshed);
+            self.state.sync(&report, &fields);
             // Enter in a field submits only through a submit control.
             let attempted = control == Some(true) || (submit && control.is_some()) || requested;
             if attempted {
                 // Edits through `FormUi::value` or a render that skipped `FieldCtx::changed` reach the rules here.
                 if !changed {
                     report = self.report(locale.as_ref());
-                    self.state.sync(&report, &seen, &filtered, &[]);
+                    self.state.sync(&report, &fields);
                 }
                 repaint(ui.ctx());
             }
-            let submitted = attempted && self.state.submit(&report, &seen, self.pending);
+            let submitted = attempted && self.state.submit(&report, &fields);
+            if submitted && !self.pending {
+                self.state.finish_submit(Ok(()));
+            }
             let first_invalid = (attempted && !submitted)
                 .then(|| report.first_invalid().cloned())
                 .flatten();

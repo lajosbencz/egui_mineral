@@ -49,6 +49,7 @@ pub fn scoped_id(core: &crate::runtime::Core, id: egui::Id) -> egui::Id {
     id.with((core.ctx().viewport_id(), core.id()))
 }
 
+#[doc(inline)]
 pub use egui_mineral_model::{opaque_debug, sanitize};
 
 /// Forwards every `MineralWidget` method except `layout`, `update` and `semantics` to field `$field` (`0`,
