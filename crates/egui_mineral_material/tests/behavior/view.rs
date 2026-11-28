@@ -171,3 +171,45 @@ fn view_branches_nest_and_add_with_a_value() {
         "the spacer pushes submit to the end: {submit:?}"
     );
 }
+
+egui_mineral_material::view! {
+    component TeamDialog(t: Team, open: &mut bool) {
+        FormDialog("Team", open) {
+            key: "dialog",
+            t.title,
+            Row { Spacer, Submit }
+        }
+    }
+}
+
+#[test]
+fn view_form_dialog_submits_inside_and_closes_on_dismissal() {
+    let mut h = harness(
+        SCREEN,
+        (FormState::default(), Team::default(), true, false),
+        |ui, (state, value, open, submitted)| {
+            let r = TeamDialog::show(ui, Form::new("team", state, value), open);
+            if r.submitted {
+                *open = false;
+                *submitted = true;
+            }
+        },
+    );
+    h.run();
+    h.click("team-title-field");
+    h.type_text("Core");
+    h.click("team-submit-button");
+    h.run();
+    let (_, value, open, submitted) = &h.state().value;
+    assert!(*submitted && !*open, "the app closes on submitted");
+    assert_eq!(value.title, "Core");
+    assert!(
+        h.tree().find_key("team-title-field").is_none(),
+        "closed dialogs show no content"
+    );
+    h.state_mut().value.2 = true;
+    h.run();
+    h.press(egui::Key::Escape);
+    h.run();
+    assert!(!h.state().value.2, "a dismissal clears open");
+}

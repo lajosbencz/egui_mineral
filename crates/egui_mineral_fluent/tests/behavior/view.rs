@@ -1,4 +1,5 @@
 use egui::Event;
+use egui_kittest::kittest::Queryable as _;
 use egui_mineral_fluent::{
     egui_mineral::form::{Form, FormState},
     prelude::*,
@@ -110,4 +111,100 @@ fn view_row_stretches_the_flagged_field() {
     let (title, public) = (h.rect("team-title-input"), h.rect("team-public-checkbox"));
     assert!(title.width() > public.width() * 2.0, "{title:?} {public:?}");
     assert!(title.max.x <= public.min.x, "{title:?} {public:?}");
+}
+
+egui_mineral_fluent::view! {
+    component TeamDialog(t: Team, open: &mut bool) {
+        FormDialog("Team", open) {
+            key: "dialog",
+            t.title,
+            Row { Spacer, Submit }
+        }
+    }
+}
+
+#[test]
+fn view_form_dialog_submits_inside_and_closes_on_dismissal() {
+    let mut h = harness(
+        (FormState::default(), Team::default(), true, false),
+        |ui, (state, value, open, submitted)| {
+            let r = TeamDialog::show(ui, Form::new("team", state, value), open);
+            if r.submitted {
+                *open = false;
+                *submitted = true;
+            }
+        },
+    );
+    h.run();
+    h.click("team-title-input");
+    h.event(Event::Text("Core".into()));
+    h.click("team-submit-button");
+    h.run();
+    let (_, value, open, submitted) = &h.state().value;
+    assert!(*submitted && !*open, "the app closes on submitted");
+    assert_eq!(value.title, "Core");
+    assert!(
+        h.tree().find_key("team-title-input").is_none(),
+        "closed dialogs show no content"
+    );
+    h.state_mut().value.2 = true;
+    h.run();
+    h.press(egui::Key::Escape);
+    h.run();
+    assert!(!h.state().value.2, "a dismissal clears open");
+}
+
+#[derive(Default, Form)]
+struct Profile {
+    #[form(label = "Advanced")]
+    advanced: bool,
+    #[form(nested)]
+    lead: Member,
+    #[form(list)]
+    tags: Vec<Member>,
+}
+
+egui_mineral_fluent::view! {
+    component ProfileForm(p: Profile, note: &str) {
+        Column {
+            gap: 4.0,
+            p.advanced,
+            if p.advanced {
+                MemberRow(p.lead)
+            } else {
+                Custom { |ui, value: &mut Profile| ui.label(format!("{note} {}", value.tags.len())) }
+            }
+            Divider,
+            for t in p.tags [divider, add_with: Member { name: "new".into() }] {
+                t.name
+            }
+            Row { Spacer, Submit }
+        }
+    }
+}
+
+#[test]
+fn view_branches_nest_and_add_with_a_value() {
+    let mut h = harness((FormState::default(), Profile::default()), |ui, (state, value)| {
+        ProfileForm::show(ui, Form::new("p", state, value), "tags");
+    });
+    assert!(
+        h.tree().find_key("p-lead-name-input").is_none(),
+        "the else branch shows"
+    );
+    assert!(h.query_by_label("tags 0").is_some());
+    h.click("p-tags-add-button");
+    h.run();
+    assert_eq!(h.state().value.1.tags, [Member { name: "new".into() }]);
+    h.click("p-advanced-checkbox");
+    h.run();
+    assert!(
+        h.tree().find_key("p-lead-name-input").is_some(),
+        "the nested component shows"
+    );
+    let (submit, screen) = (h.rect("p-submit-button"), crate::support::SCREEN.x);
+    assert!(
+        submit.max.x > screen * 0.8,
+        "the spacer pushes submit to the end: {submit:?}"
+    );
 }

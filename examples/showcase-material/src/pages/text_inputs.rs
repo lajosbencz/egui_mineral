@@ -69,6 +69,9 @@ pub(crate) struct State {
     form: FormState,
     signup: Signup,
     form_done: Option<String>,
+    invite_open: bool,
+    invite_form: FormState,
+    invite: Invite,
     files: Vec<String>,
     rejected: Vec<String>,
     inspector_name: String,
@@ -105,6 +108,9 @@ impl Default for State {
             form: FormState::default(),
             signup: Signup::default(),
             form_done: None,
+            invite_open: false,
+            invite_form: FormState::default(),
+            invite: Invite::default(),
             files: Vec::new(),
             rejected: Vec::new(),
             number: 5.0,
@@ -551,15 +557,51 @@ fn dates(ui: &mut MaterialUi<'_>, s: &mut State) {
     });
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SignupAct {
+    Reset,
+    Invite,
+}
+
+egui_mineral_material::view! {
+    component SignupForm(f: Signup) -> SignupAct {
+        Row { f.username { stretch, icon_before: ICON_PERSON }, f.email { stretch, icon_before: ICON_EMAIL } },
+        Row { f.password { stretch, icon_before: ICON_LOCK }, f.confirm { stretch } },
+        f.bio,
+        Row { f.role { stretch }, f.topics { stretch } },
+        Row { f.start { stretch }, f.experience { width: 160.0 } },
+        f.terms,
+        Row {
+            align: center,
+            FormError { stretch },
+            PushButton("Invite") { key: "invite", variant: ButtonVariant::Text, on: SignupAct::Invite },
+            PushButton("Reset") { key: "reset", variant: ButtonVariant::Outlined, on: SignupAct::Reset },
+            Submit,
+        }
+    }
+
+    component InviteForm(f: Invite, open: &mut bool) {
+        FormDialog("Invite", open) {
+            key: "dialog",
+            f.team,
+            for g in f.guests [divider, remove, reorder, add: "Add guest"] {
+                Row { g.name { stretch }, g.email { stretch } }
+            }
+            Row { Spacer, Submit }
+        }
+    }
+}
+
 fn form(ui: &mut MaterialUi<'_>, s: &mut State, shared: &mut Shared) {
     super::section(ui, TOPICS[6], None, |ui| {
         // Narrow form column; the section divider keeps the full width.
         ui.scope(|ui| {
-            let width = ui.available_width().min(420.0);
+            let width = ui.available_width().min(560.0);
             ui.set_max_width(width);
-            let r = Form::new("signup", &mut s.form, &mut s.signup)
-                .submit_label("Sign up")
-                .show_all(ui);
+            let r = SignupForm::show(
+                ui,
+                Form::new("signup", &mut s.form, &mut s.signup).submit_label("Sign up"),
+            );
             if r.submitted {
                 let v = &s.signup;
                 s.form_done = Some(format!(
@@ -572,30 +614,47 @@ fn form(ui: &mut MaterialUi<'_>, s: &mut State, shared: &mut Shared) {
                 ));
                 shared.toast("Signed up");
             }
-            ui.add_space(8.0);
-            super::row(ui, |row| {
-                if row
-                    .mineral(PushButton::new("ti-form-reset", "Reset").variant(ButtonVariant::Outlined))
-                    .clicked()
-                {
+            match r.inner {
+                Some(SignupAct::Reset) => {
                     s.form.reset();
                     s.signup = Signup::default();
                     s.form_done = None;
                 }
-                row.add(|ui| {
-                    ui.label(format!(
-                        "dirty: {}, valid: {}, submits: {}",
-                        s.form.is_dirty(),
-                        s.form.is_valid(),
-                        s.form.submit_count()
-                    ))
-                });
-            });
+                Some(SignupAct::Invite) => s.invite_open = true,
+                None => {}
+            }
+            ui.label(format!(
+                "dirty: {}, valid: {}, submits: {}",
+                s.form.is_dirty(),
+                s.form.is_valid(),
+                s.form.submit_count()
+            ));
             if let Some(done) = &s.form_done {
                 ui.label(format!("Last sign-up: {done}"));
             }
+            let invite = Form::new("invite", &mut s.invite_form, &mut s.invite).submit_label("Send");
+            if InviteForm::show(ui, invite, &mut s.invite_open).submitted {
+                s.invite_open = false;
+                shared.toast(format!("Invited {} guests", s.invite.guests.len()));
+            }
         });
     });
+}
+
+#[derive(Default, Form)]
+struct Invite {
+    #[form(label = "Team", required)]
+    team: String,
+    #[form(list)]
+    guests: Vec<Guest>,
+}
+
+#[derive(Default, Form)]
+struct Guest {
+    #[form(label = "Name", required)]
+    name: String,
+    #[form(label = "Email", check = EmailValidator)]
+    email: String,
 }
 
 fn files(ui: &mut MaterialUi<'_>, s: &mut State, shared: &mut Shared) {

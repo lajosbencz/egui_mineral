@@ -2,13 +2,20 @@ use egui::Color32;
 
 use egui_mineral_fluent::{
     Size,
-    egui_mineral::{layout::Axis, range::RangeModel, select::Selection},
+    actions::{ButtonAppearance, PushButton},
+    egui_mineral::{
+        form::{Form, FormState, MinLength},
+        layout::Axis,
+        range::RangeModel,
+        select::Selection,
+    },
+    extras::FormGrid,
     icons::{ICON_MAIL, ICON_PERSON},
     inputs::{
         Calendar, Checkbox, CheckboxLabelPosition, CheckboxShape, ColorPicker, Combobox, DatePicker, Dropdown, Field,
-        InfoLabel, Input, InputAppearance, ListEntry, ListOption, OptionGroup, RadioGroup, RadioLayout, RadioOption,
-        RangeSlider, Rating, RatingAppearance, RatingColor, RatingDisplay, RatingSize, SearchBox, Select, Slider,
-        SpinButton, Swatch, SwatchLayout, SwatchPicker, SwatchShape, SwatchSize, Switch, SwitchLabelPosition,
+        FormDialog, InfoLabel, Input, InputAppearance, ListEntry, ListOption, OptionGroup, RadioGroup, RadioLayout,
+        RadioOption, RangeSlider, Rating, RatingAppearance, RatingColor, RatingDisplay, RatingSize, SearchBox, Select,
+        Slider, SpinButton, Swatch, SwatchLayout, SwatchPicker, SwatchShape, SwatchSize, Switch, SwitchLabelPosition,
         TagPicker, TagPickerControl, TagPickerSize, Textarea, TimePicker, Validation,
     },
 };
@@ -46,6 +53,12 @@ pub(crate) struct State {
     day: Option<egui_mineral_fluent::egui_mineral::date::Date>,
     swatch: Option<Paint>,
     color: egui::ecolor::Hsva,
+    form: FormState,
+    signup: Signup,
+    signups: usize,
+    invite_open: bool,
+    invite_form: FormState,
+    invite: Invite,
 }
 
 impl Default for State {
@@ -79,6 +92,12 @@ impl Default for State {
             day: None,
             swatch: Some(Paint::Blue),
             color: egui::ecolor::Hsva::new(0.58, 0.8, 0.9, 1.0),
+            form: FormState::default(),
+            signup: Signup::default(),
+            signups: 0,
+            invite_open: false,
+            invite_form: FormState::default(),
+            invite: Invite::default(),
         }
     }
 }
@@ -92,6 +111,7 @@ pub(crate) fn show(ui: &mut FluentUi<'_>, s: &mut State) {
     swatches(ui, s);
     ui.mineral(ColorPicker::new("cp-1", "Color", &mut s.color).alpha(true));
     composed(ui, s);
+    form(ui, s);
 }
 
 fn choices(ui: &mut FluentUi<'_>, s: &mut State) {
@@ -361,4 +381,96 @@ fn swatches(ui: &mut FluentUi<'_>, s: &mut State) {
         .shape(SwatchShape::Rounded)
         .layout(SwatchLayout::Grid { columns: 3 })
         .show(ui);
+}
+
+#[derive(Debug, Default, Form)]
+struct Signup {
+    #[form(label = "Name", required, check = MinLength(3))]
+    name: String,
+    #[form(label = "Email", required)]
+    email: String,
+    #[form(label = "Pet", required, choices = PETS)]
+    pet: Option<Animal>,
+    #[form(label = "Start date", kind = Date)]
+    start: Option<egui_mineral_fluent::egui_mineral::date::Date>,
+    #[form(label = "I accept the terms", required)]
+    terms: bool,
+}
+
+const PETS: [(Animal, &str); 3] = [(Animal::Cat, "Cat"), (Animal::Dog, "Dog"), (Animal::Fish, "Fish")];
+
+#[derive(Debug, Default, Form)]
+struct Invite {
+    #[form(label = "Team", required)]
+    team: String,
+    #[form(list)]
+    guests: Vec<Guest>,
+}
+
+#[derive(Debug, Default, Form)]
+struct Guest {
+    #[form(label = "Name", required)]
+    name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SignupAct {
+    Reset,
+    Invite,
+}
+
+egui_mineral_fluent::view! {
+    component SignupForm(f: Signup) -> SignupAct {
+        FormGrid {
+            f.name { icon_before: ICON_PERSON },
+            f.email { icon_before: ICON_MAIL },
+            f.pet,
+            f.start,
+        }
+        f.terms,
+        Row {
+            align: center,
+            FormError { stretch },
+            PushButton("Invite") { key: "invite", appearance: ButtonAppearance::Subtle, on: SignupAct::Invite },
+            PushButton("Reset") { key: "reset", on: SignupAct::Reset },
+            Submit,
+        }
+    }
+
+    component InviteForm(f: Invite, open: &mut bool) {
+        FormDialog("Invite", open) {
+            key: "dialog",
+            f.team,
+            for g in f.guests [divider, remove, reorder, add: "Add guest"] {
+                g.name
+            }
+            Row { Spacer, Submit }
+        }
+    }
+}
+
+fn form(ui: &mut FluentUi<'_>, s: &mut State) {
+    heading(ui, "h-form", "Form");
+    ui.scope(|ui| {
+        let width = ui.available_width().min(560.0);
+        ui.set_max_width(width);
+        let r = SignupForm::show(
+            ui,
+            Form::new("signup", &mut s.form, &mut s.signup).submit_label("Sign up"),
+        );
+        s.signups += usize::from(r.submitted);
+        match r.inner {
+            Some(SignupAct::Reset) => {
+                s.form.reset();
+                s.signup = Signup::default();
+            }
+            Some(SignupAct::Invite) => s.invite_open = true,
+            None => {}
+        }
+        ui.label(format!("Sign-ups: {}, dirty: {}", s.signups, s.form.is_dirty()));
+        let invite = Form::new("invite", &mut s.invite_form, &mut s.invite).submit_label("Send");
+        if InviteForm::show(ui, invite, &mut s.invite_open).submitted {
+            s.invite_open = false;
+        }
+    });
 }

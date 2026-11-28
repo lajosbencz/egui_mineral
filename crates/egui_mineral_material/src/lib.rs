@@ -256,6 +256,23 @@ egui_mineral::i18n::messages!(
 /// - `Name(bind)`, `Name(bind.field, args..)`: another component on the value or a nested field.
 /// - `if cond { .. } else { .. }`, `for item in bind.list [divider, remove, reorder, add: label, add_with: expr] { .. }`.
 /// - `Custom { |ui, value| response }`: app content; edits through `value` are code edits.
+/// - A field is placed at most once per component, once per branch of an `if`:
+///
+/// ```compile_fail
+/// use egui_mineral_material::prelude::*;
+///
+/// #[derive(Default, egui_mineral::form::Form)]
+/// struct Login {
+///     user: String,
+/// }
+///
+/// egui_mineral_material::view! {
+///     component Twice(l: Login) {
+///         l.user,
+///         l.user,
+///     }
+/// }
+/// ```
 #[macro_export]
 macro_rules! view {
     ($($t:tt)*) => {

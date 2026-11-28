@@ -277,6 +277,38 @@ fn if_node(input: ParseStream<'_>, bind: &Ident) -> syn::Result<Node> {
     Ok(Node::If { cond, then, otherwise })
 }
 
+// Fields `items` place on `bind`; a field placed twice is an error, except once per `if` branch.
+fn placed(items: &[Item]) -> syn::Result<Vec<Ident>> {
+    let mut out: Vec<Ident> = Vec::new();
+    for item in items {
+        let fields = match item {
+            Item::Node(Node::For { field, body, .. }) => {
+                placed(body)?;
+                vec![field.clone()]
+            }
+            Item::Node(Node::Field { field, .. } | Node::Call { field: Some(field), .. }) => vec![field.clone()],
+            Item::Node(Node::Element { items: Some(items), .. }) => placed(items)?,
+            Item::Node(Node::If { then, otherwise, .. }) => {
+                let mut either = placed(then)?;
+                for f in otherwise.as_deref().map(placed).transpose()?.unwrap_or_default() {
+                    if !either.contains(&f) {
+                        either.push(f);
+                    }
+                }
+                either
+            }
+            _ => Vec::new(),
+        };
+        for f in fields {
+            if out.contains(&f) {
+                return Err(Error::new(f.span(), format!("`{f}` is already placed")));
+            }
+            out.push(f);
+        }
+    }
+    Ok(out)
+}
+
 // Layout options a container reads from its child.
 const CELL: [&str; 3] = ["stretch", "width", "align"];
 
@@ -302,7 +334,7 @@ impl Gen<'_> {
         quote_spanned! {expr.span()=>
             {
                 #[allow(unused_variables)]
-                let #bind = &*#f.value();
+                let #bind = #f.value();
                 #expr
             }
         }
@@ -667,6 +699,7 @@ pub(crate) fn expand(input: &Input) -> syn::Result<TokenStream2> {
             prefix: kebab(&name.to_string()),
             count: 0,
         };
+        placed(body)?;
         let body = g.nodes(bind, body)?;
         let (f, a) = (&g.f, &g.act);
         let (pnames, ptys): (Vec<_>, Vec<_>) = params.iter().map(|(n, t)| (n, t)).unzip();
@@ -726,4 +759,37 @@ pub(crate) fn expand(input: &Input) -> syn::Result<TokenStream2> {
         });
     }
     Ok(quote!(#(#out)*))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Input, expand};
+
+    fn error(src: &str) -> String {
+        let input: Input = syn::parse_str(&format!("kit = k::K; core = c; {src}")).expect("parses");
+        expand(&input).err().map_or_default(|e| e.to_string())
+    }
+
+    #[test]
+    fn a_field_placed_twice_is_an_error_except_across_branches() {
+        assert_eq!(error("component A(f: T) { f.x, Row { f.x } }"), "`x` is already placed");
+        assert_eq!(error("component A(f: T) { if f.y { f.x } else { f.x } }"), "");
+        assert_eq!(
+            error("component A(f: T) { if f.y { f.x } f.x }"),
+            "`x` is already placed"
+        );
+        assert_eq!(
+            error("component A(f: T) { for i in f.l { i.x, i.x } }"),
+            "`x` is already placed"
+        );
+    }
+
+    #[test]
+    fn props_need_an_element_and_list_options_are_known() {
+        assert_eq!(
+            error("component A(f: T) { stretch }"),
+            "props and flags come inside an element or field"
+        );
+        assert!(error("component A(f: T) { for i in f.l [sort] { i.x } }").starts_with("expected `divider`"));
+    }
 }

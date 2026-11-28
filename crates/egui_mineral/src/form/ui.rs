@@ -666,12 +666,17 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         self.pass.report
     }
 
-    /// Value these fields edit; edits through it are code edits, not user edits.
-    pub fn value(&mut self) -> &mut T {
+    /// Value these fields edit.
+    pub fn value(&self) -> &T {
         self.value
     }
 
-    /// [`Self::ui`] and [`Self::value`] at once, e.g. for app content that reads the value.
+    /// Value these fields edit; edits through it are code edits, not user edits.
+    pub fn value_mut(&mut self) -> &mut T {
+        self.value
+    }
+
+    /// [`Self::ui`] and [`Self::value_mut`] at once, e.g. for app content that reads the value.
     pub fn split(&mut self) -> (&mut MineralUi<'s, K>, &mut T) {
         (self.ui, self.value)
     }
