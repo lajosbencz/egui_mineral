@@ -680,9 +680,10 @@ fn live_form_reports_edits_mixed_values_and_filters_labels() {
     h.state_mut().value.query = Some("Size");
     h.run();
     let labels: Vec<_> = shown().into_iter().map(|(_, l, _)| l).collect();
-    assert!(
-        labels.ends_with(&["Size".to_owned()]) && !labels.contains(&"Detection".to_owned()),
-        "a filter shows matching fields only and no headings: {labels:?}"
+    assert_eq!(
+        labels,
+        ["Detection", "Size"],
+        "a filter shows matching fields under the heading of their section"
     );
 }
 

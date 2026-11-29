@@ -634,6 +634,12 @@ impl Gen<'_> {
             "Spacer" => self.spacer(&cell),
             "Section" => quote!(#f.section(#salt, #(#arg_vars),*);),
             "Filtered" => self.filtered(name, &arg_vars, &body)?,
+            "Enabled" => {
+                let [enabled] = &arg_vars[..] else {
+                    return Err(Error::new(name.span(), "`Enabled(cond)` takes one `bool`"));
+                };
+                quote!(#f.enabled(#enabled, |#f| { #body });)
+            }
             "Divider" => quote!(#f.divider();),
             "Submit" => quote!(#f.submit();),
             "FormError" => quote!(#f.form_error();),

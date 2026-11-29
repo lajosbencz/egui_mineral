@@ -206,13 +206,13 @@ impl FieldWidget<kind::Text, String> for Material {
         let o = spec.options();
         let placeholder = placeholder(ui, f, o.placeholder.as_ref());
         let supporting = f.supporting();
-        let salt = f.salt();
+        let (salt, disabled) = (f.salt(), f.disabled());
         let (r, _) = f.with_value(String::new, |text| {
             let mut tf = TextField::new(salt, label, text)
                 .label_visible(visible)
                 .masked(o.masked)
                 .rows(o.rows)
-                .disabled(spec.is_disabled())
+                .disabled(disabled)
                 .commit_on_submit(spec.commits_on_submit())
                 .maybe_error(error);
             if let Some(p) = placeholder {

@@ -283,3 +283,31 @@ fn view_matches_enum_variants_and_filters_fields() {
         "a unit arm places its own content"
     );
 }
+
+egui_mineral_fluent::view! {
+    component LockedNote(c: Checkout, locked: bool) {
+        Enabled(!locked) { c.note },
+    }
+}
+
+#[test]
+fn view_enabled_greys_out_its_children() {
+    let mut h = harness(
+        (
+            FormState::default(),
+            Checkout {
+                note: String::new(),
+                payment: Payment::Cash,
+            },
+            true,
+        ),
+        |ui, (state, value, locked)| {
+            LockedNote::show(ui, Form::new("chk", state, value), *locked);
+        },
+    );
+    h.run();
+    assert!(h.node("chk-note-input").state.disabled);
+    h.state_mut().value.2 = false;
+    h.run();
+    assert!(!h.node("chk-note-input").state.disabled);
+}

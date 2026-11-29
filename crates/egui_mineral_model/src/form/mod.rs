@@ -30,7 +30,9 @@ mod visit;
 ///   help message hides the line. Placeholders: `{type}`, `{field}` as written, `{Type}`, `{Field}` in
 ///   Pascal case, `{type-kebab}`, `{field-kebab}`; a field placeholder is required. `ids = "Label.{Type}.{Field}"`
 ///   labels `start_date` of `Signup` as `Label.Signup.StartDate`. Excludes `messages`.
-/// - `context = Type`: [`FormModel::Context`]; `show_if` and `enabled_if` then take `fn(&Self, &Type) -> bool`.
+/// - `context = Type`: [`FormModel::Context`]; `show_if` and `enabled_if` then take `fn(&Self, &Type) -> bool`,
+///   field option expressions read it as `context`. Under a context of another type a field shows disabled with
+///   its humanized name.
 /// - `crate = path`: path of `egui_mineral_model` (or `egui_mineral`, which re-exports it).
 ///
 /// On a field:
@@ -45,10 +47,11 @@ mod visit;
 /// - `rename = "key"`, `skip`.
 /// - `show_if = path`: `fn(&Self) -> bool` ([`FieldKey::show_if`]); while `false` the field is neither shown
 ///   nor checked. `enabled_if = path`: `false` greys it out ([`FieldSpec::disabled`]) and skips its checks.
-/// - `section = expr`: a section heading titled `expr` ([`Label`]) opens at the field ([`VisitSection`]), hidden
-///   with it.
+/// - `section = expr`: a section heading titled `expr` ([`Label`]) opens at the field ([`VisitSection`]); a UI
+///   shows it before the first field of the section shown, up to the next heading.
 /// - any other `name` or `name = expr`: the [`FieldSpec`] option method of the kind, `.name(true)` or
 ///   `.name(expr)` (`masked`, `rows = 3`, `choices = ROLES`, `range = 0.0..=50.0`); `self` is the form value.
+///   `label` and `supporting` take expressions the same way.
 ///
 /// An id pattern takes known placeholders only:
 ///

@@ -251,7 +251,8 @@ egui_mineral::i18n::messages!(
 /// - Layout props on any child: `stretch` (or `stretch: weight`), `width: points`, `align: top|center|bottom|start|end`.
 /// - `Row`, `Column` (props `gap`), `Spacer`, `Section(title)`, `Divider`, `Submit`, `FormError`;
 ///   `Filtered(keep) { .. }` shows the children whose label `keep` (`FnMut(&str) -> bool`) accepts
-///   ([`FormUi::filtered`](egui_mineral::form::FormUi::filtered)).
+///   ([`FormUi::filtered`](egui_mineral::form::FormUi::filtered)); `Enabled(cond) { .. }` greys out the children
+///   while `cond` is `false` ([`FormUi::enabled`](egui_mineral::form::FormUi::enabled)).
 /// - `Name(args..) { props, children }`: `Name::new(salt, args..)` with props as builder calls, a
 ///   [`Container`](egui_mineral::form::Container) with children, else a widget; `on: act` sets the action on a
 ///   click. `key: salt` replaces the default salt `<component>-<n>`.

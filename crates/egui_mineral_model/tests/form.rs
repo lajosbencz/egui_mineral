@@ -222,3 +222,35 @@ fn enum_forms_check_the_active_variant_only() {
         "payload variants only"
     );
 }
+
+struct Export {
+    unit: String,
+    formats: Vec<(String, String)>,
+}
+
+#[derive(Default, Form)]
+#[form(context = Export)]
+struct ExportForm {
+    #[form(label = format!("Width ({})", context.unit))]
+    width: String,
+    #[form(choices = context.formats.clone())]
+    format: Option<String>,
+}
+
+#[test]
+fn spec_expressions_read_the_form_context() {
+    let i18n = i18n();
+    let cx = Export {
+        unit: "mm".into(),
+        formats: vec![("png".into(), "PNG".into()), ("svg".into(), "SVG".into())],
+    };
+    let f = ExportForm::default();
+    let width = ExportForm::KEYS.width.spec(&f, &cx);
+    assert_eq!(width.label().text(&i18n), "Width (mm)");
+    let format = ExportForm::KEYS.format.spec(&f, &cx);
+    assert_eq!(format.options().items().len(), 2);
+    assert!(
+        ExportForm::KEYS.width.spec(&f, &()).is_disabled(),
+        "a context of another type disables the field"
+    );
+}

@@ -26,6 +26,8 @@ pub struct FieldCtx<'a, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kin
     changed: bool,
     submit: bool,
     slot: LabelSlot,
+    // Inside `FormUi::enabled(false, ..)`.
+    group_disabled: bool,
 }
 
 impl<V: FieldInput, Kd: FieldKind<V>> std::fmt::Debug for FieldCtx<'_, V, Kd> {
@@ -60,9 +62,9 @@ impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
         self.required
     }
 
-    /// [`FieldSpec::disabled`]: kits grey out the input.
+    /// [`FieldSpec::disabled`] or inside [`FormUi::enabled`]`(false, ..)`: kits grey out the input.
     pub fn disabled(&self) -> bool {
-        self.spec.is_disabled()
+        self.group_disabled || self.spec.is_disabled()
     }
 
     /// Listed in [`Form::mixed`](struct@super::Form): kits show the input blank or indeterminate until an edit
@@ -288,13 +290,13 @@ impl<K, E, P: FormFields<K>> VisitVariant<E, P> for FormUi<'_, '_, '_, K, E> {
     }
 }
 
-// Keyed `<form salt>-<field path>-section`; hidden with its field.
+// Keyed `<form salt>-<field path>-section`; waits for the first field of its section shown.
 impl<K: FormKit, T> VisitSection<T> for FormUi<'_, '_, '_, K, T> {
     fn visit_section(&mut self, key: impl KeyName<Owner = T>, title: Label) {
-        if key.is_visible(self.value, self.context) {
-            let path = self.path(key);
-            self.section((path.salt().clone(), "section"), title);
-        }
+        let path = self.path(key);
+        let key = StableId::of(self.form_salt(), (path.salt().clone(), "section"));
+        let title = title.text(self.ui.i18n());
+        self.pass.wait(key, title);
     }
 }
 
@@ -305,13 +307,17 @@ impl<K, T, U: FormFields<K>> VisitList<T, U> for FormUi<'_, '_, '_, K, T> {
 }
 
 // What a reborrowed pass collected.
-struct Collected {
+struct Collected<K> {
     fields: FormPass,
     widgets: Vec<(FieldId, egui::Id)>,
     edits: Vec<FormEdit>,
     submit: bool,
     control: Option<bool>,
+    heading: Option<Heading<K>>,
 }
+
+// Section heading placed before the next field shown.
+type Heading<K> = Box<dyn FnOnce(&mut MineralUi<'_, K>) -> egui::Response>;
 
 // Form state of one pass, apart from the `Ui` the fields go in.
 pub(super) struct Pass<'a, K> {
@@ -332,6 +338,11 @@ pub(super) struct Pass<'a, K> {
     pub(super) placement: Option<&'a mut dyn Placement<K>>,
     // Cell of the next placed child.
     pub(super) cell: Cell,
+    // Inside `FormUi::enabled(false, ..)`.
+    pub(super) disabled: bool,
+    pub(super) heading: Option<Heading<K>>,
+    // Headings set so far; `FormUi::rest` drops one its own fields left waiting.
+    pub(super) sections: usize,
 }
 
 // Form options the submit control and error read.
@@ -362,6 +373,9 @@ impl<'a, K> Pass<'a, K> {
             submit: false,
             placement: None,
             cell: Cell::new(),
+            disabled: false,
+            heading: None,
+            sections: 0,
         }
     }
 
@@ -394,23 +408,28 @@ impl<'a, K> Pass<'a, K> {
             controls: self.controls,
             placement,
             cell: Cell::new(),
+            disabled: self.disabled,
+            heading: self.heading.take(),
+            sections: self.sections,
         }
     }
 
-    fn finish(self) -> Collected {
+    fn finish(self) -> Collected<K> {
         Collected {
             fields: self.fields,
             widgets: self.widgets,
             edits: self.edits,
             submit: self.submit,
             control: self.control,
+            heading: self.heading,
         }
     }
 
-    fn absorb(&mut self, c: Collected) {
+    fn absorb(&mut self, c: Collected<K>) {
         self.fields = c.fields;
         self.widgets = c.widgets;
         self.edits = c.edits;
+        self.heading = c.heading;
         self.submit |= c.submit;
         if let Some(clicked) = c.control {
             self.control = Some(self.control.unwrap_or(false) | clicked);
@@ -425,9 +444,28 @@ impl<'a, K> Pass<'a, K> {
         render: impl FnOnce(&mut MineralUi<'_, K>, LabelSlot) -> egui::Response,
     ) -> egui::Response {
         let cell = std::mem::take(&mut self.cell);
+        let disabled = self.disabled;
+        let render = move |ui: &mut MineralUi<'_, K>, slot| guard(disabled, ui, |ui| render(ui, slot));
         match self.placement.as_deref_mut() {
             Some(p) => p.place(ui, row, cell, Box::new(render)),
             None => render(ui, LabelSlot::Own),
+        }
+    }
+
+    fn wait(&mut self, key: StableId, title: String)
+    where
+        K: FormKit,
+    {
+        self.sections += 1;
+        self.heading = Some(Box::new(move |ui| K::section(ui, key, &title)));
+    }
+
+    // Places a waiting heading, keeping the pending cell for the next child.
+    fn flush(&mut self, ui: &mut MineralUi<'_, K>) {
+        if let Some(heading) = self.heading.take() {
+            let cell = std::mem::take(&mut self.cell);
+            self.place(ui, FormRow::Section, |ui, _| heading(ui));
+            self.cell = cell;
         }
     }
 
@@ -460,6 +498,7 @@ impl<'a, K> Pass<'a, K> {
         if !self.fields.show(path) {
             crate::kit::sanitize::report(format_args!("form field {path:?} shown twice in one pass"));
         }
+        self.flush(ui);
         let supporting = spec.supporting_label().and_then(|l| l.optional(i18n));
         let required = self.report.is_required(path);
         let cell = std::mem::take(&mut self.cell);
@@ -477,11 +516,13 @@ impl<'a, K> Pass<'a, K> {
             changed: false,
             submit: false,
             slot: LabelSlot::Own,
+            group_disabled: self.disabled,
         };
         let row = FormRow::Field {
             label: &label,
             required,
         };
+        let disabled = self.disabled;
         let response = match self.placement.as_deref_mut() {
             Some(p) => p.place(
                 ui,
@@ -489,10 +530,10 @@ impl<'a, K> Pass<'a, K> {
                 cell,
                 Box::new(|ui, slot| {
                     ctx.slot = slot;
-                    render(ui, &mut ctx)
+                    guard(disabled, ui, |ui| render(ui, &mut ctx))
                 }),
             ),
-            None => render(ui, &mut ctx),
+            None => guard(disabled, ui, |ui| render(ui, &mut ctx)),
         };
         if ctx.refresh {
             self.fields.refresh(path);
@@ -764,20 +805,28 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     where
         T: FormFields<K>,
     {
+        let sections = self.pass.sections;
         for i in 0..self.value.field_count() {
             if !self.placed.contains(&i) {
                 T::show_index(self, i);
             }
         }
+        if self.pass.sections != sections {
+            self.pass.heading = None;
+        }
     }
 
     /// Places `container` as one child and the children `add` places inside it, e.g. a [`Row`](super::Row) or a kit form
-    /// grid; fields keep their state.
+    /// grid; fields keep their state. A waiting [`Self::section`] heading goes before the container, inside
+    /// [`Self::filtered`] before the first field shown in it.
     pub fn within(
         &mut self,
         container: impl Container<K>,
         add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>),
     ) -> egui::Response {
+        if self.pass.filter.is_none() {
+            self.pass.flush(self.ui);
+        }
         self.place(FormRow::Full, |f, _| {
             let FormUi {
                 ui,
@@ -806,7 +855,8 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     }
 
     /// Shows only the fields whose label in the active locale `keep` accepts, e.g. a settings search, replacing an
-    /// outer filter; hidden fields keep their state and rules, and [`Self::section`] headings are left out.
+    /// outer filter; hidden fields keep their state and rules. A [`Self::section`] heading waits for the first
+    /// field shown after it.
     pub fn filtered<R>(
         &mut self,
         keep: &mut dyn FnMut(&str) -> bool,
@@ -888,20 +938,33 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         self.submit();
     }
 
-    /// Heading of the fields that follow, keyed `<form salt>-<salt>`; left out inside [`Self::filtered`].
+    /// Heading of the fields that follow, keyed `<form salt>-<salt>`. Inside [`Self::filtered`] it waits for the
+    /// first field shown after it and returns `None`.
     pub fn section(&mut self, salt: impl KeySalt, title: impl Into<Label>) -> Option<egui::Response>
     where
         K: FormKit,
     {
-        if self.pass.filter.is_some() {
-            return None;
-        }
         let key = StableId::of(self.form_salt(), salt);
         let title = title.into().text(self.ui.i18n());
+        if self.pass.filter.is_some() {
+            self.pass.wait(key, title);
+            return None;
+        }
+        self.pass.heading = None;
         Some(
             self.pass
                 .place(self.ui, FormRow::Section, |ui, _| K::section(ui, key, &title)),
         )
+    }
+
+    /// Greys out what `add` places while `enabled` is `false`: fields report [`FieldCtx::disabled`], other
+    /// content gets a disabled `Ui`. Rules still run.
+    pub fn enabled<R>(&mut self, enabled: bool, add: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = self.pass.disabled;
+        self.pass.disabled |= !enabled;
+        let r = add(self);
+        self.pass.disabled = outer;
+        r
     }
 
     /// App content spanning the container that reads or edits the value; edits through it are code edits.
@@ -920,9 +983,8 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>, LabelSlot) -> egui::Response,
     ) -> egui::Response {
         let cell = std::mem::take(&mut self.pass.cell);
-        let Some(placement) = self.pass.placement.take() else {
-            return add(self, LabelSlot::Own);
-        };
+        let placement = self.pass.placement.take();
+        let disabled = self.pass.disabled;
         let FormUi {
             ui,
             pass,
@@ -932,11 +994,8 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             placed,
         } = self;
         // Content of the child is not laid out by the outer placement.
-        let r = placement.place(
-            ui,
-            row,
-            cell,
-            Box::new(|ui, slot| {
+        let render = |ui: &mut MineralUi<'_, K>, slot| {
+            guard(disabled, ui, |ui| {
                 let mut f = FormUi {
                     ui,
                     pass: &mut **pass,
@@ -948,13 +1007,28 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
                 let r = add(&mut f, slot);
                 *placed = f.placed;
                 r
-            }),
-        );
-        self.pass.placement = Some(placement);
-        r
+            })
+        };
+        match placement {
+            Some(placement) => {
+                let r = placement.place(ui, row, cell, Box::new(render));
+                self.pass.placement = Some(placement);
+                r
+            }
+            None => render(ui, LabelSlot::Own),
+        }
     }
 }
 
 pub(super) fn widget_of(widgets: &[(FieldId, egui::Id)], field: FieldId) -> Option<egui::Id> {
     widgets.iter().find(|(f, _)| *f == field).map(|(_, id)| *id)
+}
+
+// `add` on a disabled child `Ui` while `disabled`.
+fn guard<K, R>(disabled: bool, ui: &mut MineralUi<'_, K>, add: impl FnOnce(&mut MineralUi<'_, K>) -> R) -> R {
+    if disabled {
+        ui.scope_builder(egui::UiBuilder::new().disabled(), add).inner
+    } else {
+        add(ui)
+    }
 }

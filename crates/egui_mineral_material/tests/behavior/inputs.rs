@@ -685,15 +685,16 @@ fn form_context_drives_show_if_and_enabled_if() {
 }
 
 #[test]
-fn form_sections_head_their_first_field() {
+fn form_sections_head_the_first_field_shown() {
     use egui_mineral::form::{Form, FormState};
     use egui_mineral_material::text_inputs::FormExt;
 
     #[derive(Default, egui_mineral::form::Form)]
     struct Settings {
         name: String,
-        #[form(section = "Advanced")]
+        #[form(section = "Advanced", show_if = |s: &Settings| !s.name.is_empty())]
         note: String,
+        dpi: String,
         #[form(section = "Danger", show_if = |s: &Settings| !s.name.is_empty())]
         wipe: String,
     }
@@ -717,19 +718,90 @@ fn form_sections_head_their_first_field() {
         },
     );
     h.run();
+    assert!(h.tree().find_key("f-note-field").is_none());
     assert!(
-        h.rect("f-note-section").bottom() <= h.rect("f-note-field").top(),
-        "the heading comes first"
+        h.rect("f-note-section").bottom() <= h.rect("f-dpi-field").top(),
+        "a hidden opening field leaves the heading to the next one"
     );
-    assert!(h.tree().find_key("f-wipe-section").is_none(), "hidden with its field");
+    assert!(
+        h.tree().find_key("f-wipe-section").is_none(),
+        "no field of the section is shown"
+    );
     h.state_mut().value.1.name = "a".into();
     h.run();
+    assert!(h.rect("f-note-section").bottom() <= h.rect("f-note-field").top());
     assert!(h.tree().find_key("f-wipe-section").is_some(), "shown with its field");
-    h.state_mut().value.2 = "Note".into();
+    h.state_mut().value.2 = "Dpi".into();
     h.run();
-    assert!(h.tree().find_key("f-note-field").is_some());
+    assert!(h.tree().find_key("f-note-field").is_none());
     assert!(
-        h.tree().find_key("f-note-section").is_none(),
-        "a filter leaves out headings"
+        h.rect("f-note-section").bottom() <= h.rect("f-dpi-field").top(),
+        "a filter keeps the heading of a matching field"
     );
+    assert!(h.tree().find_key("f-wipe-section").is_none());
+}
+
+#[test]
+fn form_enabled_greys_out_a_group() {
+    use egui_mineral::form::{Form, FormState};
+    use egui_mineral_material::text_inputs::FormExt;
+
+    #[derive(Default, egui_mineral::form::Form)]
+    struct Coating {
+        name: String,
+        note: String,
+        #[form(kind = Switch)]
+        glow: bool,
+    }
+
+    // (state, value, group enabled)
+    let mut h = harness(
+        SCREEN,
+        (FormState::default(), Coating::default(), false),
+        |ui, (state, value, enabled)| {
+            Form::new("f", state, value).show(ui, |f| {
+                f.show(Coating::KEYS.name);
+                f.enabled(*enabled, egui_mineral::form::FormUi::rest);
+            });
+        },
+    );
+    h.run();
+    assert!(!h.node("f-name-field").state.disabled, "outside the group");
+    assert!(h.node("f-note-field").state.disabled);
+    assert!(h.node("f-glow-switch").state.disabled);
+    h.click("f-glow-switch");
+    assert!(!h.state().value.1.glow, "a disabled group takes no input");
+    h.state_mut().value.2 = true;
+    h.run();
+    assert!(!h.node("f-glow-switch").state.disabled);
+}
+
+#[test]
+fn form_context_reaches_spec_expressions() {
+    use egui_mineral::form::{Form, FormState};
+    use egui_mineral_material::text_inputs::FormExt;
+
+    struct Export {
+        unit: &'static str,
+    }
+
+    #[derive(Default, egui_mineral::form::Form)]
+    #[form(context = Export)]
+    struct Size {
+        #[form(label = format!("Width ({})", context.unit))]
+        width: String,
+    }
+
+    let mut h = harness(
+        SCREEN,
+        (FormState::default(), Size::default(), Export { unit: "mm" }),
+        |ui, (state, value, export)| {
+            Form::with_context("f", state, value, export).show_all(ui);
+        },
+    );
+    h.run();
+    assert_eq!(h.node("f-width-field").name, "Width (mm)");
+    h.state_mut().value.2.unit = "in";
+    h.run();
+    assert_eq!(h.node("f-width-field").name, "Width (in)");
 }

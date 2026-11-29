@@ -358,19 +358,38 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         (None, None, None) => quote!(),
     };
     let on = a.on.as_ref().map(|on| quote!(.validate_on(#form::ValidateOn::#on)));
-    let c = &cx.c;
-    let enabled = a.enabled_if.as_ref().map(|e| cx.condition(e, &quote!(self)));
-    let disabled = enabled.as_ref().map(|e| quote!(.disabled(!(#e))));
-    let in_context = cx.context.is_some() && enabled.is_some();
     let options = a
         .options
         .iter()
         .map(|(name, value)| quote_spanned!(name.span()=> .#name(#value)));
-    let (context_param, with_spec) = if in_context {
-        (quote!(, #c: &dyn ::core::any::Any), quote!(spec_in_context))
-    } else {
-        (quote!(), quote!(spec_with))
+    // With a context, spec expressions see it as `context`; a context of another type disables the field.
+    let (context_param, spec) = match cx.context {
+        Some(cty) => {
+            let context = Ident::new("context", Span::call_site());
+            let c = &cx.c;
+            let fallback = humanize(raw);
+            (
+                quote!(, #context: &#cty),
+                quote! {
+                    spec_in_context(|#s, #c| match #c.downcast_ref::<#cty>() {
+                        ::core::option::Option::Some(#c) => Self::#spec_fn(#s, #c),
+                        ::core::option::Option::None => #form::FieldSpec::new(#fallback).disabled(true),
+                    })
+                },
+            )
+        }
+        None => (quote!(), quote!(spec_with(Self::#spec_fn))),
     };
+    let disabled = a.enabled_if.as_ref().map(|e| {
+        let holds = match cx.context {
+            Some(cty) => {
+                let context = Ident::new("context", Span::call_site());
+                quote_spanned!(e.span()=> { let __cond: fn(&#ty, &#cty) -> bool = #e; __cond(self, #context) })
+            }
+            None => cx.condition(e, &quote!(self)),
+        };
+        quote!(.disabled(!(#holds)))
+    });
     out.specs.push(quote! {
         #[doc(hidden)]
         fn #spec_fn(&self #context_param) -> #form::FieldSpec<#fty, #kd> {
@@ -381,7 +400,7 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         doc,
         ident: ident.clone(),
         ty: quote!(#form::FieldKey<#ty, #fty, #kd>),
-        init: quote!(#form::FieldKey::<#ty, #fty, #kd>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident).#with_spec(Self::#spec_fn)),
+        init: quote!(#form::FieldKey::<#ty, #fty, #kd>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident).#spec),
     });
     let required = a.required.then(|| quote!(.required()));
     let checks = a.checks.iter().map(|c| quote_spanned!(c.span()=> .check(#c)));
