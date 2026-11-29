@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_model-v0.16.0...egui_mineral_model-v0.17.0) - 2026-11-29
+
+### Added
+
+- *(form)* [**breaking**] typed form context, section attr, field widget ids, enum forms with view! match and Filtered, number increment and scrub
+
 ## [0.16.0](https://github.com/lajosbencz/egui_mineral/releases/tag/egui_mineral_model-v0.16.0) - 2026-11-29
 
 ### Added
