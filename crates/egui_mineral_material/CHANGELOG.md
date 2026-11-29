@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_material-v0.17.0...egui_mineral_material-v0.18.0) - 2026-11-29
+
+### Added
+
+- *(form)* [**breaking**] FormUi::enabled and view! Enabled, form context in spec expressions, section headings wait for the first field shown
+
 ## [0.17.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_material-v0.16.0...egui_mineral_material-v0.17.0) - 2026-11-29
 
 ### Added
