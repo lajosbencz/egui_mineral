@@ -1,5 +1,5 @@
 use super::{Choices, FieldInput, FieldKind, Label, NumberOptions, TextOptions, ValidateOn};
-use crate::range::RangeModel;
+use crate::range::{RangeModel, ScrubRate};
 
 /// Presentation of one field of type `V` shown as kind `Kd`: label, help text, when its shown error updates, and the
 /// options of its kind. Its rules live on the [`FormModel`](super::FormModel).
@@ -152,6 +152,19 @@ impl<V: FieldInput, Kd: FieldKind<V, Options = NumberOptions>> FieldSpec<V, Kd> 
     /// Value grid over [`Self::range`]; a `step` that is not finite and > 0 is ignored.
     pub fn step(mut self, step: f64) -> Self {
         self.options.step = crate::sanitize::finite(step, "FieldSpec step");
+        self
+    }
+
+    /// Arrow and spin step over [`Self::range`], e.g. 5 on a step-1 grid; one that is not finite and > 0 is
+    /// ignored.
+    pub fn increment(mut self, increment: f64) -> Self {
+        self.options.increment = crate::sanitize::finite(increment, "FieldSpec increment");
+        self
+    }
+
+    /// Dragging the input scrubs the value at `rate`, where the kit's number input supports it.
+    pub fn scrub(mut self, rate: ScrubRate) -> Self {
+        self.options.scrub = Some(rate);
         self
     }
 

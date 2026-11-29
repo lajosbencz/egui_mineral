@@ -578,3 +578,158 @@ fn form_number_options_reach_the_number_field() {
     });
     assert!(p.text("mm").width() > 0.0, "the suffix is painted");
 }
+
+#[cfg(feature = "extras")]
+#[test]
+fn form_number_increment_and_scrub_reach_the_number_field() {
+    use egui_mineral::{
+        form::{Form, FormState},
+        range::ScrubRate,
+    };
+    use egui_mineral_material::text_inputs::FormExt;
+
+    #[derive(Default, egui_mineral::form::Form)]
+    struct Probe {
+        #[form(range = 0.0..=100.0, step = 1.0, increment = 5.0, scrub = ScrubRate::Pixels(10.0))]
+        count: f64,
+    }
+
+    let mut h = harness(
+        SCREEN,
+        (FormState::default(), Probe::default()),
+        |ui, (state, value)| {
+            Form::new("f", state, value).show_all(ui);
+        },
+    );
+    let from = h.rect("f-count-field").center();
+    h.hover_at(from);
+    h.drag_at(from);
+    for dx in [10.0, 20.0, 40.0] {
+        h.hover_at(from + egui::vec2(dx, 0.0));
+    }
+    h.drop_at(from + egui::vec2(40.0, 0.0));
+    h.run();
+    assert_eq!(h.state().value.1.count, 20.0, "40 points at 10 per increment of 5");
+    h.click("f-count-field");
+    h.press(Key::ArrowUp);
+    assert_eq!(h.state().value.1.count, 25.0, "an arrow moves one increment");
+}
+
+#[test]
+fn form_field_ids_focus_the_field_widget() {
+    use egui_mineral::form::{Form, FormState};
+
+    #[derive(Default, egui_mineral::form::Form)]
+    struct Login {
+        user: String,
+        note: String,
+    }
+
+    // (state, value, focus request, ids from inside and outside the pass)
+    type S = (FormState, Login, bool, Option<egui::Id>, Option<egui::Id>);
+    let mut h = harness(SCREEN, S::default(), |ui, (state, value, focus, inner, outer)| {
+        if *focus && let Some(id) = *outer {
+            ui.ctx().memory_mut(|m| m.request_focus(id));
+            *focus = false;
+        }
+        let r = Form::new("f", state, value).show_with(ui, |f| {
+            f.rest();
+            f.field_id(Login::KEYS.user)
+        });
+        *inner = r.inner;
+        *outer = r.field_id(Login::KEYS.note);
+    });
+    h.run();
+    let (.., inner, outer) = &h.state().value;
+    assert!(inner.is_some() && outer.is_some(), "shown fields have ids");
+    assert_ne!(inner, outer);
+    h.state_mut().value.2 = true;
+    h.run();
+    h.type_text("hi");
+    assert_eq!(h.state().value.1.note, "hi", "the id focuses the input");
+}
+
+#[test]
+fn form_context_drives_show_if_and_enabled_if() {
+    use egui_mineral::form::{Form, FormState};
+    use egui_mineral_material::text_inputs::FormExt;
+
+    struct Role {
+        admin: bool,
+    }
+
+    #[derive(Default, egui_mineral::form::Form)]
+    #[form(context = Role)]
+    struct Account {
+        name: String,
+        #[form(show_if = |_: &Account, r: &Role| r.admin)]
+        quota: String,
+        #[form(kind = Switch, enabled_if = |_: &Account, r: &Role| r.admin)]
+        glow: bool,
+    }
+
+    let mut h = harness(
+        SCREEN,
+        (FormState::default(), Account::default(), Role { admin: false }),
+        |ui, (state, value, role)| {
+            Form::with_context("f", state, value, role).show_all(ui);
+        },
+    );
+    h.run();
+    assert!(h.tree().find_key("f-quota-field").is_none(), "hidden without the role");
+    assert!(h.node("f-glow-switch").state.disabled, "disabled without the role");
+    h.state_mut().value.2.admin = true;
+    h.run();
+    assert!(h.tree().find_key("f-quota-field").is_some(), "shown for an admin");
+    assert!(!h.node("f-glow-switch").state.disabled, "enabled for an admin");
+}
+
+#[test]
+fn form_sections_head_their_first_field() {
+    use egui_mineral::form::{Form, FormState};
+    use egui_mineral_material::text_inputs::FormExt;
+
+    #[derive(Default, egui_mineral::form::Form)]
+    struct Settings {
+        name: String,
+        #[form(section = "Advanced")]
+        note: String,
+        #[form(section = "Danger", show_if = |s: &Settings| !s.name.is_empty())]
+        wipe: String,
+    }
+
+    // (state, value, filter text)
+    let mut h = harness(
+        SCREEN,
+        (FormState::default(), Settings::default(), String::new()),
+        |ui, (state, value, filter)| {
+            Form::new("f", state, value).show(ui, |f| {
+                if filter.is_empty() {
+                    f.rest();
+                } else {
+                    #[expect(
+                        clippy::redundant_closure_for_method_calls,
+                        reason = "the method path is not general over the `FormUi` lifetimes"
+                    )]
+                    f.filtered(&mut |label: &str| label.contains(filter.as_str()), |f| f.rest());
+                }
+            });
+        },
+    );
+    h.run();
+    assert!(
+        h.rect("f-note-section").bottom() <= h.rect("f-note-field").top(),
+        "the heading comes first"
+    );
+    assert!(h.tree().find_key("f-wipe-section").is_none(), "hidden with its field");
+    h.state_mut().value.1.name = "a".into();
+    h.run();
+    assert!(h.tree().find_key("f-wipe-section").is_some(), "shown with its field");
+    h.state_mut().value.2 = "Note".into();
+    h.run();
+    assert!(h.tree().find_key("f-note-field").is_some());
+    assert!(
+        h.tree().find_key("f-note-section").is_none(),
+        "a filter leaves out headings"
+    );
+}

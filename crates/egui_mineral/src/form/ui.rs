@@ -1,7 +1,10 @@
+use std::any::Any;
+
 use super::{
-    Cell, Container, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState, FormEdit, FormKeys, FormModel,
-    FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey, Placement, Report, ValidateOn,
-    ValidationError, VisitField, VisitFields, VisitList, VisitNested,
+    Cell, Container, FieldId, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState, FormEdit, FormKeys,
+    FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey, Placement, Report,
+    ValidateOn, ValidationError, VariantKey, VisitField, VisitFields, VisitList, VisitNested, VisitSection,
+    VisitVariant, nested_context,
 };
 use crate::{
     semantic::{KeySalt, KeyedSalt, StableId},
@@ -275,6 +278,26 @@ impl<K, T, U: FormFields<K>> VisitNested<T, U> for FormUi<'_, '_, '_, K, T> {
     }
 }
 
+impl<K, E, P: FormFields<K>> VisitVariant<E, P> for FormUi<'_, '_, '_, K, E> {
+    fn visit_variant(&mut self, key: VariantKey<E, P>) {
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "the method path is not general over the `FormUi` lifetimes"
+        )]
+        self.variant(key, |f| f.rest());
+    }
+}
+
+// Keyed `<form salt>-<field path>-section`; hidden with its field.
+impl<K: FormKit, T> VisitSection<T> for FormUi<'_, '_, '_, K, T> {
+    fn visit_section(&mut self, key: impl KeyName<Owner = T>, title: Label) {
+        if key.is_visible(self.value, self.context) {
+            let path = self.path(key);
+            self.section((path.salt().clone(), "section"), title);
+        }
+    }
+}
+
 impl<K, T, U: FormFields<K>> VisitList<T, U> for FormUi<'_, '_, '_, K, T> {
     fn visit_list(&mut self, key: ListKey<T, U>) {
         self.list(key, |f, _| f.rest());
@@ -284,6 +307,7 @@ impl<K, T, U: FormFields<K>> VisitList<T, U> for FormUi<'_, '_, '_, K, T> {
 // What a reborrowed pass collected.
 struct Collected {
     fields: FormPass,
+    widgets: Vec<(FieldId, egui::Id)>,
     edits: Vec<FormEdit>,
     submit: bool,
     control: Option<bool>,
@@ -295,6 +319,8 @@ pub(super) struct Pass<'a, K> {
     pub(super) state: &'a mut FormState,
     pub(super) report: &'a Report,
     pub(super) fields: FormPass,
+    // Response id of each field widget shown.
+    pub(super) widgets: Vec<(FieldId, egui::Id)>,
     pub(super) edits: Vec<FormEdit>,
     pub(super) mixed: &'a [FieldPath],
     pub(super) filter: Option<&'a mut dyn FnMut(&str) -> bool>,
@@ -329,6 +355,7 @@ impl<'a, K> Pass<'a, K> {
             state,
             report,
             fields: FormPass::default(),
+            widgets: Vec::new(),
             edits: Vec::new(),
             mixed,
             filter: None,
@@ -358,6 +385,7 @@ impl<'a, K> Pass<'a, K> {
             state: &mut *self.state,
             report: self.report,
             fields: std::mem::take(&mut self.fields),
+            widgets: std::mem::take(&mut self.widgets),
             edits: std::mem::take(&mut self.edits),
             mixed: self.mixed,
             filter,
@@ -372,6 +400,7 @@ impl<'a, K> Pass<'a, K> {
     fn finish(self) -> Collected {
         Collected {
             fields: self.fields,
+            widgets: self.widgets,
             edits: self.edits,
             submit: self.submit,
             control: self.control,
@@ -380,6 +409,7 @@ impl<'a, K> Pass<'a, K> {
 
     fn absorb(&mut self, c: Collected) {
         self.fields = c.fields;
+        self.widgets = c.widgets;
         self.edits = c.edits;
         self.submit |= c.submit;
         if let Some(clicked) = c.control {
@@ -467,6 +497,7 @@ impl<'a, K> Pass<'a, K> {
         if ctx.refresh {
             self.fields.refresh(path);
         }
+        self.widgets.push((path.id(), response.id));
         if ctx.changed {
             self.edits.push(FormEdit::Field(path.clone()));
         }
@@ -481,6 +512,8 @@ pub struct FormUi<'f, 's, 'a, K, T> {
     pub(super) ui: &'f mut MineralUi<'s, K>,
     pub(super) pass: &'f mut Pass<'a, K>,
     pub(super) value: &'f mut T,
+    // `T::Context`, or `()` for a nested value that declares none.
+    pub(super) context: &'f dyn Any,
     pub(super) prefix: Option<FieldPath>,
     pub(super) placed: Vec<usize>,
 }
@@ -496,6 +529,11 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     /// Form salt; field widgets derive their salts from it.
     pub fn form_salt(&self) -> &KeyedSalt {
         self.pass.salt
+    }
+
+    /// Response id of the widget of field `key` (focus, scroll to it); `None` until it is shown this pass.
+    pub fn field_id(&self, key: impl KeyName<Owner = T>) -> Option<egui::Id> {
+        widget_of(&self.pass.widgets, self.path(key).id())
     }
 
     /// Rule results of the value at the start of this pass.
@@ -583,10 +621,10 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     ) -> egui::Response {
         self.mark(key);
         let path = self.path(key);
-        if !key.is_visible(self.value) {
+        if !key.is_visible(self.value, self.context) {
             return self.pass.hidden(self.ui, &path);
         }
-        let spec = key.spec(self.value);
+        let spec = key.spec(self.value, self.context);
         self.pass.field(self.ui, &path, &spec, key.get_mut(self.value), render)
     }
 
@@ -604,20 +642,45 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     }
 
     /// Fields of the nested value of `key`; `None` while hidden ([`NestedKey::show_if`]).
-    pub fn nested<U, R>(
+    pub fn nested<U: FormModel, R>(
         &mut self,
         key: NestedKey<T, U>,
         add: impl FnOnce(&mut FormUi<'_, 's, 'a, K, U>) -> R,
     ) -> Option<R> {
         self.mark(key);
-        if !key.is_visible(self.value) {
+        if !key.is_visible(self.value, self.context) {
             return None;
         }
         let prefix = Some(self.path(key));
         Some(add(&mut FormUi {
             ui: &mut *self.ui,
             pass: &mut *self.pass,
+            context: nested_context::<U>(self.context),
             value: key.get_mut(self.value),
+            prefix,
+            placed: Vec::new(),
+        }))
+    }
+
+    /// Fields of the value of variant `key` of this enum value; `None` while another variant is active or it is
+    /// hidden ([`VariantKey::show_if`]).
+    pub fn variant<P: FormModel, R>(
+        &mut self,
+        key: VariantKey<T, P>,
+        add: impl FnOnce(&mut FormUi<'_, 's, 'a, K, P>) -> R,
+    ) -> Option<R> {
+        self.mark(key);
+        if !key.is_visible(self.value, self.context) {
+            return None;
+        }
+        let prefix = Some(self.path(key));
+        let context = nested_context::<P>(self.context);
+        let value = key.get_mut(self.value)?;
+        Some(add(&mut FormUi {
+            ui: &mut *self.ui,
+            pass: &mut *self.pass,
+            context,
+            value,
             prefix,
             placed: Vec::new(),
         }))
@@ -625,12 +688,17 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
 
     /// Fields of each item of list `key`; `item` removes or moves it after the loop, reported as
     /// [`FormEdit`]s. None while hidden ([`ListKey::show_if`]).
-    pub fn list<U>(&mut self, key: ListKey<T, U>, mut add: impl FnMut(&mut FormUi<'_, 's, 'a, K, U>, &mut ListItem)) {
+    pub fn list<U: FormModel>(
+        &mut self,
+        key: ListKey<T, U>,
+        mut add: impl FnMut(&mut FormUi<'_, 's, 'a, K, U>, &mut ListItem),
+    ) {
         self.mark(key);
-        if !key.is_visible(self.value) {
+        if !key.is_visible(self.value, self.context) {
             return;
         }
         let path = self.path(key);
+        let context = nested_context::<U>(self.context);
         let items = key.get_mut(self.value);
         let len = items.len();
         let mut ops = Vec::new();
@@ -642,6 +710,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
                     ui: &mut *self.ui,
                     pass: &mut *self.pass,
                     value,
+                    context,
                     prefix,
                     placed: Vec::new(),
                 },
@@ -714,6 +783,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
                 ui,
                 pass,
                 value,
+                context,
                 prefix,
                 placed,
             } = f;
@@ -723,6 +793,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
                     ui,
                     pass: &mut inner,
                     value: &mut **value,
+                    context: *context,
                     prefix: prefix.clone(),
                     placed: std::mem::take(&mut *placed),
                 };
@@ -746,6 +817,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             ui: &mut *self.ui,
             pass: &mut inner,
             value: &mut *self.value,
+            context: self.context,
             prefix: self.prefix.clone(),
             placed: std::mem::take(&mut self.placed),
         };
@@ -855,6 +927,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             ui,
             pass,
             value,
+            context,
             prefix,
             placed,
         } = self;
@@ -868,6 +941,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
                     ui,
                     pass: &mut **pass,
                     value: &mut **value,
+                    context: *context,
                     prefix: prefix.clone(),
                     placed: std::mem::take(&mut *placed),
                 };
@@ -879,4 +953,8 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         self.pass.placement = Some(placement);
         r
     }
+}
+
+pub(super) fn widget_of(widgets: &[(FieldId, egui::Id)], field: FieldId) -> Option<egui::Id> {
+    widgets.iter().find(|(f, _)| *f == field).map(|(_, id)| *id)
 }

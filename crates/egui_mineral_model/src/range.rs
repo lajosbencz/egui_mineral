@@ -5,6 +5,17 @@
 
 use crate::{i18n::LocaleFormat, semantic::NumericRange};
 
+/// How a scrub drag maps to the value; `egui_mineral::number` matches it exhaustively.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum ScrubRate {
+    /// Dragging across the handle's width spans the whole range, along its [`Scale`].
+    #[default]
+    Extent,
+    /// Points of drag per unit of the range's [`Scale`]: an arrow step
+    /// ([`RangeModel::step_by`]) on a linear range, a doubling on a log range.
+    Pixels(f32),
+}
+
 /// Mapping between values and track positions ([`RangeModel::fraction`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]

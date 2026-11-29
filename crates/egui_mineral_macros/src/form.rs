@@ -14,6 +14,7 @@ struct TypeAttrs {
     prefix: Option<LitStr>,
     ids: Option<IdPattern>,
     help_ids: Option<IdPattern>,
+    context: Option<Type>,
 }
 
 // Message id template of `ids`/`help_ids`: literal text and placeholders.
@@ -127,6 +128,7 @@ struct FieldAttrs {
     show_if: Option<Expr>,
     item_key: Option<Expr>,
     enabled_if: Option<Expr>,
+    section: Option<Expr>,
     // Kind options forwarded to `FieldSpec` methods: `masked` -> `.masked(true)`, `rows = 3` -> `.rows(3)`.
     options: Vec<(Ident, Expr)>,
 }
@@ -147,10 +149,12 @@ fn type_attrs(attrs: &[syn::Attribute]) -> syn::Result<TypeAttrs> {
                 out.ids = Some(IdPattern::parse(&meta.value()?.parse()?)?);
             } else if meta.path.is_ident("help_ids") {
                 out.help_ids = Some(IdPattern::parse(&meta.value()?.parse()?)?);
+            } else if meta.path.is_ident("context") {
+                out.context = Some(meta.value()?.parse()?);
             } else {
                 return Err(meta.error(
-                    "expected `crate = path`, `check = path`, `messages = path`, `prefix = \"..\"`, `ids = \"..\"` or \
-                     `help_ids = \"..\"`",
+                    "expected `crate = path`, `check = path`, `messages = path`, `prefix = \"..\"`, `ids = \"..\"`, \
+                     `help_ids = \"..\"` or `context = Type`",
                 ));
             }
             Ok(())
@@ -179,6 +183,7 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
         show_if: None,
         item_key: None,
         enabled_if: None,
+        section: None,
         options: Vec::new(),
     };
     for attr in attrs.iter().filter(|a| a.path().is_ident("form")) {
@@ -206,6 +211,7 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
                 "show_if" => out.show_if = Some(meta.value()?.parse()?),
                 "key" => out.item_key = Some(meta.value()?.parse()?),
                 "enabled_if" => out.enabled_if = Some(meta.value()?.parse()?),
+                "section" => out.section = Some(meta.value()?.parse()?),
                 _ => {
                     let value = if meta.input.peek(syn::Token![=]) {
                         meta.value()?.parse()?
@@ -218,7 +224,7 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
             Ok(())
         })?;
     }
-    if out.skip && (out.show_if.is_some() || out.enabled_if.is_some() || out.label.is_some()) {
+    if out.skip && (out.show_if.is_some() || out.enabled_if.is_some() || out.label.is_some() || out.section.is_some()) {
         return Err(Error::new(
             span,
             "`skip` fields are not shown or checked; drop their other attributes",
@@ -290,6 +296,8 @@ struct Out {
     // Field index and its `visit_index` statements.
     arms: Vec<(usize, TokenStream2)>,
     bounds: Vec<TokenStream2>,
+    // A field opens a section: visitors need `VisitSection`.
+    sectioned: bool,
 }
 
 struct Ctx<'a> {
@@ -300,6 +308,9 @@ struct Ctx<'a> {
     v: Ident,
     f: Ident,
     s: Ident,
+    c: Ident,
+    // `#[form(context = ..)]`: conditions take `(&Self, &Context)`.
+    context: Option<&'a Type>,
     messages: Option<&'a syn::Path>,
     prefix: String,
     type_name: String,
@@ -347,17 +358,22 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         (None, None, None) => quote!(),
     };
     let on = a.on.as_ref().map(|on| quote!(.validate_on(#form::ValidateOn::#on)));
-    let disabled = a
-        .enabled_if
-        .as_ref()
-        .map(|e| quote_spanned!(e.span()=> .disabled(!(#e)(self))));
+    let c = &cx.c;
+    let enabled = a.enabled_if.as_ref().map(|e| cx.condition(e, &quote!(self)));
+    let disabled = enabled.as_ref().map(|e| quote!(.disabled(!(#e))));
+    let in_context = cx.context.is_some() && enabled.is_some();
     let options = a
         .options
         .iter()
         .map(|(name, value)| quote_spanned!(name.span()=> .#name(#value)));
+    let (context_param, with_spec) = if in_context {
+        (quote!(, #c: &dyn ::core::any::Any), quote!(spec_in_context))
+    } else {
+        (quote!(), quote!(spec_with))
+    };
     out.specs.push(quote! {
         #[doc(hidden)]
-        fn #spec_fn(&self) -> #form::FieldSpec<#fty, #kd> {
+        fn #spec_fn(&self #context_param) -> #form::FieldSpec<#fty, #kd> {
             #form::FieldSpec::new(#label) #supporting #on #disabled #(#options)*
         }
     });
@@ -365,13 +381,16 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         doc,
         ident: ident.clone(),
         ty: quote!(#form::FieldKey<#ty, #fty, #kd>),
-        init: quote!(#form::FieldKey::<#ty, #fty, #kd>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident).spec_with(Self::#spec_fn)),
+        init: quote!(#form::FieldKey::<#ty, #fty, #kd>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident).#with_spec(Self::#spec_fn)),
     });
     let required = a.required.then(|| quote!(.required()));
     let checks = a.checks.iter().map(|c| quote_spanned!(c.span()=> .check(#c)));
     let check = quote!(#v.field(Self::KEYS.#ident) #required #(#checks)*;);
     out.checks.push(match &a.enabled_if {
-        Some(e) => quote_spanned!(e.span()=> if (#e)(self) { #check }),
+        Some(e) => {
+            let holds = cx.validated(e);
+            quote_spanned!(e.span()=> if #holds { #check })
+        }
         None => check,
     });
     out.arms
@@ -432,36 +451,89 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
             out.bounds.push(quote!(__V: #form::VisitList<#ty, #item>));
         }
     }
-    guard(out, &a);
+    guard(out, cx, &a);
+    if let Some(title) = &a.section {
+        if let Some((_, body)) = out.arms.last_mut() {
+            *body = quote_spanned!(title.span()=>
+                #form::VisitSection::visit_section(#f, Self::KEYS.#ident, #form::Label::from(#title));
+                #body
+            );
+        }
+        if !out.sectioned {
+            out.sectioned = true;
+            out.bounds.push(quote!(__V: #form::VisitSection<#ty>));
+        }
+    }
     Ok(())
 }
 
 // Adds the field's `show_if` to its key.
-fn guard(out: &mut Out, a: &FieldAttrs) {
+fn guard(out: &mut Out, cx: &Ctx<'_>, a: &FieldAttrs) {
     let (Some(e), Some(key)) = (&a.show_if, out.keys.last_mut()) else {
         return;
     };
     let init = &key.init;
-    key.init = quote_spanned!(e.span()=> #init.show_if(#e));
+    key.init = if cx.context.is_some() {
+        let (s, c) = (&cx.s, &cx.c);
+        let holds = cx.condition(e, &quote!(#s));
+        quote_spanned!(e.span()=> #init.show_if_in_context(|#s, #c| #holds))
+    } else {
+        quote_spanned!(e.span()=> #init.show_if(#e))
+    };
+}
+
+impl Ctx<'_> {
+    // Condition `e` on `value`, as a `bool` expression; with a context, on `c: &dyn Any` as well, failing when it
+    // is not the declared type.
+    fn condition(&self, e: &Expr, value: &TokenStream2) -> TokenStream2 {
+        let (c, ty) = (&self.c, &self.ty);
+        self.context.map_or_else(
+            || quote_spanned!(e.span()=> { let __cond: fn(&#ty) -> bool = #e; __cond(#value) }),
+            |cx| {
+                quote_spanned!(e.span()=> {
+                    let __cond: fn(&#ty, &#cx) -> bool = #e;
+                    #c.downcast_ref::<#cx>().is_some_and(|#c| __cond(#value, #c))
+                })
+            },
+        )
+    }
+
+    // Condition `e` inside `validate`, on the context of the `Validation`.
+    fn validated(&self, e: &Expr) -> TokenStream2 {
+        let (v, c, ty) = (&self.v, &self.c, &self.ty);
+        self.context.map_or_else(
+            || quote_spanned!(e.span()=> { let __cond: fn(&#ty) -> bool = #e; __cond(self) }),
+            |cx| {
+                quote_spanned!(e.span()=> {
+                    let __cond: fn(&#ty, &#cx) -> bool = #e;
+                    #v.context().is_some_and(|#c| __cond(self, #c))
+                })
+            },
+        )
+    }
 }
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let ty = &input.ident;
-    let Data::Struct(data) = &input.data else {
-        return Err(Error::new(ty.span(), "Form can only be derived for structs"));
+    let attrs = type_attrs(&input.attrs)?;
+    let root = attrs.root.clone().unwrap_or_else(crate::model_host);
+    let data = match &input.data {
+        Data::Struct(data) => data,
+        Data::Enum(data) => return expand_enum(input, data, &attrs, &root),
+        Data::Union(_) => return Err(Error::new(ty.span(), "Form is derived for structs and enums")),
     };
     let Fields::Named(fields) = &data.fields else {
         return Err(Error::new(ty.span(), "Form needs a struct with named fields"));
     };
-    let attrs = type_attrs(&input.attrs)?;
-    let root = attrs.root.clone().unwrap_or_else(crate::model_host);
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let ty_generics = input.generics.split_for_impl().1;
     let cx = Ctx {
         form: quote!(#root::form),
         ty: quote!(#ty #ty_generics),
         v: Ident::new("v", Span::mixed_site()),
         f: Ident::new("f", Span::mixed_site()),
         s: Ident::new("s", Span::mixed_site()),
+        c: Ident::new("c", Span::mixed_site()),
+        context: attrs.context.as_ref(),
         messages: attrs.messages.as_ref(),
         type_name: ty.to_string().trim_start_matches("r#").to_owned(),
         ids: attrs.ids.as_ref(),
@@ -476,79 +548,208 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
     for f in &fields.named {
         field(&mut out, &cx, f, &mut index)?;
     }
-    let Out {
-        keys,
-        names: _,
-        specs,
-        checks,
-        arms,
-        bounds,
-    } = out;
-    let (indices, bodies): (Vec<_>, Vec<_>) = arms.into_iter().unzip();
-    let (form, v, f) = (&cx.form, &cx.v, &cx.f);
-    let type_checks = attrs.checks.iter().map(|c| quote_spanned!(c.span()=> (#c)(self, #v);));
-    let keys_ty = format_ident!("{}FormKeys", ty);
-    let vis = &input.vis;
+    let (indices, bodies): (Vec<_>, Vec<_>) = out.arms.into_iter().unzip();
+    let v = &cx.v;
+    let checks = out.checks;
+    let shared = Shared {
+        input,
+        form: &cx.form,
+        v,
+        f: &cx.f,
+        attrs: &attrs,
+    };
     let keys_doc = format!("Form keys of [`{ty}`], one per form field, named as the field; `{ty}::KEYS` holds them.");
-    let key_docs = keys.iter().map(|k| &k.doc);
-    let key_idents: Vec<_> = keys.iter().map(|k| &k.ident).collect();
-    let key_tys = keys.iter().map(|k| &k.ty);
-    let key_inits = keys.iter().map(|k| &k.init);
-    let generics = &input.generics;
-    let mut visit_generics = input.generics.clone();
-    visit_generics.params.push(syn::parse_quote!(__V));
-    let (visit_impl, _, _) = visit_generics.split_for_impl();
-    let predicates = where_clause.map(|w| &w.predicates);
-    Ok(quote! {
-        #[doc = #keys_doc]
-        #vis struct #keys_ty #generics #where_clause {
-            #(
-                #[doc = #key_docs]
-                pub #key_idents: #key_tys,
-            )*
-            #[doc(hidden)]
-            pub __marker: ::core::marker::PhantomData<fn() -> #ty #ty_generics>,
-        }
+    let keys = shared.keys(&keys_doc, &out.keys, &out.specs);
+    let model = shared.model(&quote!(#(#checks)*));
+    let visit = shared.visit(&out.bounds, index, &indices, &bodies);
+    Ok(quote!(#keys #model #visit))
+}
 
-        #[automatically_derived]
-        impl #impl_generics #ty #ty_generics #where_clause {
-            /// Form keys of the fields.
-            #vis const KEYS: #keys_ty #ty_generics = #keys_ty {
-                #(#key_idents: #key_inits,)*
-                __marker: ::core::marker::PhantomData,
-            };
-            #(#specs)*
-        }
+// Items struct and enum forms both generate.
+struct Shared<'a> {
+    input: &'a DeriveInput,
+    form: &'a TokenStream2,
+    v: &'a Ident,
+    f: &'a Ident,
+    attrs: &'a TypeAttrs,
+}
 
-        #[automatically_derived]
-        impl #impl_generics #form::FormKeys for #ty #ty_generics #where_clause {
-            type Keys = #keys_ty #ty_generics;
+impl Shared<'_> {
+    // `<Type>FormKeys`, `T::KEYS` with the inherent `items`, and the `FormKeys` impl.
+    fn keys(&self, doc: &str, keys: &[Key], items: &[TokenStream2]) -> TokenStream2 {
+        let (input, form) = (self.input, self.form);
+        let (ty, vis, generics) = (&input.ident, &input.vis, &input.generics);
+        let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+        let keys_ty = format_ident!("{}FormKeys", ty);
+        let docs = keys.iter().map(|k| &k.doc);
+        let idents: Vec<_> = keys.iter().map(|k| &k.ident).collect();
+        let tys = keys.iter().map(|k| &k.ty);
+        let inits = keys.iter().map(|k| &k.init);
+        quote! {
+            #[doc = #doc]
+            #vis struct #keys_ty #generics #where_clause {
+                #(
+                    #[doc = #docs]
+                    pub #idents: #tys,
+                )*
+                #[doc(hidden)]
+                pub __marker: ::core::marker::PhantomData<fn() -> #ty #ty_generics>,
+            }
 
-            const KEYS: Self::Keys = Self::KEYS;
-        }
+            #[automatically_derived]
+            impl #impl_generics #ty #ty_generics #where_clause {
+                /// Form keys of the fields.
+                #vis const KEYS: #keys_ty #ty_generics = #keys_ty {
+                    #(#idents: #inits,)*
+                    __marker: ::core::marker::PhantomData,
+                };
+                #(#items)*
+            }
 
-        #[automatically_derived]
-        impl #impl_generics #form::FormModel for #ty #ty_generics #where_clause {
-            fn validate(&self, #v: &mut #form::Validation<'_, Self>) {
-                #(#checks)*
-                #(#type_checks)*
+            #[automatically_derived]
+            impl #impl_generics #form::FormKeys for #ty #ty_generics #where_clause {
+                type Keys = #keys_ty #ty_generics;
+
+                const KEYS: Self::Keys = Self::KEYS;
             }
         }
+    }
 
-        #[automatically_derived]
-        impl #visit_impl #form::VisitFields<__V> for #ty #ty_generics
-        where
-            #(#bounds,)*
-            #predicates
-        {
-            const FIELD_COUNT: usize = #index;
+    // `FormModel` impl: `checks`, then the type's `check` rules.
+    fn model(&self, checks: &TokenStream2) -> TokenStream2 {
+        let (input, form, v) = (self.input, self.form, self.v);
+        let ty = &input.ident;
+        let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+        let context = self.attrs.context.as_ref().map_or_else(|| quote!(()), |t| quote!(#t));
+        let type_checks = self
+            .attrs
+            .checks
+            .iter()
+            .map(|c| quote_spanned!(c.span()=> (#c)(self, #v);));
+        quote! {
+            #[automatically_derived]
+            impl #impl_generics #form::FormModel for #ty #ty_generics #where_clause {
+                type Context = #context;
 
-            fn visit_index(#f: &mut __V, index: usize) {
-                match index {
-                    #(#indices => { #bodies })*
-                    _ => {}
+                fn validate(&self, #v: &mut #form::Validation<'_, Self>) {
+                    #checks
+                    #(#type_checks)*
                 }
             }
         }
-    })
+    }
+
+    // `VisitFields` impl over every visitor `__V` meeting `bounds`.
+    fn visit(&self, bounds: &[TokenStream2], count: usize, indices: &[usize], bodies: &[TokenStream2]) -> TokenStream2 {
+        let (input, form, f) = (self.input, self.form, self.f);
+        let ty = &input.ident;
+        let (_, ty_generics, where_clause) = input.generics.split_for_impl();
+        let mut visit_generics = input.generics.clone();
+        visit_generics.params.push(syn::parse_quote!(__V));
+        let (visit_impl, _, _) = visit_generics.split_for_impl();
+        let predicates = where_clause.map(|w| &w.predicates);
+        quote! {
+            #[automatically_derived]
+            impl #visit_impl #form::VisitFields<__V> for #ty #ty_generics
+            where
+                #(#bounds,)*
+                #predicates
+            {
+                const FIELD_COUNT: usize = #count;
+
+                fn visit_index(#f: &mut __V, index: usize) {
+                    match index {
+                        #(#indices => { #bodies })*
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Enum form value: unit variants and variants with one form value; the active one is validated and shown.
+fn expand_enum(
+    input: &DeriveInput,
+    data: &syn::DataEnum,
+    attrs: &TypeAttrs,
+    root: &syn::Path,
+) -> syn::Result<TokenStream2> {
+    let ty = &input.ident;
+    if attrs.messages.is_some() || attrs.ids.is_some() || attrs.help_ids.is_some() || attrs.prefix.is_some() {
+        return Err(Error::new(
+            ty.span(),
+            "enum forms take `crate`, `check` and `context`; labels come from the variants' own types",
+        ));
+    }
+    let form = quote!(#root::form);
+    let ty_generics = input.generics.split_for_impl().1;
+    let (v, f, s) = (
+        Ident::new("v", Span::mixed_site()),
+        Ident::new("f", Span::mixed_site()),
+        Ident::new("s", Span::mixed_site()),
+    );
+    let (mut keys, mut checks, mut bodies, mut bounds) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for variant in &data.variants {
+        let rename = variant_rename(variant)?;
+        let payload = match &variant.fields {
+            Fields::Unit => continue,
+            Fields::Unnamed(u) if u.unnamed.len() == 1 => &u.unnamed[0].ty,
+            _ => {
+                return Err(Error::new(
+                    variant.ident.span(),
+                    "enum form variants are units or hold one form value: `Card(Card)`",
+                ));
+            }
+        };
+        let var = &variant.ident;
+        let name = var.to_string();
+        let key = rename.unwrap_or_else(|| kebab(&name));
+        let ident = format_ident!("{}", kebab(&name).replace('-', "_"), span = var.span());
+        let i = keys.len();
+        let pick = quote! {
+            |#s| match #s {
+                #ty::#var(#s) => ::core::option::Option::Some(#s),
+                #[allow(unreachable_patterns)]
+                _ => ::core::option::Option::None,
+            }
+        };
+        keys.push(Key {
+            doc: format!("Variant `{key}`."),
+            ident: ident.clone(),
+            ty: quote!(#form::VariantKey<#ty #ty_generics, #payload>),
+            init: quote!(#form::VariantKey::<#ty #ty_generics, #payload>::new(#key, #i, #pick, #pick)),
+        });
+        checks.push(quote!(#v.variant(Self::KEYS.#ident);));
+        bodies.push(quote!(#form::VisitVariant::visit_variant(#f, Self::KEYS.#ident);));
+        bounds.push(quote!(__V: #form::VisitVariant<#ty #ty_generics, #payload>));
+    }
+    let shared = Shared {
+        input,
+        form: &form,
+        v: &v,
+        f: &f,
+        attrs,
+    };
+    let keys_doc = format!("Form keys of [`{ty}`], one per payload variant; `{ty}::KEYS` holds them.");
+    let indices: Vec<_> = (0..keys.len()).collect();
+    let keys_items = shared.keys(&keys_doc, &keys, &[]);
+    let model = shared.model(&quote!(#(#checks)*));
+    let visit = shared.visit(&bounds, keys.len(), &indices, &bodies);
+    Ok(quote!(#keys_items #model #visit))
+}
+
+fn variant_rename(variant: &syn::Variant) -> syn::Result<Option<String>> {
+    let mut rename = None;
+    for attr in variant.attrs.iter().filter(|a| a.path().is_ident("form")) {
+        attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("rename") {
+                rename = Some(meta.value()?.parse::<LitStr>()?.value());
+                Ok(())
+            } else {
+                Err(meta.error("expected `rename = \"..\"`"))
+            }
+        })?;
+    }
+    Ok(rename)
 }

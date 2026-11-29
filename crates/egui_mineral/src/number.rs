@@ -55,17 +55,7 @@ impl<N: crate::range::Numeric> NumberRef<'_, N> {
     }
 }
 
-/// How a scrub drag maps to the value.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[non_exhaustive]
-pub enum ScrubRate {
-    /// Dragging across the handle's width spans the whole range, along its [`Scale`](crate::range::Scale).
-    #[default]
-    Extent,
-    /// Points of drag per unit of the range's [`Scale`](crate::range::Scale): an arrow step
-    /// ([`RangeModel::step_by`]) on a linear range, a doubling on a log range.
-    Pixels(f32),
-}
+pub use crate::range::ScrubRate;
 
 /// Pending-edit model of a numeric text field: an [`EditBuffer`] of the value (`None` is a blank field)
 /// plus its text, which is free while editing and the formatted value otherwise. Steps and AccessKit

@@ -35,7 +35,7 @@ struct Labels<'a, T> {
 
 impl<T, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for Labels<'_, T> {
     fn visit_field(&mut self, key: FieldKey<T, V, Kd>) {
-        self.out.push(key.spec(self.value).label().text(self.i18n));
+        self.out.push(key.spec(self.value, &()).label().text(self.i18n));
     }
 }
 

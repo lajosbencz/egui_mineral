@@ -60,7 +60,19 @@ enum Node {
         opts: Vec<Item>,
         body: Vec<Item>,
     },
+    // `match bind.field { Enum::Variant(x) => { .. }, Enum::Unit => { .. }, _ => {} }`.
+    Match {
+        field: Ident,
+        arms: Vec<Arm>,
+    },
     Custom(Box<ExprClosure>),
+}
+
+struct Arm {
+    pat: syn::Pat,
+    // `Enum::Variant(x)`: the variant's key field and `x`; the body binds `x` to the variant's value.
+    payload: Option<(Ident, Ident)>,
+    body: Vec<Item>,
 }
 
 fn path_arg(input: ParseStream<'_>, name: &str) -> syn::Result<syn::Path> {
@@ -153,6 +165,9 @@ fn upper(ident: &Ident) -> bool {
 fn item(input: ParseStream<'_>, bind: &Ident) -> syn::Result<(Item, bool)> {
     if input.peek(Token![if]) {
         return Ok((Item::Node(if_node(input, bind)?), true));
+    }
+    if input.peek(Token![match]) {
+        return Ok((Item::Node(match_node(input, bind)?), true));
     }
     if input.peek(Token![for]) {
         input.parse::<Token![for]>()?;
@@ -261,6 +276,49 @@ fn component_arg(args: &[Expr], bind: &Ident) -> Option<(Option<Ident>, Vec<Expr
     Some((field, rest.to_vec()))
 }
 
+fn match_node(input: ParseStream<'_>, bind: &Ident) -> syn::Result<Node> {
+    input.parse::<Token![match]>()?;
+    let owner: Ident = input.parse()?;
+    if owner != *bind {
+        return Err(Error::new(owner.span(), format!("expected `{bind}.field`")));
+    }
+    input.parse::<Token![.]>()?;
+    let field: Ident = input.parse()?;
+    let content;
+    braced!(content in input);
+    let mut arms = Vec::new();
+    while !content.is_empty() {
+        let pat = syn::Pat::parse_multi(&content)?;
+        if content.peek(Token![if]) {
+            return Err(content.error("`match` arms in `view!` take no guards; use `if` inside the arm"));
+        }
+        content.parse::<Token![=>]>()?;
+        let payload = payload(&pat);
+        let body = block(&content, payload.as_ref().map_or(bind, |(_, x)| x))?;
+        content.parse::<Option<Token![,]>>()?;
+        arms.push(Arm { pat, payload, body });
+    }
+    Ok(Node::Match { field, arms })
+}
+
+// `Enum::Variant(x)`: the snake case key of `Variant` and `x`.
+fn payload(pat: &syn::Pat) -> Option<(Ident, Ident)> {
+    let syn::Pat::TupleStruct(t) = pat else { return None };
+    let [syn::Pat::Ident(x)] = t.elems.iter().collect::<Vec<_>>()[..] else {
+        return None;
+    };
+    if x.subpat.is_some() || x.by_ref.is_some() {
+        return None;
+    }
+    let variant = &t.path.segments.last()?.ident;
+    let key = format_ident!(
+        "{}",
+        kebab(&variant.to_string()).replace('-', "_"),
+        span = variant.span()
+    );
+    Some((key, x.ident.clone()))
+}
+
 fn if_node(input: ParseStream<'_>, bind: &Ident) -> syn::Result<Node> {
     input.parse::<Token![if]>()?;
     let cond = Box::new(Expr::parse_without_eager_brace(input)?);
@@ -288,6 +346,24 @@ fn placed(items: &[Item]) -> syn::Result<Vec<Ident>> {
             }
             Item::Node(Node::Field { field, .. } | Node::Call { field: Some(field), .. }) => vec![field.clone()],
             Item::Node(Node::Element { items: Some(items), .. }) => placed(items)?,
+            Item::Node(Node::Match { field, arms }) => {
+                let mut either = Vec::new();
+                for arm in arms {
+                    if arm.payload.is_some() {
+                        placed(&arm.body)?;
+                        either.push(field.clone());
+                    } else {
+                        either.extend(placed(&arm.body)?);
+                    }
+                }
+                let mut out = Vec::new();
+                for f in either {
+                    if !out.contains(&f) {
+                        out.push(f);
+                    }
+                }
+                out
+            }
             Item::Node(Node::If { then, otherwise, .. }) => {
                 let mut either = placed(then)?;
                 for f in otherwise.as_deref().map(placed).transpose()?.unwrap_or_default() {
@@ -407,7 +483,57 @@ impl Gen<'_> {
                 let f = &self.f;
                 Ok(quote_spanned!(closure.span()=> #f.content(#closure);))
             }
+            Node::Match { field, arms } => self.match_node(bind, field, arms),
         }
+    }
+
+    // The arm is picked on the shared value, with payload bindings as `_`; a payload arm places the variant's
+    // fields through the nested enum value.
+    fn match_node(&mut self, bind: &Ident, field: &Ident, arms: &[Arm]) -> syn::Result<TokenStream2> {
+        let (core, f) = (self.core, &self.f.clone());
+        let mut tests = Vec::new();
+        let mut bodies = Vec::new();
+        for (i, arm) in arms.iter().enumerate() {
+            let pat = match (&arm.pat, &arm.payload) {
+                (syn::Pat::TupleStruct(t), Some(_)) => {
+                    let path = &t.path;
+                    quote!(#path(_))
+                }
+                (pat, _) => quote!(#pat),
+            };
+            tests.push(quote!(#pat => #i,));
+            let body = match &arm.payload {
+                Some((key, x)) => {
+                    let inner = self.nodes(x, &arm.body)?;
+                    quote! {
+                        #f.nested(__key, |#f| {
+                            let __variant = #core::form::keys_of(&*#f).#key;
+                            #f.variant(__variant, |#f| { #inner });
+                        });
+                    }
+                }
+                None => self.nodes(bind, &arm.body)?,
+            };
+            bodies.push(quote!(#i => { #body }));
+        }
+        let key = quote_spanned!(field.span()=> #core::form::keys_of(&*#f).#field);
+        Ok(quote! {
+            {
+                #[allow(unused_variables)]
+                let __key = #key;
+                let __arm: usize = {
+                    let #bind = #f.value();
+                    #[allow(unreachable_patterns)]
+                    match &#bind.#field {
+                        #(#tests)*
+                    }
+                };
+                match __arm {
+                    #(#bodies)*
+                    _ => {}
+                }
+            }
+        })
     }
 
     fn field(&self, bind: &Ident, field: &Ident, items: &[Item]) -> syn::Result<TokenStream2> {
@@ -505,18 +631,9 @@ impl Gen<'_> {
         let shown = match name.to_string().as_str() {
             "Row" => quote!(#f.within(#core::form::Row::new(#salt.id_salt()) #(#calls)*, |#f| { #body });),
             "Column" => quote!(#f.within(#core::form::Column::new() #(#calls)*, |#f| { #body });),
-            "Spacer" => {
-                let cell = if cell.is_empty() {
-                    quote!(#f.cell(#core::form::Cell::new().stretch(1.0));)
-                } else {
-                    quote!()
-                };
-                quote! {
-                    #cell
-                    #f.content(|__ui, _| __ui.allocate_response(#core::egui::Vec2::ZERO, #core::egui::Sense::hover()));
-                }
-            }
+            "Spacer" => self.spacer(&cell),
             "Section" => quote!(#f.section(#salt, #(#arg_vars),*);),
+            "Filtered" => self.filtered(name, &arg_vars, &body)?,
             "Divider" => quote!(#f.divider();),
             "Submit" => quote!(#f.submit();),
             "FormError" => quote!(#f.form_error();),
@@ -547,6 +664,34 @@ impl Gen<'_> {
                 #cell
                 #shown
             }
+        })
+    }
+
+    // Takes the remaining width unless a layout prop sets its cell.
+    fn spacer(&self, cell: &TokenStream2) -> TokenStream2 {
+        let (core, f) = (self.core, &self.f);
+        let cell = if cell.is_empty() {
+            quote!(#f.cell(#core::form::Cell::new().stretch(1.0));)
+        } else {
+            quote!()
+        };
+        quote! {
+            #cell
+            #f.content(|__ui, _| __ui.allocate_response(#core::egui::Vec2::ZERO, #core::egui::Sense::hover()));
+        }
+    }
+
+    fn filtered(&self, name: &Ident, args: &[Ident], body: &TokenStream2) -> syn::Result<TokenStream2> {
+        let f = &self.f;
+        let [keep] = args else {
+            return Err(Error::new(
+                name.span(),
+                "`Filtered(keep)` takes one `FnMut(&str) -> bool`",
+            ));
+        };
+        Ok(quote! {
+            let mut __keep = #keep;
+            #f.filtered(&mut __keep, |#f| { #body });
         })
     }
 

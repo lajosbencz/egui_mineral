@@ -259,6 +259,8 @@ impl Serialize for DynForm {
 }
 
 impl FormModel for DynForm {
+    type Context = ();
+
     fn validate(&self, v: &mut Validation<'_, Self>) {
         for f in &self.fields {
             on_cell!(&f.input, c => c.validate(v, &f.key));

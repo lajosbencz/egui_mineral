@@ -208,3 +208,78 @@ fn view_branches_nest_and_add_with_a_value() {
         "the spacer pushes submit to the end: {submit:?}"
     );
 }
+
+#[derive(Default, Form)]
+struct Card {
+    #[form(label = "Number", required)]
+    number: String,
+}
+
+#[derive(Default, Form)]
+struct Bank {
+    #[form(label = "Iban")]
+    iban: String,
+}
+
+#[derive(Form)]
+enum Payment {
+    Card(Card),
+    Bank(Bank),
+    Cash,
+}
+
+#[derive(Form)]
+struct Checkout {
+    #[form(label = "Note")]
+    note: String,
+    #[form(nested)]
+    payment: Payment,
+}
+
+egui_mineral_fluent::view! {
+    component CheckoutForm(c: Checkout, query: String) {
+        Filtered(|label: &str| label.contains(query.as_str())) { c.note },
+        match c.payment {
+            Payment::Card(card) => { card.number },
+            Payment::Bank(b) => { b.iban },
+            _ => { Section("Pay at the counter") },
+        }
+    }
+}
+
+#[test]
+fn view_matches_enum_variants_and_filters_fields() {
+    let mut h = harness(
+        (
+            FormState::default(),
+            Checkout {
+                note: String::new(),
+                payment: Payment::Card(Card::default()),
+            },
+            String::new(),
+        ),
+        |ui, (state, value, query)| {
+            CheckoutForm::show(ui, Form::new("chk", state, value), query.clone());
+        },
+    );
+    h.run();
+    let shown = |h: &Harness<'_, _>, key: &str| h.tree().find_key(key).is_some();
+    assert!(shown(&h, "chk-note-input"), "an empty filter keeps every field");
+    assert!(
+        shown(&h, "chk-payment-card-number-input"),
+        "the card arm binds the card"
+    );
+    assert!(!shown(&h, "chk-payment-bank-iban-input"));
+    h.state_mut().value.1.payment = Payment::Bank(Bank::default());
+    h.state_mut().value.2 = "zzz".into();
+    h.run();
+    assert!(shown(&h, "chk-payment-bank-iban-input"), "the bank arm binds the bank");
+    assert!(!shown(&h, "chk-payment-card-number-input"));
+    assert!(!shown(&h, "chk-note-input"), "the filter hides the note");
+    h.state_mut().value.1.payment = Payment::Cash;
+    h.run();
+    assert!(
+        h.tree().nodes.iter().any(|n| n.name == "Pay at the counter"),
+        "a unit arm places its own content"
+    );
+}

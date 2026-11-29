@@ -4,7 +4,7 @@ use jiff::civil::Date;
 
 use crate::{
     i18n::{I18n, IntoMessage, Message},
-    range::{Numeric, RangeModel},
+    range::{Numeric, RangeModel, ScrubRate},
     select::Selection,
 };
 
@@ -170,18 +170,26 @@ pub struct NumberOptions {
     pub step: Option<f64>,
     /// Fraction digits shown, over [`Self::range`].
     pub decimals: Option<u8>,
+    /// Arrow and spin step, over [`Self::range`]; [`Self::step`] still snaps the result.
+    pub increment: Option<f64>,
+    /// Drag on the input scrubs the value at this rate; `None` leaves the input to the kit's default.
+    pub scrub: Option<ScrubRate>,
     /// Unit text after the value, e.g. `mm`.
     pub suffix: Option<Label>,
 }
 
 impl NumberOptions {
-    /// [`Self::range`], else the span of `N`, with [`Self::step`] and [`Self::decimals`] applied.
+    /// [`Self::range`], else the span of `N`, with [`Self::step`], [`Self::increment`] and [`Self::decimals`]
+    /// applied.
     pub fn range_for<N: Numeric>(&self) -> RangeModel {
         let mut range = self
             .range
             .unwrap_or_else(|| RangeModel::new(N::MIN.to_f64(), N::MAX.to_f64()));
         if let Some(step) = self.step {
             range = range.step(step);
+        }
+        if let Some(increment) = self.increment {
+            range = range.increment(increment);
         }
         if let Some(digits) = self.decimals {
             range = range.fraction_digits(digits);

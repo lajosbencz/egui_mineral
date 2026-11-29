@@ -4,7 +4,7 @@ use egui_mineral::form::{
     ListControl, NumberOptions, SubmitControl, kind,
 };
 use egui_mineral::i18n::DirectionExt as _;
-use egui_mineral::range::Numeric;
+use egui_mineral::range::{Numeric, ScrubRate};
 use egui_mineral::select::{ItemKey, Selection};
 use egui_mineral::semantic::{self, KeyedSalt, Role, SemanticNode, StableId};
 use egui_mineral::widget::MineralUi;
@@ -19,7 +19,7 @@ use crate::msg;
 
 mod sealed {
     pub trait Sealed {}
-    impl<T> Sealed for egui_mineral::form::Form<'_, T> {}
+    impl<T: egui_mineral::form::FormModel> Sealed for egui_mineral::form::Form<'_, T> {}
 }
 
 /// Shows a core [`Form`](struct@Form) with Fluent inputs ([`FieldWidget`] for each core [`kind`]), each control in a [`Field`]
@@ -415,6 +415,7 @@ where
     let o = f.spec().options();
     let range = o.range_for::<N>();
     let suffix = o.suffix.as_ref().map(|s| s.text(ui.i18n()));
+    let scrub = o.scrub;
     let placeholder = placeholder(ui, f, None);
     let (current, mixed) = (*f.value(), f.mixed());
     let r = wrapped(
@@ -426,14 +427,17 @@ where
             if mixed {
                 let mut blank = None;
                 let spin = SpinButton::optional(salt, label, range, &mut blank);
-                let r = ui.mineral(spin_dress(spin, cx, suffix, placeholder)).into_response();
+                let r = ui
+                    .mineral(spin_dress(spin, cx, suffix, placeholder, scrub))
+                    .into_response();
                 if let Some(v) = blank {
                     *n = v;
                 }
                 r
             } else {
                 let spin = SpinButton::new(salt, label, range, n);
-                ui.mineral(spin_dress(spin, cx, suffix, placeholder)).into_response()
+                ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub))
+                    .into_response()
             }
         },
     );
@@ -476,6 +480,7 @@ where
     let o = f.spec().options();
     let range = o.range_for::<N>();
     let suffix = o.suffix.as_ref().map(|s| s.text(ui.i18n()));
+    let scrub = o.scrub;
     let placeholder = placeholder(ui, f, None);
     let r = wrapped(
         ui,
@@ -484,7 +489,8 @@ where
         || None,
         |ui, salt, n, cx| {
             let spin = SpinButton::optional(salt, label, range, n);
-            ui.mineral(spin_dress(spin, cx, suffix, placeholder)).into_response()
+            ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub))
+                .into_response()
         },
     );
     pick(f, &r);
@@ -496,8 +502,12 @@ fn spin_dress<N: Numeric>(
     cx: FieldContext,
     suffix: Option<String>,
     placeholder: Option<String>,
+    scrub: Option<ScrubRate>,
 ) -> SpinButton<'_, N> {
     let mut spin = spin.disabled(cx.disabled).validation(cx.validation);
+    if let Some(rate) = scrub {
+        spin = spin.scrub(rate);
+    }
     if let Some(s) = suffix {
         spin = spin.suffix(s);
     }

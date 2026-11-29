@@ -14,6 +14,11 @@ mod visit;
 /// (`T::KEYS.start_date`, keyed `start-date`), of a generated `<Type>FormKeys` struct, and the [`FormModel`],
 /// [`FormKeys`] and [`VisitFields`] impls.
 ///
+/// On an enum of unit variants and variants holding one form value (`Card(Card)`), one [`VariantKey`] per payload
+/// variant (`T::KEYS.bank_transfer`, keyed `bank-transfer`): only the active variant is checked and shown, its
+/// fields under the variant key. A struct embeds it as a `nested` field. Variants take `rename = "key"`; the enum
+/// takes `crate`, `check` and `context`.
+///
 /// On the type:
 /// - `check = path`: `fn(&self, &mut Validation<Self>)` run after the field rules, for cross-field rules;
 ///   repeatable.
@@ -25,6 +30,7 @@ mod visit;
 ///   help message hides the line. Placeholders: `{type}`, `{field}` as written, `{Type}`, `{Field}` in
 ///   Pascal case, `{type-kebab}`, `{field-kebab}`; a field placeholder is required. `ids = "Label.{Type}.{Field}"`
 ///   labels `start_date` of `Signup` as `Label.Signup.StartDate`. Excludes `messages`.
+/// - `context = Type`: [`FormModel::Context`]; `show_if` and `enabled_if` then take `fn(&Self, &Type) -> bool`.
 /// - `crate = path`: path of `egui_mineral_model` (or `egui_mineral`, which re-exports it).
 ///
 /// On a field:
@@ -39,6 +45,8 @@ mod visit;
 /// - `rename = "key"`, `skip`.
 /// - `show_if = path`: `fn(&Self) -> bool` ([`FieldKey::show_if`]); while `false` the field is neither shown
 ///   nor checked. `enabled_if = path`: `false` greys it out ([`FieldSpec::disabled`]) and skips its checks.
+/// - `section = expr`: a section heading titled `expr` ([`Label`]) opens at the field ([`VisitSection`]), hidden
+///   with it.
 /// - any other `name` or `name = expr`: the [`FieldSpec`] option method of the kind, `.name(true)` or
 ///   `.name(expr)` (`masked`, `rows = 3`, `choices = ROLES`, `range = 0.0..=50.0`); `self` is the form value.
 ///
@@ -53,10 +61,13 @@ mod visit;
 /// ```
 pub use egui_mineral_macros::Form;
 pub use input::{Blank, Choices, FieldInput, FieldKind, Label, NumberOptions, TextOptions, kind};
-pub use model::{FieldCheck, FieldId, FieldKey, FieldPath, FormModel, KeyName, ListKey, NestedKey, Report, Validation};
+pub use model::{
+    FieldCheck, FieldId, FieldKey, FieldPath, FormModel, KeyName, ListKey, NestedKey, Report, Validation, VariantKey,
+    nested_context,
+};
 pub use spec::{FieldSpec, FormKeys};
 pub use state::{
     FieldState, FormEdit, FormPass, FormState, SubmitError, ValidateOn, ValidationError, Validator, item_salt,
 };
 pub use validators::{MaxLength, MinLength, NumberRange, Required};
-pub use visit::{VisitField, VisitFields, VisitList, VisitNested};
+pub use visit::{VisitField, VisitFields, VisitList, VisitNested, VisitSection, VisitVariant};

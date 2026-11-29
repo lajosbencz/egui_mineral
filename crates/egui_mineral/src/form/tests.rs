@@ -109,7 +109,7 @@ fn derive_declares_keys_rules_and_presentation() {
     assert!(Signup::valid().report(&en_us()).is_valid());
 
     let s = Signup::default();
-    let pw = Signup::KEYS.pw.spec(&s);
+    let pw = Signup::KEYS.pw.spec(&s, &());
     assert_eq!(
         pw.label(),
         &Label::from("Pw"),
@@ -117,7 +117,7 @@ fn derive_declares_keys_rules_and_presentation() {
     );
     assert!(pw.options().masked);
     assert_eq!(pw.validates_on(), ValidateOn::Change);
-    assert_eq!(Signup::KEYS.email.spec(&s).label(), &Label::from("Email"));
+    assert_eq!(Signup::KEYS.email.spec(&s, &()).label(), &Label::from("Email"));
     let _: FieldKey<Signup, bool, kind::Switch> = Signup::KEYS.extra;
     let _: FieldKey<Signup, Option<crate::date::Date>, kind::Date> = Signup::KEYS.start;
     let _: FieldKey<Signup, String, kind::Text> = Signup::KEYS.email;
@@ -183,7 +183,7 @@ fn messages_convention_resolves_labels_and_attributes() {
     )
     .expect("catalog");
     let c = Contact::default();
-    let (email, phone) = (Contact::KEYS.email.spec(&c), Contact::KEYS.phone.spec(&c));
+    let (email, phone) = (Contact::KEYS.email.spec(&c, &()), Contact::KEYS.phone.spec(&c, &()));
     assert_eq!(email.label().text(&i18n), "E-mail");
     let help = |s: &FieldSpec<String>| s.supporting_label().and_then(|l| l.optional(&i18n));
     assert_eq!(help(&email).as_deref(), Some("We never share it"));
@@ -587,13 +587,13 @@ fn conditions_gate_fields_and_their_rules() {
         p.report(&en_us()).is_valid(),
         "hidden and disabled fields skip their rules"
     );
-    assert!(Probe::KEYS.note.spec(&p).is_disabled());
+    assert!(Probe::KEYS.note.spec(&p, &()).is_disabled());
     p.detector = true;
     let r = p.report(&en_us());
     assert!(r.error(Probe::KEYS.threshold).is_some() && r.error(Probe::KEYS.note).is_some());
-    assert!(!Probe::KEYS.note.spec(&p).is_disabled());
+    assert!(!Probe::KEYS.note.spec(&p, &()).is_disabled());
 
-    let size = Probe::KEYS.size.spec(&p);
+    let size = Probe::KEYS.size.spec(&p, &());
     assert!(size.commits_on_submit());
     assert_eq!(size.options().suffix, Some(Label::from("mm")));
     let range = size.options().range_for::<f64>();
@@ -697,6 +697,8 @@ impl Manual {
 }
 
 impl FormModel for Manual {
+    type Context = ();
+
     fn validate(&self, v: &mut Validation<'_, Self>) {
         v.field(Self::NAME).required();
     }

@@ -2,8 +2,8 @@
 
 use egui_mineral_model::{
     form::{
-        FieldInput, FieldKey, FieldKind, Form, FormModel, ListKey, NestedKey, VisitField, VisitFields, VisitList,
-        VisitNested,
+        FieldInput, FieldKey, FieldKind, Form, FormModel, KeyName, Label, ListKey, NestedKey, VariantKey, VisitField,
+        VisitFields, VisitList, VisitNested, VisitSection, VisitVariant,
     },
     i18n::{Args, AsciiFormat, I18n, Locale, Localizer, locale},
 };
@@ -31,7 +31,7 @@ struct Trip {
     #[form(label = "Own", supporting = "Own help")]
     own: String,
     r#type: String,
-    #[form(nested)]
+    #[form(nested, section = "Route")]
     stop: Stop,
     #[form(list)]
     legs: Vec<Stop>,
@@ -52,7 +52,7 @@ struct Texts<'a, T> {
 
 impl<T, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for Texts<'_, T> {
     fn visit_field(&mut self, key: FieldKey<T, V, Kd>) {
-        let spec = key.spec(self.value);
+        let spec = key.spec(self.value, &());
         let help = spec.supporting_label().and_then(|l| l.optional(self.i18n));
         self.out.push((spec.label().text(self.i18n), help));
     }
@@ -60,15 +60,26 @@ impl<T, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for Texts<'_, T> {
 
 impl<T, U> VisitNested<T, U> for Texts<'_, T> {
     fn visit_nested(&mut self, key: NestedKey<T, U>) {
+        self.out.push((format!("nested {}", key.name()), None));
+    }
+}
+
+impl<T> VisitSection<T> for Texts<'_, T> {
+    fn visit_section(&mut self, key: impl KeyName<Owner = T>, title: Label) {
         self.out
-            .push((format!("nested {}", egui_mineral_model::form::KeyName::name(key)), None));
+            .push((format!("section {} {}", key.name(), title.text(self.i18n)), None));
+    }
+}
+
+impl<E, P> VisitVariant<E, P> for Texts<'_, E> {
+    fn visit_variant(&mut self, key: VariantKey<E, P>) {
+        self.out.push((format!("variant {}", key.name()), None));
     }
 }
 
 impl<T, U> VisitList<T, U> for Texts<'_, T> {
     fn visit_list(&mut self, key: ListKey<T, U>) {
-        self.out
-            .push((format!("list {}", egui_mineral_model::form::KeyName::name(key)), None));
+        self.out.push((format!("list {}", key.name()), None));
     }
 }
 
@@ -98,6 +109,7 @@ fn id_patterns_label_fields_from_the_app_table() {
             ("Departure".to_owned(), some("Local time")),
             ("Own".to_owned(), some("Own help")),
             ("Label.Trip.Type".to_owned(), None),
+            ("section stop Route".to_owned(), None),
             ("nested stop".to_owned(), None),
             ("list legs".to_owned(), None),
         ],
@@ -111,4 +123,102 @@ fn visitors_see_fields_in_declaration_order() {
     let trip = Trip::default();
     assert_eq!(<Trip as VisitFields<Texts<'_, Trip>>>::FIELD_COUNT, 5);
     assert!(trip.report(&AsciiFormat::default()).is_valid());
+}
+
+struct Role {
+    admin: bool,
+}
+
+#[derive(Default, Form)]
+#[form(context = Role)]
+struct Account {
+    #[form(required)]
+    name: String,
+    #[form(required, show_if = |_: &Account, r: &Role| r.admin)]
+    quota: String,
+    #[form(required, enabled_if = |_: &Account, r: &Role| r.admin)]
+    note: String,
+    #[form(nested)]
+    stop: Stop,
+    #[form(nested)]
+    owner: Owner,
+}
+
+#[derive(Default, Form)]
+#[form(context = Role)]
+struct Owner {
+    #[form(required, show_if = |_: &Owner, r: &Role| r.admin)]
+    email: String,
+}
+
+#[test]
+fn context_conditions_read_the_form_context() {
+    let a = Account::default();
+    let user = a.report_with(&Role { admin: false }, &AsciiFormat::default());
+    let keys = Account::KEYS;
+    assert!(user.error(keys.name).is_some());
+    assert!(user.error(keys.quota).is_none(), "hidden for a non-admin");
+    assert!(user.error(keys.note).is_none(), "disabled fields skip their rules");
+    assert!(
+        user.error(keys.owner.then(Owner::KEYS.email)).is_none(),
+        "nested values share the context"
+    );
+    let admin = a.report_with(&Role { admin: true }, &AsciiFormat::default());
+    assert!(admin.error(keys.quota).is_some() && admin.error(keys.note).is_some());
+    assert!(admin.error(keys.owner.then(Owner::KEYS.email)).is_some());
+    assert!(keys.note.spec(&a, &Role { admin: false }).is_disabled());
+    assert!(!keys.note.spec(&a, &Role { admin: true }).is_disabled());
+    assert!(!keys.quota.is_visible(&a, &Role { admin: false }));
+}
+
+#[derive(Default, Form)]
+struct Card {
+    #[form(required)]
+    number: String,
+}
+
+#[derive(Default, Form)]
+struct Bank {
+    #[form(required)]
+    iban: String,
+}
+
+#[derive(Form)]
+enum Payment {
+    Card(Card),
+    BankTransfer(Bank),
+    Cash,
+}
+
+#[derive(Form)]
+struct Order {
+    #[form(nested)]
+    payment: Payment,
+}
+
+#[test]
+fn enum_forms_check_the_active_variant_only() {
+    let number = Order::KEYS.payment.then(Payment::KEYS.card).then(Card::KEYS.number);
+    let iban = Order::KEYS
+        .payment
+        .then(Payment::KEYS.bank_transfer)
+        .then(Bank::KEYS.iban);
+    let fmt = AsciiFormat::default();
+    let card = Order {
+        payment: Payment::Card(Card::default()),
+    }
+    .report(&fmt);
+    assert!(card.error(&number).is_some() && card.error(&iban).is_none());
+    let bank = Order {
+        payment: Payment::BankTransfer(Bank::default()),
+    }
+    .report(&fmt);
+    assert!(bank.error(&number).is_none() && bank.error(&iban).is_some());
+    assert_eq!(format!("{iban:?}"), r#"FieldPath("payment-bank-transfer-iban")"#);
+    assert!(Order { payment: Payment::Cash }.report(&fmt).is_valid());
+    assert_eq!(
+        <Payment as VisitFields<Texts<'_, Payment>>>::FIELD_COUNT,
+        2,
+        "payload variants only"
+    );
 }

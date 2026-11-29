@@ -1,4 +1,9 @@
-use std::{collections::HashSet, fmt, sync::Arc};
+use std::{
+    any::{Any, TypeId},
+    collections::HashSet,
+    fmt,
+    sync::Arc,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -11,16 +16,41 @@ use crate::{
 /// Leaf field `V` of the form value `T` shown as kind `Kd`: its key, accessors and presentation. `#[derive(Form)]`
 /// generates one const per field; another derive or hand-written code builds them with [`Self::new`] and
 /// [`Self::spec_with`].
+///
+/// Conditions and specs come in two forms: on the form value (`show_if`, `spec_with`), or on the value and the
+/// form's [`FormModel::Context`] as `&dyn Any` (`show_if_in_context`, `spec_in_context`), which the form hands
+/// over as the `T::Context` it was given; `#[derive(Form)]` downcasts it for `#[form(context = ..)]` types.
 pub struct FieldKey<T, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kind> {
     name: &'static str,
     index: usize,
     get: fn(&T) -> &V,
     get_mut: fn(&mut T) -> &mut V,
-    spec: Option<SpecFn<T, V, Kd>>,
-    visible: Option<fn(&T) -> bool>,
+    spec: Option<Computed<T, FieldSpec<V, Kd>>>,
+    visible: Option<Computed<T, bool>>,
 }
 
-type SpecFn<T, V, Kd> = fn(&T) -> FieldSpec<V, Kd>;
+// Value computed from the form value, or from it and the form context.
+enum Computed<T, R> {
+    Value(fn(&T) -> R),
+    Context(fn(&T, &dyn Any) -> R),
+}
+
+impl<T, R> Computed<T, R> {
+    fn get(&self, value: &T, context: &dyn Any) -> R {
+        match self {
+            Self::Value(f) => f(value),
+            Self::Context(f) => f(value, context),
+        }
+    }
+}
+
+impl<T, R> Clone for Computed<T, R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T, R> Copy for Computed<T, R> {}
 
 /// Field of `T` holding a nested form value `U`, validated and shown with `U`'s own fields.
 pub struct NestedKey<T, U> {
@@ -28,7 +58,17 @@ pub struct NestedKey<T, U> {
     index: usize,
     get: fn(&T) -> &U,
     get_mut: fn(&mut T) -> &mut U,
-    visible: Option<fn(&T) -> bool>,
+    visible: Option<Computed<T, bool>>,
+}
+
+/// Variant of the enum form value `E` holding a form value `P`: `#[derive(Form)]` on an enum generates one per
+/// payload variant. Only the active variant is validated and shown, its fields under the variant's key.
+pub struct VariantKey<E, P> {
+    name: &'static str,
+    index: usize,
+    get: fn(&E) -> Option<&P>,
+    get_mut: fn(&mut E) -> Option<&mut P>,
+    visible: Option<Computed<E, bool>>,
 }
 
 /// Field of `T` holding a list of form values `U`. Item `i` lives under [`Self::at`]`(i)`, so the meta state of an
@@ -39,7 +79,7 @@ pub struct ListKey<T, U> {
     index: usize,
     get: fn(&T) -> &Vec<U>,
     get_mut: fn(&mut T) -> &mut Vec<U>,
-    visible: Option<fn(&T) -> bool>,
+    visible: Option<Computed<T, bool>>,
     key: Option<fn(&U) -> Salt>,
 }
 
@@ -60,7 +100,14 @@ impl<T, V: FieldInput, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
     /// Presentation computed from the form value, e.g. a label that depends on another field.
     #[must_use]
     pub const fn spec_with(mut self, spec: fn(&T) -> FieldSpec<V, Kd>) -> Self {
-        self.spec = Some(spec);
+        self.spec = Some(Computed::Value(spec));
+        self
+    }
+
+    /// Presentation computed from the form value and the form context.
+    #[must_use]
+    pub const fn spec_in_context(mut self, spec: fn(&T, &dyn Any) -> FieldSpec<V, Kd>) -> Self {
+        self.spec = Some(Computed::Context(spec));
         self
     }
 
@@ -74,9 +121,10 @@ impl<T, V: FieldInput, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
         (self.get_mut)(value)
     }
 
-    /// Presentation of the field, computed from `value`.
-    pub fn spec(self, value: &T) -> FieldSpec<V, Kd> {
-        self.spec.map_or_else(|| FieldSpec::new(self.name), |spec| spec(value))
+    /// Presentation of the field, computed from `value` and the form `context` (`&()` for none).
+    pub fn spec(self, value: &T, context: &dyn Any) -> FieldSpec<V, Kd> {
+        self.spec
+            .map_or_else(|| FieldSpec::new(self.name), |spec| spec.get(value, context))
     }
 }
 
@@ -104,6 +152,40 @@ impl<T, U> NestedKey<T, U> {
 
     /// Nested value in `value`, mutably.
     pub fn get_mut(self, value: &mut T) -> &mut U {
+        (self.get_mut)(value)
+    }
+}
+
+impl<E, P> VariantKey<E, P> {
+    /// `name` keys the variant; `index` is its declaration order among the payload variants; `get` and `get_mut`
+    /// are `Some` while the variant is active.
+    pub const fn new(
+        name: &'static str,
+        index: usize,
+        get: fn(&E) -> Option<&P>,
+        get_mut: fn(&mut E) -> Option<&mut P>,
+    ) -> Self {
+        Self {
+            name,
+            index,
+            get,
+            get_mut,
+            visible: None,
+        }
+    }
+
+    /// Field `key` of the variant's value.
+    pub fn then(self, key: impl KeyName<Owner = P>) -> FieldPath {
+        FieldPath::from(self).then(key)
+    }
+
+    /// Variant value in `value`; `None` while another variant is active.
+    pub fn get(self, value: &E) -> Option<&P> {
+        (self.get)(value)
+    }
+
+    /// Variant value in `value`, mutably.
+    pub fn get_mut(self, value: &mut E) -> Option<&mut P> {
         (self.get_mut)(value)
     }
 }
@@ -163,7 +245,7 @@ impl<T, U> ListKey<T, U> {
     }
 }
 
-/// Path segment of a [`FieldKey`], [`NestedKey`] or [`ListKey`]; sealed.
+/// Path segment of a [`FieldKey`], [`NestedKey`], [`ListKey`] or [`VariantKey`]; sealed.
 pub trait KeyName: sealed::Sealed + Copy {
     /// Type the field belongs to.
     type Owner;
@@ -173,6 +255,9 @@ pub trait KeyName: sealed::Sealed + Copy {
 
     /// Declaration order in its type.
     fn index(self) -> usize;
+
+    /// `show_if` condition of the key; `true` without one. `context` is the form's, `&()` for none.
+    fn is_visible(self, value: &Self::Owner, context: &dyn Any) -> bool;
 }
 
 mod sealed {
@@ -187,13 +272,15 @@ macro_rules! key_common {
             /// While `visible` is `false` for the form value, the field is neither shown nor checked.
             #[must_use]
             pub const fn show_if(mut self, visible: fn(&$t) -> bool) -> Self {
-                self.visible = Some(visible);
+                self.visible = Some(Computed::Value(visible));
                 self
             }
 
-            /// [`Self::show_if`] holds for `value`; `true` without it.
-            pub fn is_visible(self, value: &$t) -> bool {
-                self.visible.is_none_or(|v| v(value))
+            /// [`Self::show_if`] on the form value and the form context.
+            #[must_use]
+            pub const fn show_if_in_context(mut self, visible: fn(&$t, &dyn Any) -> bool) -> Self {
+                self.visible = Some(Computed::Context(visible));
+                self
             }
         }
 
@@ -206,6 +293,10 @@ macro_rules! key_common {
 
             fn index(self) -> usize {
                 self.index
+            }
+
+            fn is_visible(self, value: &$t, context: &dyn Any) -> bool {
+                self.visible.is_none_or(|v| v.get(value, context))
             }
         }
 
@@ -240,6 +331,7 @@ macro_rules! key_common {
 key_common!(FieldKey<T, V: FieldInput, Kd: FieldKind<V>>);
 key_common!(NestedKey<T, U>);
 key_common!(ListKey<T, U>);
+key_common!(VariantKey<T, U>);
 
 /// Location of a field in the form value: field keys and list indices from the root.
 #[derive(Clone)]
@@ -417,13 +509,26 @@ impl Report {
 /// [`Self::validate`] every pass over the whole value, so fields not shown (other wizard steps, closed tabs) still
 /// count.
 pub trait FormModel: Sized {
+    /// App state the field conditions read besides the value (a role, feature flags), handed to the form
+    /// with the value; `()` for none. Nested values and list items get it when they declare the same type,
+    /// or `()`.
+    type Context: Any;
+
     /// Checks fields through `v`; the first error of a field wins.
     fn validate(&self, v: &mut Validation<'_, Self>);
 
     /// [`Self::validate`] outside a form: on load, in tests, server side.
-    fn report(&self, locale: &dyn LocaleFormat) -> Report {
+    fn report(&self, locale: &dyn LocaleFormat) -> Report
+    where
+        Self: FormModel<Context = ()>,
+    {
+        self.report_with(&(), locale)
+    }
+
+    /// [`Self::report`] with the form `context`.
+    fn report_with(&self, context: &Self::Context, locale: &dyn LocaleFormat) -> Report {
         let mut report = Report::default();
-        self.validate(&mut Validation::new(self, locale, &mut report));
+        self.validate(&mut Validation::new(self, context, locale, &mut report));
         report
     }
 }
@@ -431,6 +536,8 @@ pub trait FormModel: Sized {
 /// Collects the checks of a [`FormModel`] `T` into a [`Report`]; keys read their values from `T`.
 pub struct Validation<'a, T> {
     value: &'a T,
+    // `T::Context`, or `()` for a nested value that declares none.
+    context: &'a dyn Any,
     locale: &'a dyn LocaleFormat,
     prefix: Option<&'a FieldPath>,
     report: &'a mut Report,
@@ -438,20 +545,30 @@ pub struct Validation<'a, T> {
 
 crate::opaque_debug!(Validation<'_, T>);
 
-impl<'a, T> Validation<'a, T> {
-    /// Checks of the form value `value` into `report`, e.g. app rules run after [`FormModel::validate`].
-    pub fn new(value: &'a T, locale: &'a dyn LocaleFormat, report: &'a mut Report) -> Self {
-        Self::under(value, locale, None, report)
+impl<'a, T: FormModel> Validation<'a, T> {
+    /// Checks of the form value `value` in `context` into `report`, e.g. app rules run after
+    /// [`FormModel::validate`].
+    pub fn new(value: &'a T, context: &'a T::Context, locale: &'a dyn LocaleFormat, report: &'a mut Report) -> Self {
+        Self::under(value, context, locale, None, report)
     }
 
+    /// Form context the conditions read; `None` in a nested value whose context type differs from the form's.
+    pub fn context(&self) -> Option<&'a T::Context> {
+        self.context.downcast_ref()
+    }
+}
+
+impl<'a, T> Validation<'a, T> {
     fn under(
         value: &'a T,
+        context: &'a dyn Any,
         locale: &'a dyn LocaleFormat,
         prefix: Option<&'a FieldPath>,
         report: &'a mut Report,
     ) -> Self {
         Self {
             value,
+            context,
             locale,
             prefix,
             report,
@@ -476,7 +593,7 @@ impl<'a, T> Validation<'a, T> {
     /// ([`FieldKey::show_if`]) does not and skips its checks.
     pub fn field<V: FieldInput, Kd: FieldKind<V>>(&mut self, key: FieldKey<T, V, Kd>) -> FieldCheck<'_, V> {
         let path = self.path(key);
-        let visible = key.is_visible(self.value);
+        let visible = key.is_visible(self.value, self.context);
         if visible {
             self.report.check(&path);
         }
@@ -523,26 +640,72 @@ impl<'a, T> Validation<'a, T> {
 
     /// Validates the nested value of `key` with its own rules, under the path of `key`.
     pub fn nested<U: FormModel>(&mut self, key: NestedKey<T, U>) {
-        if !key.is_visible(self.value) {
+        if !key.is_visible(self.value, self.context) {
             return;
         }
         let path = self.path(key);
         let value = key.get(self.value);
-        value.validate(&mut Validation::under(value, self.locale, Some(&path), self.report));
+        let context = nested_context::<U>(self.context);
+        value.validate(&mut Validation::under(
+            value,
+            context,
+            self.locale,
+            Some(&path),
+            self.report,
+        ));
+    }
+
+    /// Validates the value of variant `key` with its own rules while it is active, under the path of `key`.
+    pub fn variant<P: FormModel>(&mut self, key: VariantKey<T, P>) {
+        let Some(value) = key.get(self.value).filter(|_| key.is_visible(self.value, self.context)) else {
+            return;
+        };
+        let path = self.path(key);
+        let context = nested_context::<P>(self.context);
+        value.validate(&mut Validation::under(
+            value,
+            context,
+            self.locale,
+            Some(&path),
+            self.report,
+        ));
     }
 
     /// Validates each item of list `key` with its own rules, under `key.at(index)`.
     pub fn each<U: FormModel>(&mut self, key: ListKey<T, U>) {
-        if !key.is_visible(self.value) {
+        if !key.is_visible(self.value, self.context) {
             return;
         }
         let path = self.path(key);
         self.report.check(&path);
+        let context = nested_context::<U>(self.context);
         for (i, item) in key.get(self.value).iter().enumerate() {
             let at = key.item_under(&path, i, item);
-            item.validate(&mut Validation::under(item, self.locale, Some(&at), self.report));
+            item.validate(&mut Validation::under(
+                item,
+                context,
+                self.locale,
+                Some(&at),
+                self.report,
+            ));
         }
     }
+}
+
+/// Context of a nested value or list item `U` in a form given `context`: the same one when `U` declares its type,
+/// else `()`; for form drivers placing nested values.
+pub fn nested_context<U: FormModel>(context: &dyn Any) -> &dyn Any {
+    if context.is::<U::Context>() {
+        return context;
+    }
+    if TypeId::of::<U::Context>() != TypeId::of::<()>() {
+        crate::sanitize::report(format_args!(
+            "nested form {} has context {}, the form gives another; its context conditions fail",
+            std::any::type_name::<U>(),
+            std::any::type_name::<U::Context>()
+        ));
+    }
+    &()
 }
 
 /// Checks of one field; the first failing check sets its error. Optional blank values skip [`Self::check`].

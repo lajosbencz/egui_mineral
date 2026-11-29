@@ -84,22 +84,32 @@ pub struct FormResponse<R = ()> {
     /// else per edit, and list changes ([`FormUi::list`]). Apps that apply each change at once (inspectors,
     /// settings) map them to their own edit or undo records.
     pub edits: Vec<FormEdit>,
+    /// Response id of each field widget shown, in order; [`Self::field_id`] looks one up.
+    pub widgets: Vec<(FieldId, egui::Id)>,
 }
 
 impl<R> FormResponse<R> {
-    /// [`Self::edits`] holds a [`FormEdit::Field`] of `path`.
-    pub fn edited(&self, path: impl Into<FieldPath>) -> bool {
-        let path = path.into();
-        self.edits.iter().any(|e| e == &FormEdit::Field(path.clone()))
+    /// [`Self::edits`] holds a [`FormEdit::Field`] of `field`.
+    pub fn edited(&self, field: impl Into<FieldId>) -> bool {
+        let field = field.into();
+        self.edits
+            .iter()
+            .any(|e| matches!(e, FormEdit::Field(p) if p.id() == field))
+    }
+
+    /// Response id of the widget of `field` this pass (focus, scroll to it); `None` for a field not shown.
+    pub fn field_id(&self, field: impl Into<FieldId>) -> Option<egui::Id> {
+        ui::widget_of(&self.widgets, field.into())
     }
 }
 
 /// Form driver over the app's value `T`: validation timing, submit and error state in a [`FormState`].
 #[must_use = "call .show(..)"]
-pub struct Form<'a, T> {
+pub struct Form<'a, T: FormModel> {
     salt: KeyedSalt,
     state: &'a mut FormState,
     value: &'a mut T,
+    context: &'a T::Context,
     rules: Vec<FormRule<'a, T>>,
     submit_label: Option<String>,
     locale: Option<Arc<dyn LocaleFormat>>,
@@ -108,16 +118,33 @@ pub struct Form<'a, T> {
     submit: bool,
 }
 
-crate::kit::opaque_debug!(Form<'_, T>);
+impl<T: FormModel> std::fmt::Debug for Form<'_, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Form").finish_non_exhaustive()
+    }
+}
 
-impl<'a, T: FormModel> Form<'a, T> {
+impl<'a, T: FormModel<Context = ()>> Form<'a, T> {
     /// `id_salt` salts field ids and derives the agent key; `state` persists across passes; `value` holds the
     /// field values and their rules.
     pub fn new(id_salt: impl Into<KeyedSalt>, state: &'a mut FormState, value: &'a mut T) -> Self {
+        Self::with_context(id_salt, state, value, &())
+    }
+}
+
+impl<'a, T: FormModel> Form<'a, T> {
+    /// [`Self::new`] for a value whose conditions read the app `context` ([`FormModel::Context`]).
+    pub fn with_context(
+        id_salt: impl Into<KeyedSalt>,
+        state: &'a mut FormState,
+        value: &'a mut T,
+        context: &'a T::Context,
+    ) -> Self {
         Self {
             salt: id_salt.into(),
             state,
             value,
+            context,
             rules: Vec::new(),
             submit_label: None,
             locale: None,
@@ -169,7 +196,7 @@ impl<'a, T: FormModel> Form<'a, T> {
 
     fn report(&self, locale: &dyn LocaleFormat) -> Report {
         let mut report = Report::default();
-        let mut v = Validation::new(&*self.value, locale, &mut report);
+        let mut v = Validation::new(&*self.value, self.context, locale, &mut report);
         self.value.validate(&mut v);
         for rule in &self.rules {
             rule(self.value, &mut v);
@@ -199,11 +226,13 @@ impl<'a, T: FormModel> Form<'a, T> {
                 ui: &mut *ui,
                 pass: &mut pass,
                 value: &mut *self.value,
+                context: self.context,
                 prefix: None,
                 placed: Vec::new(),
             });
             let ui::Pass {
                 fields,
+                widgets,
                 edits,
                 submit,
                 control,
@@ -229,15 +258,16 @@ impl<'a, T: FormModel> Form<'a, T> {
             let first_invalid = (attempted && !submitted)
                 .then(|| report.first_invalid().cloned())
                 .flatten();
-            (inner, submitted, first_invalid, edits)
+            (inner, submitted, first_invalid, edits, widgets)
         });
-        let (inner, submitted, first_invalid, edits) = scope.inner;
+        let (inner, submitted, first_invalid, edits, widgets) = scope.inner;
         FormResponse {
             response: scope.response,
             inner,
             submitted,
             first_invalid,
             edits,
+            widgets,
         }
     }
 }

@@ -249,11 +249,16 @@ egui_mineral::i18n::messages!(
 /// - `bind.field { props }`: the field with its [`FieldWidget::Props`](egui_mineral::form::FieldWidget::Props)
 ///   setters, a flag sets `true`.
 /// - Layout props on any child: `stretch` (or `stretch: weight`), `width: points`, `align: top|center|bottom|start|end`.
-/// - `Row`, `Column` (props `gap`), `Spacer`, `Section(title)`, `Divider`, `Submit`, `FormError`.
+/// - `Row`, `Column` (props `gap`), `Spacer`, `Section(title)`, `Divider`, `Submit`, `FormError`;
+///   `Filtered(keep) { .. }` shows the children whose label `keep` (`FnMut(&str) -> bool`) accepts
+///   ([`FormUi::filtered`](egui_mineral::form::FormUi::filtered)).
 /// - `Name(args..) { props, children }`: `Name::new(salt, args..)` with props as builder calls, a
 ///   [`Container`](egui_mineral::form::Container) with children, else a widget; `on: act` sets the action on a
 ///   click. `key: salt` replaces the default salt `<component>-<n>`.
 /// - `Name(bind)`, `Name(bind.field, args..)`: another component on the value or a nested field.
+/// - `match bind.field { Enum::Variant(x) => { .. }, Enum::Unit => { .. }, _ => {} }` on a `nested` enum form
+///   field: a `Variant(x)` arm places fields of the variant's value as `x.field`, other arms place content on
+///   `bind`; arms take no guards.
 /// - `if cond { .. } else { .. }`, `for item in bind.list [divider, remove, reorder, add: label, add_with: expr] { .. }`;
 ///   `add_with` builds the added item (default `Default::default()`) and needs `add`.
 /// - `Custom { |ui, value| response }`: app content; edits through `value` are code edits.

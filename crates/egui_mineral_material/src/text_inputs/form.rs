@@ -20,7 +20,7 @@ use crate::widget::parts;
 
 mod sealed {
     pub trait Sealed {}
-    impl<T> Sealed for egui_mineral::form::Form<'_, T> {}
+    impl<T: egui_mineral::form::FormModel> Sealed for egui_mineral::form::Form<'_, T> {}
 }
 
 /// Shows a core [`Form`](struct@Form) with Material fields ([`FieldWidget`] for each core [`kind`]); sealed. The submit is a
@@ -496,6 +496,9 @@ fn number_field<N: Numeric>(
     if let Some(p) = x.placeholder {
         field = field.placeholder(p);
     }
+    if let Some(rate) = x.scrub {
+        field = field.scrub(rate);
+    }
     ui.mineral(field).into_response()
 }
 
@@ -544,6 +547,7 @@ struct NumberExtras {
     commit: bool,
     suffix: Option<String>,
     placeholder: Option<String>,
+    scrub: Option<egui_mineral::range::ScrubRate>,
 }
 
 #[cfg(feature = "extras")]
@@ -556,6 +560,7 @@ impl NumberExtras {
             commit: f.spec().commits_on_submit(),
             suffix: f.spec().options().suffix.as_ref().map(|s| s.text(ui.i18n())),
             placeholder: placeholder(ui, f, None),
+            scrub: f.spec().options().scrub,
         }
     }
 }
