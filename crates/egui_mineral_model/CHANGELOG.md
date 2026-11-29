@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.15.0](https://github.com/lajosbencz/egui_mineral/releases/tag/egui_mineral_model-v0.15.0) - 2026-11-29
+## [0.16.0](https://github.com/lajosbencz/egui_mineral/releases/tag/egui_mineral_model-v0.16.0) - 2026-11-29
 
 ### Added
 
