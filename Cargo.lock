@@ -1580,7 +1580,7 @@ dependencies = [
 
 [[package]]
 name = "egui_mineral_eframe"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "eframe",
  "egui_mineral",
@@ -1630,7 +1630,7 @@ dependencies = [
 
 [[package]]
 name = "egui_mineral_mcp"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "axum",
  "egui",
