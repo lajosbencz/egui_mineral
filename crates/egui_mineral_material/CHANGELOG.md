@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_material-v0.15.0...egui_mineral_material-v0.16.0) - 2026-11-29
+
+### Added
+
+- *(model)* [**breaking**] toolkit-free egui_mineral_model crate, derive label id patterns
+- *(form)* [**breaking**] port showcases to view!, shared FormUi::value, duplicate placement error
+- *(form)* [**breaking**] view! compile-time form layout macro per kit
+- *(form)* [**breaking**] form containers, field props, KEYS, keyed lists, placeable submit
+- *(form)* [**breaking**] live-edit forms: number options, commit_on_submit/disabled, show_if/enabled_if/section derive, edits, mixed values, filtered fields
+
+### Fixed
+
+- *(form)* view! add_with requires an add label
+
 ## [0.15.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_material-v0.14.0...egui_mineral_material-v0.15.0) - 2026-11-28
 
 ### Added
