@@ -24,8 +24,8 @@ keyed by its fields alone. `#[key_salt(rename = "key")]` on a variant or the typ
 `VisitFields` impls. Use it through `egui_mineral_model::form::Form` (or `egui_mineral::form::Form`), which
 documents the `#[form(..)]` attributes.
 
-`view!` writes form layouts as `component`s expanded to `FormUi` calls at compile time. Use it through a
-stylekit's `view!` (`egui_mineral_material::view!`), which binds the kit and documents the grammar.
+`view!` writes form layouts as `fn`s expanded to `FormUi` calls at compile time. Use it through a stylekit's
+`view!` (`egui_mineral_material::view!`), which binds the kit; `egui_mineral::form` documents the grammar.
 
 `messages!(mod msg = "locales/en-US.ftl")` turns the Fluent catalog at that path (relative to the crate root)
 into a module of typed message ids. Use it through `egui_mineral::i18n::messages`, which documents it.

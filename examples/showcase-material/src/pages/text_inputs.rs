@@ -564,28 +564,28 @@ enum SignupAct {
 }
 
 egui_mineral_material::view! {
-    component SignupForm(f: Signup) -> SignupAct {
-        Row { f.username { stretch, icon_before: ICON_PERSON }, f.email { stretch, icon_before: ICON_EMAIL } },
-        Row { f.password { stretch, icon_before: ICON_LOCK }, f.confirm { stretch } },
-        f.bio,
-        Row { f.role { stretch }, f.topics { stretch } },
-        Row { f.start { stretch }, f.experience { width: 160.0 } },
-        f.terms,
+    fn signup_form(u: Signup) {
+        Row { u.username { cell.stretch, icon_before: ICON_PERSON }, u.email { cell.stretch, icon_before: ICON_EMAIL } },
+        Row { u.password { cell.stretch, icon_before: ICON_LOCK }, u.confirm { cell.stretch } },
+        u.bio,
+        Row { u.role { cell.stretch }, u.topics { cell.stretch } },
+        Row { u.start { cell.stretch }, u.experience { cell.width: 160.0 } },
+        u.terms,
         Row {
-            align: center,
-            FormError { stretch },
+            cell.align: center,
+            FormError { cell.stretch },
             PushButton("Invite") { key: "invite", variant: ButtonVariant::Text, on: SignupAct::Invite },
             PushButton("Reset") { key: "reset", variant: ButtonVariant::Outlined, on: SignupAct::Reset },
             Submit,
         }
     }
 
-    component InviteForm(f: Invite, open: &mut bool) {
+    fn invite_form(i: Invite, open: &mut bool) {
         FormDialog("Invite", open) {
             key: "dialog",
-            f.team,
-            for g in f.guests [divider, remove, reorder, add: "Add guest"] {
-                Row { g.name { stretch }, g.email { stretch } }
+            i.team,
+            for g in i.guests [divider, remove, reorder, append: "Add guest"] {
+                Row { g.name { cell.stretch }, g.email { cell.stretch } }
             }
             Row { Spacer, Submit }
         }
@@ -598,10 +598,9 @@ fn form(ui: &mut MaterialUi<'_>, s: &mut State, shared: &mut Shared) {
         ui.scope(|ui| {
             let width = ui.available_width().min(560.0);
             ui.set_max_width(width);
-            let r = SignupForm::show(
-                ui,
-                Form::new("signup", &mut s.form, &mut s.signup).submit_label("Sign up"),
-            );
+            let r = Form::new("signup", &mut s.form, &mut s.signup)
+                .submit_label("Sign up")
+                .show_with(ui, signup_form);
             if r.submitted {
                 let v = &s.signup;
                 s.form_done = Some(format!(
@@ -614,7 +613,7 @@ fn form(ui: &mut MaterialUi<'_>, s: &mut State, shared: &mut Shared) {
                 ));
                 shared.toast("Signed up");
             }
-            match r.inner {
+            match r.action::<SignupAct>() {
                 Some(SignupAct::Reset) => {
                     s.form.reset();
                     s.signup = Signup::default();
@@ -633,7 +632,7 @@ fn form(ui: &mut MaterialUi<'_>, s: &mut State, shared: &mut Shared) {
                 ui.label(format!("Last sign-up: {done}"));
             }
             let invite = Form::new("invite", &mut s.invite_form, &mut s.invite).submit_label("Send");
-            if InviteForm::show(ui, invite, &mut s.invite_open).submitted {
+            if invite.show_with(ui, |f| invite_form(f, &mut s.invite_open)).submitted {
                 s.invite_open = false;
                 shared.toast(format!("Invited {} guests", s.invite.guests.len()));
             }

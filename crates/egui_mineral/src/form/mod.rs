@@ -40,6 +40,39 @@
 //! ([`Form::submit_control`]) and read [`FormResponse::edits`]; [`FieldSpec::commit_on_submit`] makes typed text
 //! one edit per Enter or focus loss, and [`Form::mixed`] shows fields standing for several differing values.
 //!
+//! # Layout
+//!
+//! Layouts are Rust functions over a [`FormUi`]: [`FormUi::show`] places a field, [`FormUi::within`] a
+//! [`Container`] ([`Row`], [`Column`], kit form grids) sized per child by [`FormUi::cell`], [`FormUi::nested`],
+//! [`FormUi::variant`] and [`FormUi::list_with`] descend, [`FormUi::emit`] hands an action to the caller
+//! ([`FormResponse::action`]). A stylekit's `view!` writes the same calls as a template; each `fn` it declares is a
+//! plain `fn name(f: &mut FormUi<'_, '_, '_, Kit, T>, extra..)`, so templates and hand-written layouts call each
+//! other.
+//!
+//! - `fn name(bind: T, extra: Ty..) { .. }`: `bind` names the value: `&T` in expressions, `bind.field` the
+//!   field's key.
+//! - Items are comma separated, the comma optional after `}` or `;`; props (`name: expr`) and flags (`name`, which
+//!   sets `true`) come first in a block.
+//! - `bind.field { props }`: the field with its [`FieldWidget::Props`] setters. A field placed twice gets the
+//!   occurrence in its widget salt ([`FieldCtx::salt`]).
+//! - `cell.stretch`, `cell.stretch: weight`, `cell.width: points`, `cell.align: top|center|bottom|start|end` on any
+//!   child: its [`Cell`].
+//! - `Row`, `Column` (prop `gap`), `Spacer`, `Section(title)`, `Divider`, `Submit`, `FormError`;
+//!   `Filtered(keep) { .. }` ([`FormUi::filtered`]), `Enabled(cond) { .. }` ([`FormUi::enabled`]).
+//! - `Name(args..) { props, children }`: `Name::new(salt, args..)` with props as builder calls, a [`Container`]
+//!   with children, else a widget; `on: action` emits on a click. `key: salt` replaces the default salt
+//!   `<fn-name>-<n>`.
+//! - `path(bind, args..)`, `path(bind.field, args..)`: a layout fn on the value or a nested field.
+//! - `..bind`: [`FormUi::rest`], the fields not placed yet.
+//! - `let`, `if`, `if let`, `match`, `for` as in Rust, their blocks holding items; expressions see `bind` and run
+//!   before the item borrows the form, so they yield owned values.
+//! - `match bind.field { .. }` on a nested enum field: an arm `Enum::Variant(x)` (or `A(x) | B(x)`) places the
+//!   fields of the active variant's value as `x.field`; guards see `x` as the value; other arms place items on
+//!   `bind`.
+//! - `for item in bind.list [options] { .. }`: [`FormUi::list_with`] with the [`ListControls`] options as builder
+//!   calls (`divider`, `remove`, `reorder`, `append: label`, `make: expr` for the appended item).
+//! - `{ .. }`: Rust statements with `f` as the [`FormUi`], e.g. `{ if cond { f.emit(Act::Go) } }`.
+//!
 //! Forms that arrive as data at runtime (plugin or server forms) use [`DynForm`]: keyed [`DynCell`]s of the core
 //! kinds, driven by the same [`Form`](struct@Form), [`FormState`], validators and kit [`FieldWidget`]s. A kit lists
 //! the kinds it renders in [`DynWidgets::WIDGETS`]; [`DynForm::unsupported`] finds the fields it cannot show.
@@ -65,11 +98,12 @@ pub use dynamic::{DynCell, DynField, DynForm, DynInput, DynRender, DynTable, Dyn
 pub use egui_mineral_model::form::*;
 pub use placement::{Cell, Column, Container, FormRow, LabelSlot, PlaceRender, Placement, Row};
 pub use ui::{
-    FieldCtx, FieldWidget, FormFields, FormKit, FormUi, ListControl, ListItem, SubmitControl, keys_of, show_field,
+    FieldCtx, FieldWidget, FormFields, FormKit, FormKitControls, FormUi, ListControl, ListControls, ListItem,
+    SubmitControl, keys_of, show_field,
 };
 
 /// Returned by [`Form::show_with`].
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 #[non_exhaustive]
 pub struct FormResponse<R = ()> {
     /// Form container.
@@ -86,6 +120,8 @@ pub struct FormResponse<R = ()> {
     pub edits: Vec<FormEdit>,
     /// Response id of each field widget shown, in order; [`Self::field_id`] looks one up.
     pub widgets: Vec<(FieldId, egui::Id)>,
+    /// Last action [`FormUi::emit`] sent this pass; [`Self::action`] reads it typed.
+    pub action: Option<Box<dyn std::any::Any>>,
 }
 
 impl<R> FormResponse<R> {
@@ -100,6 +136,11 @@ impl<R> FormResponse<R> {
     /// Response id of the widget of `field` this pass (focus, scroll to it); `None` for a field not shown.
     pub fn field_id(&self, field: impl Into<FieldId>) -> Option<egui::Id> {
         ui::widget_of(&self.widgets, field.into())
+    }
+
+    /// Last action [`FormUi::emit`] sent this pass, if it is an `A`.
+    pub fn action<A: std::any::Any>(&self) -> Option<&A> {
+        self.action.as_deref()?.downcast_ref()
     }
 }
 
@@ -213,7 +254,7 @@ impl<'a, T: FormModel> Form<'a, T> {
     ) -> FormResponse<R> {
         let rt = ui.rt();
         let locale = self.locale.clone().unwrap_or_else(|| rt.core().i18n().format());
-        let controls = ui::FormControls {
+        let controls = ui::SubmitOptions {
             submit: self.submit,
             label: self.submit_label.take(),
         };
@@ -236,6 +277,7 @@ impl<'a, T: FormModel> Form<'a, T> {
                 edits,
                 submit,
                 control,
+                action,
                 ..
             } = pass;
             let changed = !edits.is_empty();
@@ -258,9 +300,9 @@ impl<'a, T: FormModel> Form<'a, T> {
             let first_invalid = (attempted && !submitted)
                 .then(|| report.first_invalid().cloned())
                 .flatten();
-            (inner, submitted, first_invalid, edits, widgets)
+            (inner, submitted, first_invalid, edits, widgets, action)
         });
-        let (inner, submitted, first_invalid, edits, widgets) = scope.inner;
+        let (inner, submitted, first_invalid, edits, widgets, action) = scope.inner;
         FormResponse {
             response: scope.response,
             inner,
@@ -268,6 +310,7 @@ impl<'a, T: FormModel> Form<'a, T> {
             first_invalid,
             edits,
             widgets,
+            action,
         }
     }
 }

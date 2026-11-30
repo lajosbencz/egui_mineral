@@ -546,7 +546,9 @@ impl FormKit for TestKit {
     fn form_error(ui: &mut MineralUi<'_, Self>, _: &KeyedSalt, _: &str) -> egui::Response {
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
     }
+}
 
+impl FormKitControls for TestKit {
     fn submit(ui: &mut MineralUi<'_, Self>, _: &SubmitControl<'_>) -> egui::Response {
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::click())
     }
@@ -941,4 +943,140 @@ fn row_gives_stretched_children_the_width_left() {
         (stretched - (total - 50.0 - 10.0)).abs() < 1.0,
         "the stretched cell takes the rest after the gap: {stretched} of {total}"
     );
+}
+
+#[derive(Default, Form)]
+struct Lens {
+    flipped: bool,
+    focal: String,
+}
+
+#[derive(Default, Form)]
+struct Shape {
+    width: String,
+}
+
+#[derive(Default, Form)]
+enum PartKind {
+    Lens(Lens),
+    Rectangle(Shape),
+    Ellipse(Shape),
+    #[default]
+    Mirror,
+}
+
+#[derive(Default, Form)]
+struct Part {
+    name: String,
+    #[form(nested)]
+    kind: PartKind,
+    note: String,
+    extra: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+    Named,
+}
+
+crate::__view! {
+    kit = TestKit;
+    core = crate;
+
+    fn lens_form(l: Lens, tag: &str) {
+        l.focal,
+    }
+
+    fn part_form(p: Part, tag: &str) {
+        p.name,
+        let named = !p.name.is_empty();
+        match p.kind {
+            PartKind::Lens(l) if l.flipped => { lens_form(l, tag), l.flipped },
+            PartKind::Lens(l) => lens_form(l, tag),
+            PartKind::Rectangle(s) | PartKind::Ellipse(s) => s.width,
+            _ => {},
+        }
+        if named { p.name }
+        {
+            if f.value().name == "emit" {
+                f.emit(Act::Named);
+            }
+        }
+        ..p
+    }
+}
+
+fn parts(ui: &mut MineralUi<'_, TestKit>, app: &mut (FormState, Part, Option<Act>)) {
+    let (state, value, act) = app;
+    let r = Form::new("p", state, value).show_with(ui, |f| part_form(f, "t"));
+    *act = r.action::<Act>().copied();
+}
+
+fn keys() -> Vec<String> {
+    shown().into_iter().map(|(k, _, _)| k).collect()
+}
+
+#[test]
+fn view_passes_rust_through_and_matches_variants_with_guards_and_or_patterns() {
+    let mut h = harness(parts, (FormState::default(), Part::default(), None));
+    shown();
+    h.run();
+    assert_eq!(
+        keys(),
+        ["p-name", "p-note", "p-extra"],
+        "a unit arm places nothing, `..p` the unplaced fields"
+    );
+    h.state_mut().value.1.kind = PartKind::Lens(Lens::default());
+    h.run();
+    assert_eq!(keys(), ["p-name", "p-kind-lens-focal", "p-note", "p-extra"]);
+    h.state_mut().value.1.kind = PartKind::Lens(Lens {
+        flipped: true,
+        ..Lens::default()
+    });
+    h.run();
+    assert_eq!(
+        keys(),
+        [
+            "p-name",
+            "p-kind-lens-focal",
+            "p-kind-lens-flipped",
+            "p-note",
+            "p-extra"
+        ],
+        "the guard picks the arm"
+    );
+    h.state_mut().value.1.kind = PartKind::Rectangle(Shape::default());
+    h.run();
+    assert_eq!(keys(), ["p-name", "p-kind-rectangle-width", "p-note", "p-extra"]);
+    h.state_mut().value.1.kind = PartKind::Ellipse(Shape::default());
+    h.state_mut().value.1.name = "emit".into();
+    h.run();
+    assert_eq!(
+        keys(),
+        ["p-name", "p-kind-ellipse-width", "p-name-1", "p-note", "p-extra"],
+        "a second placement gets its own salt"
+    );
+    assert_eq!(h.state().value.2, Some(Act::Named), "a Rust block emits through `f`");
+}
+
+// Forms that apply each edit at once need no `FormKitControls`.
+fn settings<K: FormKit>(f: &mut FormUi<'_, '_, '_, K, Probe>) {
+    f.section("general", "General");
+    f.form_error();
+}
+
+#[test]
+fn a_kit_without_controls_places_sections_and_errors() {
+    let mut h = harness(
+        |ui, state: &mut (FormState, Probe)| {
+            let (state, value) = state;
+            Form::new("s", state, value)
+                .submit_control(false)
+                .show_with(ui, settings);
+        },
+        (FormState::default(), Probe::default()),
+    );
+    shown();
+    h.run();
+    assert_eq!(shown(), [("section".into(), "General".into(), false)]);
 }

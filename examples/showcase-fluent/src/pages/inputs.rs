@@ -420,28 +420,28 @@ enum SignupAct {
 }
 
 egui_mineral_fluent::view! {
-    component SignupForm(f: Signup) -> SignupAct {
+    fn signup_form(u: Signup) {
         FormGrid {
-            f.name { icon_before: ICON_PERSON },
-            f.email { icon_before: ICON_MAIL },
-            f.pet,
-            f.start,
+            u.name { icon_before: ICON_PERSON },
+            u.email { icon_before: ICON_MAIL },
+            u.pet,
+            u.start,
         }
-        f.terms,
+        u.terms,
         Row {
-            align: center,
-            FormError { stretch },
+            cell.align: center,
+            FormError { cell.stretch },
             PushButton("Invite") { key: "invite", appearance: ButtonAppearance::Subtle, on: SignupAct::Invite },
             PushButton("Reset") { key: "reset", on: SignupAct::Reset },
             Submit,
         }
     }
 
-    component InviteForm(f: Invite, open: &mut bool) {
+    fn invite_form(i: Invite, open: &mut bool) {
         FormDialog("Invite", open) {
             key: "dialog",
-            f.team,
-            for g in f.guests [divider, remove, reorder, add: "Add guest"] {
+            i.team,
+            for g in i.guests [divider, remove, reorder, append: "Add guest"] {
                 g.name
             }
             Row { Spacer, Submit }
@@ -454,12 +454,11 @@ fn form(ui: &mut FluentUi<'_>, s: &mut State) {
     ui.scope(|ui| {
         let width = ui.available_width().min(560.0);
         ui.set_max_width(width);
-        let r = SignupForm::show(
-            ui,
-            Form::new("signup", &mut s.form, &mut s.signup).submit_label("Sign up"),
-        );
+        let r = Form::new("signup", &mut s.form, &mut s.signup)
+            .submit_label("Sign up")
+            .show_with(ui, signup_form);
         s.signups += usize::from(r.submitted);
-        match r.inner {
+        match r.action::<SignupAct>() {
             Some(SignupAct::Reset) => {
                 s.form.reset();
                 s.signup = Signup::default();
@@ -469,7 +468,7 @@ fn form(ui: &mut FluentUi<'_>, s: &mut State) {
         }
         ui.label(format!("Sign-ups: {}, dirty: {}", s.signups, s.form.is_dirty()));
         let invite = Form::new("invite", &mut s.invite_form, &mut s.invite).submit_label("Send");
-        if InviteForm::show(ui, invite, &mut s.invite_open).submitted {
+        if invite.show_with(ui, |f| invite_form(f, &mut s.invite_open)).submitted {
             s.invite_open = false;
         }
     });

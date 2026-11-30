@@ -74,7 +74,9 @@ impl egui_mineral::form::FormKit for Fluent {
             .show(ui)
             .response
     }
+}
 
+impl egui_mineral::form::FormKitControls for Fluent {
     fn submit(ui: &mut MineralUi<'_, Self>, c: &SubmitControl<'_>) -> egui::Response {
         let label = c.label.map_or_else(|| crate::tr(ui.i18n(), msg::SUBMIT), str::to_owned);
         ui.mineral(

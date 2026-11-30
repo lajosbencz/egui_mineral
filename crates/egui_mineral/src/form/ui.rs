@@ -1,10 +1,10 @@
 use std::any::Any;
 
 use super::{
-    Cell, Container, FieldId, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState, FormEdit, FormKeys,
-    FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey, Placement, Report,
-    ValidateOn, ValidationError, VariantKey, VisitField, VisitFields, VisitList, VisitNested, VisitSection,
-    VisitVariant, nested_context,
+    Cell, Column, Container, FieldId, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState, FormEdit,
+    FormKeys, FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey, Placement,
+    Report, Row, ValidateOn, ValidationError, VariantKey, VisitField, VisitFields, VisitList, VisitNested,
+    VisitSection, VisitVariant, nested_context,
 };
 use crate::{
     semantic::{KeySalt, KeyedSalt, StableId},
@@ -37,7 +37,8 @@ impl<V: FieldInput, Kd: FieldKind<V>> std::fmt::Debug for FieldCtx<'_, V, Kd> {
 }
 
 impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
-    /// Widget salt of the field: the form salt joined with the field path.
+    /// Widget salt of the field: the form salt joined with the field path, and the occurrence `n` from the second
+    /// placement of the field in one pass on.
     pub fn salt(&self) -> KeyedSalt {
         self.salt.clone()
     }
@@ -198,7 +199,12 @@ pub trait FormKit: Sized {
 
     /// Form-level `error` ([`FormUi::form_error`]); kits derive its salt from `form_salt`.
     fn form_error(ui: &mut MineralUi<'_, Self>, form_salt: &KeyedSalt, error: &str) -> egui::Response;
+}
 
+/// Controls a [`FormKit`] draws for forms that submit or edit lists: [`FormUi::submit`], [`FormUi::footer`],
+/// [`FormUi::divider`], [`FormUi::list_control`], [`FormUi::list_with`]. A kit for forms that apply each edit at
+/// once can leave it out.
+pub trait FormKitControls: FormKit {
     /// Submit control ([`FormUi::submit`]); a click submits.
     fn submit(ui: &mut MineralUi<'_, Self>, control: &SubmitControl<'_>) -> egui::Response;
 
@@ -209,7 +215,7 @@ pub trait FormKit: Sized {
     fn list_control(ui: &mut MineralUi<'_, Self>, salt: KeyedSalt, control: ListControl<'_>) -> egui::Response;
 }
 
-/// List change a [`FormKit::list_control`] button applies.
+/// List change a [`FormKitControls::list_control`] button applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ListControl<'a> {
@@ -223,12 +229,72 @@ pub enum ListControl<'a> {
     MoveDown,
 }
 
+/// Controls [`FormUi::list_with`] adds around list items.
+#[must_use]
+pub struct ListControls<'a, U> {
+    divider: bool,
+    remove: bool,
+    reorder: bool,
+    add: Option<(Label, Box<dyn FnMut() -> U + 'a>)>,
+}
+
+crate::kit::opaque_debug!(ListControls<'_, U>);
+
+impl<U> Default for ListControls<'_, U> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<'a, U> ListControls<'a, U> {
+    /// No controls: items only.
+    pub fn new() -> Self {
+        Self {
+            divider: false,
+            remove: false,
+            reorder: false,
+            add: None,
+        }
+    }
+
+    /// Kit divider between items.
+    pub fn divider(mut self, divider: bool) -> Self {
+        self.divider = divider;
+        self
+    }
+
+    /// Remove button per item.
+    pub fn remove(mut self, remove: bool) -> Self {
+        self.remove = remove;
+        self
+    }
+
+    /// Move up and down buttons per item.
+    pub fn reorder(mut self, reorder: bool) -> Self {
+        self.reorder = reorder;
+        self
+    }
+
+    /// Add button labeled `label` after the items, appending what `make` returns.
+    pub fn append_with(mut self, label: impl Into<Label>, make: impl FnMut() -> U + 'a) -> Self {
+        self.add = Some((label.into(), Box::new(make)));
+        self
+    }
+}
+
+impl<'a, U: Default + 'a> ListControls<'a, U> {
+    /// Add button labeled `label` after the items, appending `U::default()`.
+    pub fn append(self, label: impl Into<Label>) -> Self {
+        self.append_with(label, U::default)
+    }
+}
+
 /// Keys of the value `f` places, without naming its type (for generated layout code).
 pub fn keys_of<K, T: FormKeys>(_: &FormUi<'_, '_, '_, K, T>) -> T::Keys {
     T::KEYS
 }
 
-/// Submit control of a form for [`FormKit::submit`].
+/// Submit control of a form for [`FormKitControls::submit`].
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct SubmitControl<'a> {
@@ -314,6 +380,7 @@ struct Collected<K> {
     submit: bool,
     control: Option<bool>,
     heading: Option<Heading<K>>,
+    action: Option<Box<dyn Any>>,
 }
 
 // Section heading placed before the next field shown.
@@ -334,7 +401,7 @@ pub(super) struct Pass<'a, K> {
     pub(super) submit: bool,
     // A submit control was placed, and whether it was clicked.
     pub(super) control: Option<bool>,
-    pub(super) controls: &'a FormControls,
+    pub(super) controls: &'a SubmitOptions,
     pub(super) placement: Option<&'a mut dyn Placement<K>>,
     // Cell of the next placed child.
     pub(super) cell: Cell,
@@ -343,10 +410,11 @@ pub(super) struct Pass<'a, K> {
     pub(super) heading: Option<Heading<K>>,
     // Headings set so far; `FormUi::rest` drops one its own fields left waiting.
     pub(super) sections: usize,
+    pub(super) action: Option<Box<dyn Any>>,
 }
 
 // Form options the submit control and error read.
-pub(super) struct FormControls {
+pub(super) struct SubmitOptions {
     pub(super) submit: bool,
     pub(super) label: Option<String>,
 }
@@ -357,7 +425,7 @@ impl<'a, K> Pass<'a, K> {
         state: &'a mut FormState,
         report: &'a Report,
         mixed: &'a [FieldPath],
-        controls: &'a FormControls,
+        controls: &'a SubmitOptions,
     ) -> Self {
         Self {
             control: None,
@@ -376,6 +444,7 @@ impl<'a, K> Pass<'a, K> {
             disabled: false,
             heading: None,
             sections: 0,
+            action: None,
         }
     }
 
@@ -411,6 +480,7 @@ impl<'a, K> Pass<'a, K> {
             disabled: self.disabled,
             heading: self.heading.take(),
             sections: self.sections,
+            action: self.action.take(),
         }
     }
 
@@ -422,6 +492,7 @@ impl<'a, K> Pass<'a, K> {
             submit: self.submit,
             control: self.control,
             heading: self.heading,
+            action: self.action,
         }
     }
 
@@ -430,6 +501,7 @@ impl<'a, K> Pass<'a, K> {
         self.widgets = c.widgets;
         self.edits = c.edits;
         self.heading = c.heading;
+        self.action = c.action;
         self.submit |= c.submit;
         if let Some(clicked) = c.control {
             self.control = Some(self.control.unwrap_or(false) | clicked);
@@ -495,16 +567,20 @@ impl<'a, K> Pass<'a, K> {
             self.fields.filter(path);
             return self.hidden(ui, path);
         }
-        if !self.fields.show(path) {
-            crate::kit::sanitize::report(format_args!("form field {path:?} shown twice in one pass"));
-        }
+        self.fields.show(path);
+        // A field placed again this pass gets its own widget salt; state and rules stay shared.
+        let occurrence = self.widgets.iter().filter(|(f, _)| *f == path.id()).count();
+        let salt = match occurrence {
+            0 => self.salt.join(path.salt()),
+            n => self.salt.join(path.salt()).child(n),
+        };
         self.flush(ui);
         let supporting = spec.supporting_label().and_then(|l| l.optional(i18n));
         let required = self.report.is_required(path);
         let cell = std::mem::take(&mut self.cell);
         let state = self.state.field_mut(path);
         let mut ctx = FieldCtx {
-            salt: self.salt.join(path.salt()),
+            salt,
             spec,
             label: &label,
             supporting: supporting.as_deref(),
@@ -572,7 +648,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         self.pass.salt
     }
 
-    /// Response id of the widget of field `key` (focus, scroll to it); `None` until it is shown this pass.
+    /// Response id of the first widget of field `key` (focus, scroll to it); `None` until it is shown this pass.
     pub fn field_id(&self, key: impl KeyName<Owner = T>) -> Option<egui::Id> {
         widget_of(&self.pass.widgets, self.path(key).id())
     }
@@ -625,6 +701,12 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         if !self.placed.contains(&index) {
             self.placed.push(index);
         }
+    }
+
+    /// Sends `action` to the caller of [`Form::show_with`](super::Form::show_with), read with
+    /// [`FormResponse::action`](super::FormResponse::action); the last one of a pass wins.
+    pub fn emit<A: Any>(&mut self, action: A) {
+        self.pass.action = Some(Box::new(action));
     }
 
     /// Sizes the next child this places (field, content or container) in its container.
@@ -784,6 +866,57 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         }
     }
 
+    /// [`Self::list`] with the kit's `controls` ([`FormKitControls::list_control`], [`FormKitControls::divider`]); item controls go
+    /// after the item's content in a [`Row`](super::Row).
+    pub fn list_with<U: FormModel>(
+        &mut self,
+        key: ListKey<T, U>,
+        controls: ListControls<'_, U>,
+        mut add: impl FnMut(&mut FormUi<'_, '_, '_, K, U>, &mut ListItem),
+    ) where
+        K: FormKitControls,
+    {
+        let ListControls {
+            divider,
+            remove,
+            reorder,
+            add: append,
+        } = controls;
+        self.list(key, |f, item| {
+            if divider && item.index() > 0 {
+                f.divider();
+            }
+            if !remove && !reorder {
+                add(f, item);
+                return;
+            }
+            let row = f.salt("item").id_salt();
+            f.within(Row::new(row), |f| {
+                f.cell(Cell::new().stretch(1.0));
+                f.within(Column::new(), |f| add(f, item));
+                if reorder {
+                    if item.index() > 0 && f.list_control("move-up", ListControl::MoveUp).clicked() {
+                        item.move_to(item.index().saturating_sub(1));
+                    }
+                    let last = item.index().saturating_add(1) >= item.count();
+                    if !last && f.list_control("move-down", ListControl::MoveDown).clicked() {
+                        item.move_to(item.index().saturating_add(1));
+                    }
+                }
+                if remove && f.list_control("remove", ListControl::Remove).clicked() {
+                    item.remove();
+                }
+            });
+        });
+        if let Some((label, mut make)) = append {
+            let label = label.text(self.ui.i18n());
+            let part = format!("{}-add", key.name());
+            if self.list_control(part, ListControl::Add(&label)).clicked() {
+                self.insert(key, usize::MAX, make());
+            }
+        }
+    }
+
     /// Inserts `item` at `index` (clamped to the length) of list `key`, as a user edit
     /// ([`FormEdit::Inserted`]), e.g. from an add button.
     pub fn insert<U>(&mut self, key: ListKey<T, U>, index: usize, item: U) {
@@ -882,7 +1015,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     /// of the pass. Left out under [`Form::submit_control`](struct@super::Form)`(false)`.
     pub fn submit(&mut self) -> Option<egui::Response>
     where
-        K: FormKit,
+        K: FormKitControls,
     {
         if !self.pass.controls.submit {
             return None;
@@ -892,7 +1025,9 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             label: self.pass.controls.label.as_deref(),
             enabled: !self.pass.state.submitting(),
         };
-        let r = self.pass.place(self.ui, FormRow::Full, |ui, _| K::submit(ui, &control));
+        let r = self.pass.place(self.ui, FormRow::Full, |ui, _| {
+            <K as FormKitControls>::submit(ui, &control)
+        });
         self.pass.control = Some(self.pass.control.unwrap_or(false) | r.clicked());
         Some(r)
     }
@@ -910,10 +1045,10 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         )
     }
 
-    /// Kit's divider ([`FormKit::divider`]).
+    /// Kit's divider ([`FormKitControls::divider`]).
     pub fn divider(&mut self) -> egui::Response
     where
-        K: FormKit,
+        K: FormKitControls,
     {
         self.pass.place(self.ui, FormRow::Full, |ui, _| K::divider(ui))
     }
@@ -922,7 +1057,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     /// [`ListItem::remove`] or [`Self::insert`].
     pub fn list_control(&mut self, part: impl KeySalt + egui::AsIdSalt, control: ListControl<'_>) -> egui::Response
     where
-        K: FormKit,
+        K: FormKitControls,
     {
         let salt = self.salt(part);
         self.pass
@@ -932,7 +1067,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     /// [`Self::form_error`] then [`Self::submit`], as a kit's `show` ends a form.
     pub fn footer(&mut self)
     where
-        K: FormKit,
+        K: FormKitControls,
     {
         self.form_error();
         self.submit();
@@ -965,6 +1100,14 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         let r = add(self);
         self.pass.disabled = outer;
         r
+    }
+
+    /// Empty child taking the width left in a [`Row`](super::Row), or what a pending [`Self::cell`] sets.
+    pub fn spacer(&mut self) -> egui::Response {
+        if self.pass.cell == Cell::new() {
+            self.pass.cell = Cell::new().stretch(1.0);
+        }
+        self.content(|ui, _| ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover()))
     }
 
     /// App content spanning the container that reads or edits the value; edits through it are code edits.

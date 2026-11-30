@@ -1,6 +1,6 @@
 use egui_kittest::kittest::Queryable as _;
 use egui_mineral_material::{
-    egui_mineral::form::{Form, FormState},
+    egui_mineral::form::{Form, FormState, FormUi},
     prelude::*,
 };
 
@@ -28,17 +28,17 @@ enum Act {
 }
 
 egui_mineral_material::view! {
-    component MemberRow(m: Member) {
-        Row { m.name { stretch } }
+    fn member_row(m: Member) {
+        Row { m.name { cell.stretch } }
     }
 
-    component TeamForm(t: Team) -> Act {
-        Row { t.title { stretch, prefix: "#" }, t.public },
-        for m in t.members [remove, reorder, add: "Add member"] {
-            MemberRow(m)
+    fn team_form(t: Team) {
+        Row { t.title { cell.stretch, prefix: "#" }, t.public },
+        for m in t.members [remove, reorder, append: "Add member"] {
+            member_row(m)
         }
         Row {
-            FormError { stretch },
+            FormError { cell.stretch },
             PushButton("Cancel") { key: "cancel", on: Act::Cancel },
             Submit,
         }
@@ -52,8 +52,8 @@ fn team() -> Harness<'static, State> {
         SCREEN,
         (FormState::default(), Team::default(), None, false),
         |ui, (state, value, act, submitted)| {
-            let r = TeamForm::show(ui, Form::new("team", state, value));
-            *act = act.or(r.inner);
+            let r = Form::new("team", state, value).show_with(ui, team_form);
+            *act = act.or(r.action().copied());
             *submitted |= r.submitted;
         },
     )
@@ -124,17 +124,17 @@ struct Profile {
 }
 
 egui_mineral_material::view! {
-    component ProfileForm(p: Profile, note: &str) {
+    fn profile_form(p: Profile, note: &str) {
         Column {
             gap: 4.0,
             p.advanced,
             if p.advanced {
-                MemberRow(p.lead)
+                member_row(p.lead)
             } else {
-                Custom { |ui, value: &mut Profile| ui.label(format!("{note} {}", value.tags.len())) }
+                { f.content(|ui, value| ui.label(format!("{note} {}", value.tags.len()))); }
             }
             Divider,
-            for t in p.tags [divider, add: "Add tag", add_with: Member { name: "new".into() }] {
+            for t in p.tags [divider, append: "Add tag", make: || Member { name: "new".into() }] {
                 t.name
             }
             Row { Spacer, Submit }
@@ -148,7 +148,7 @@ fn view_branches_nest_and_add_with_a_value() {
         SCREEN,
         (FormState::default(), Profile::default()),
         |ui, (state, value)| {
-            ProfileForm::show(ui, Form::new("p", state, value), "tags");
+            Form::new("p", state, value).show_with(ui, |f| profile_form(f, "tags"));
         },
     );
     assert!(
@@ -172,11 +172,16 @@ fn view_branches_nest_and_add_with_a_value() {
     );
 }
 
+// Hand-written layout, placed from `view!` like a generated one.
+fn title_only(f: &mut FormUi<'_, '_, '_, Material, Team>) {
+    f.show(Team::KEYS.title);
+}
+
 egui_mineral_material::view! {
-    component TeamDialog(t: Team, open: &mut bool) {
+    fn team_dialog(t: Team, open: &mut bool) {
         FormDialog("Team", open) {
             key: "dialog",
-            t.title,
+            title_only(t),
             Row { Spacer, Submit }
         }
     }
@@ -188,7 +193,7 @@ fn view_form_dialog_submits_inside_and_closes_on_dismissal() {
         SCREEN,
         (FormState::default(), Team::default(), true, false),
         |ui, (state, value, open, submitted)| {
-            let r = TeamDialog::show(ui, Form::new("team", state, value), open);
+            let r = Form::new("team", state, value).show_with(ui, |f| team_dialog(f, open));
             if r.submitted {
                 *open = false;
                 *submitted = true;
@@ -242,7 +247,7 @@ struct Checkout {
 }
 
 egui_mineral_material::view! {
-    component CheckoutForm(c: Checkout, query: String) {
+    fn checkout_form(c: Checkout, query: String) {
         Filtered(|label: &str| label.contains(query.as_str())) { c.note },
         match c.payment {
             Payment::Card(card) => { card.number },
@@ -265,7 +270,7 @@ fn view_matches_enum_variants_and_filters_fields() {
             String::new(),
         ),
         |ui, (state, value, query)| {
-            CheckoutForm::show(ui, Form::new("chk", state, value), query.clone());
+            Form::new("chk", state, value).show_with(ui, |f| checkout_form(f, query.clone()));
         },
     );
     h.run();
@@ -291,7 +296,7 @@ fn view_matches_enum_variants_and_filters_fields() {
 }
 
 egui_mineral_material::view! {
-    component LockedNote(c: Checkout, locked: bool) {
+    fn locked_note(c: Checkout, locked: bool) {
         Enabled(!locked) { c.note },
     }
 }
@@ -309,7 +314,7 @@ fn view_enabled_greys_out_its_children() {
             true,
         ),
         |ui, (state, value, locked)| {
-            LockedNote::show(ui, Form::new("chk", state, value), *locked);
+            Form::new("chk", state, value).show_with(ui, |f| locked_note(f, *locked));
         },
     );
     h.run();

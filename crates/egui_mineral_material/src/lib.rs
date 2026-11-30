@@ -185,8 +185,9 @@ egui_mineral::i18n::messages!(
     inherit = [egui_mineral::core_messages, egui_mineral::model_messages]
 );
 
-/// Compile-time form layout: `component`s that place a `#[derive(Form)]` value's fields with this kit, expanded
-/// to plain [`FormUi`](egui_mineral::form::FormUi) calls.
+/// Compile-time form layout: `fn`s that place a `#[derive(Form)]` value's fields with this kit, expanded to plain
+/// [`FormUi`](egui_mineral::form::FormUi) calls; [`egui_mineral::form`](egui_mineral::form#layout) documents the
+/// grammar.
 ///
 /// ```
 /// use egui_mineral::form::{Form, FormState};
@@ -214,20 +215,20 @@ egui_mineral::i18n::messages!(
 /// }
 ///
 /// egui_mineral_material::view! {
-///     component MemberRow(m: Member) {
-///         Row { m.name { stretch } }
+///     fn member_row(m: Member) {
+///         Row { m.name { cell.stretch } }
 ///     }
 ///
-///     pub component TeamForm(t: Team) -> Act {
-///         Row { t.title { stretch, prefix: "#" }, t.public },
+///     pub fn team_form(t: Team) {
+///         Row { t.title { cell.stretch, prefix: "#" }, t.public },
 ///         if !t.title.is_empty() {
 ///             Section("Crew"),
 ///         }
-///         for m in t.members [divider, remove, reorder, add: "Add member"] {
-///             MemberRow(m)
+///         for m in t.members [divider, remove, reorder, append: "Add member"] {
+///             member_row(m)
 ///         }
 ///         Row {
-///             FormError { stretch },
+///             FormError { cell.stretch },
 ///             PushButton("Cancel") { on: Act::Cancel },
 ///             Submit,
 ///         }
@@ -235,48 +236,9 @@ egui_mineral::i18n::messages!(
 /// }
 ///
 /// fn team(ui: &mut MaterialUi<'_>, state: &mut FormState, team: &mut Team) {
-///     let r = TeamForm::show(ui, Form::new("team", state, team));
-///     if r.submitted || r.inner == Some(Act::Cancel) {
+///     let r = Form::new("team", state, team).show_with(ui, team_form);
+///     if r.submitted || r.action() == Some(&Act::Cancel) {
 ///         // close
-///     }
-/// }
-/// ```
-///
-/// - `component Name(bind: T, extra: Ty..) -> Act { .. }`: a unit type with `show(ui, Form<T>, extra..)` returning
-///   [`FormResponse`](egui_mineral::form::FormResponse)`<Option<Act>>`, and `place(f, act, extra..)` for nesting.
-///   `bind` names the value: `&T` in expressions, `bind.field` the field's key.
-/// - Items are comma separated, the comma optional after `}`; props (`name: expr`) and flags (`name`) first.
-/// - `bind.field { props }`: the field with its [`FieldWidget::Props`](egui_mineral::form::FieldWidget::Props)
-///   setters, a flag sets `true`.
-/// - Layout props on any child: `stretch` (or `stretch: weight`), `width: points`, `align: top|center|bottom|start|end`.
-/// - `Row`, `Column` (props `gap`), `Spacer`, `Section(title)`, `Divider`, `Submit`, `FormError`;
-///   `Filtered(keep) { .. }` shows the children whose label `keep` (`FnMut(&str) -> bool`) accepts
-///   ([`FormUi::filtered`](egui_mineral::form::FormUi::filtered)); `Enabled(cond) { .. }` greys out the children
-///   while `cond` is `false` ([`FormUi::enabled`](egui_mineral::form::FormUi::enabled)).
-/// - `Name(args..) { props, children }`: `Name::new(salt, args..)` with props as builder calls, a
-///   [`Container`](egui_mineral::form::Container) with children, else a widget; `on: act` sets the action on a
-///   click. `key: salt` replaces the default salt `<component>-<n>`.
-/// - `Name(bind)`, `Name(bind.field, args..)`: another component on the value or a nested field.
-/// - `match bind.field { Enum::Variant(x) => { .. }, Enum::Unit => { .. }, _ => {} }` on a `nested` enum form
-///   field: a `Variant(x)` arm places fields of the variant's value as `x.field`, other arms place content on
-///   `bind`; arms take no guards.
-/// - `if cond { .. } else { .. }`, `for item in bind.list [divider, remove, reorder, add: label, add_with: expr] { .. }`;
-///   `add_with` builds the added item (default `Default::default()`) and needs `add`.
-/// - `Custom { |ui, value| response }`: app content; edits through `value` are code edits.
-/// - A field is placed at most once per component, once per branch of an `if`:
-///
-/// ```compile_fail
-/// use egui_mineral_material::prelude::*;
-///
-/// #[derive(Default, egui_mineral::form::Form)]
-/// struct Login {
-///     user: String,
-/// }
-///
-/// egui_mineral_material::view! {
-///     component Twice(l: Login) {
-///         l.user,
-///         l.user,
 ///     }
 /// }
 /// ```

@@ -74,7 +74,9 @@ impl egui_mineral::form::FormKit for Material {
         let color = ui.tokens().role(m::ERROR_SUPPORTING_COLOR);
         parts::type_label(ui, error, m::SUPPORTING_FONT, color, 0)
     }
+}
 
+impl egui_mineral::form::FormKitControls for Material {
     fn submit(ui: &mut MineralUi<'_, Self>, c: &SubmitControl<'_>) -> egui::Response {
         let label = c.label.map_or_else(|| crate::tr(ui.i18n(), msg::SUBMIT), str::to_owned);
         ui.mineral(PushButton::new(c.form_salt.child("submit"), label).disabled(!c.enabled))
