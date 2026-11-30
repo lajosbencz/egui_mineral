@@ -490,7 +490,11 @@ impl Popup {
         let last = Toggled::load(&ctx, key);
         let kept = last.open && last.pass.is_some_and(|p| p + 1 >= pass);
         let mut open = kept != trigger.clicked();
-        // Stored before `add` runs, so its `set_toggled` wins.
+        let request = request_key(self.salt);
+        if let Some(requested) = ToggleRequest::load(&ctx, request).0 {
+            open = requested;
+            ToggleRequest(None).store(&ctx, request);
+        }
         Toggled { open, pass: Some(pass) }.store(&ctx, key);
         let out = self.show(rt, trigger, &mut open, add);
         if !open {
@@ -499,11 +503,10 @@ impl Popup {
         out
     }
 
-    /// Opens or closes the [`Self::show_toggled`] popup named `id_salt` of `trigger`, e.g. from its content after
-    /// a choice.
-    pub fn set_toggled(ctx: &egui::Context, trigger: Id, id_salt: impl Into<KeyedSalt>, open: bool) {
-        let pass = Some(ctx.cumulative_pass_nr());
-        Toggled { open, pass }.store(ctx, toggled_key(trigger, id_salt.into().id_salt()));
+    /// Opens or closes the [`Self::show_toggled`] popup named `id_salt` on its next show, from anywhere: its
+    /// content after a choice, a shortcut, app code that never sees the trigger.
+    pub fn set_toggled(ctx: &egui::Context, id_salt: impl Into<KeyedSalt>, open: bool) {
+        ToggleRequest(Some(open)).store(ctx, request_key(id_salt.into().id_salt()));
     }
 }
 
@@ -514,6 +517,15 @@ struct Toggled {
 }
 
 impl TempState for Toggled {}
+
+#[derive(Clone, Copy, Default)]
+struct ToggleRequest(Option<bool>);
+
+impl TempState for ToggleRequest {}
+
+fn request_key(salt: Salt) -> Id {
+    Id::unique(("mineral::popup-request", salt))
+}
 
 fn toggled_key(trigger: Id, salt: Salt) -> Id {
     trigger.with_salt(egui::IdSalt::new(salt)).with("mineral::popup-open")
@@ -679,7 +691,7 @@ mod tests {
                 let close = s.close;
                 let out = popup.show_toggled(ui.rt(), &trigger, |ui, _| {
                     if close {
-                        Popup::set_toggled(ui.ctx(), trigger.id, "popup", false);
+                        Popup::set_toggled(ui.ctx(), "popup", false);
                     }
                 });
                 s.open = out.is_open();
@@ -711,6 +723,10 @@ mod tests {
         h.step();
         h.step();
         assert!(!h.state().value.open, "content closes it");
+        h.state_mut().value.close = false;
+        Popup::set_toggled(&h.ctx, "popup", true);
+        h.step();
+        assert!(h.state().value.open, "code without the trigger opens it");
     }
 
     #[test]
