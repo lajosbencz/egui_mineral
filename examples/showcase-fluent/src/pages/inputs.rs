@@ -458,7 +458,7 @@ fn form(ui: &mut FluentUi<'_>, s: &mut State) {
             .submit_label("Sign up")
             .show_with(ui, signup_form);
         s.signups += usize::from(r.submitted);
-        match r.action::<SignupAct>() {
+        match r.action.as_deref().and_then(|a| a.downcast_ref::<SignupAct>()) {
             Some(SignupAct::Reset) => {
                 s.form.reset();
                 s.signup = Signup::default();

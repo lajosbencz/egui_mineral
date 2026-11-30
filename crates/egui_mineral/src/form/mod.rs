@@ -120,7 +120,7 @@ pub struct FormResponse<R = ()> {
     pub edits: Vec<FormEdit>,
     /// Response id of each field widget shown, in order; [`Self::field_id`] looks one up.
     pub widgets: Vec<(FieldId, egui::Id)>,
-    /// Last action [`FormUi::emit`] sent this pass; [`Self::action`] reads it typed.
+    /// Last action [`FormUi::emit`] sent this pass: `r.action.as_deref().and_then(|a| a.downcast_ref::<Act>())`.
     pub action: Option<Box<dyn std::any::Any>>,
 }
 
@@ -136,11 +136,6 @@ impl<R> FormResponse<R> {
     /// Response id of the widget of `field` this pass (focus, scroll to it); `None` for a field not shown.
     pub fn field_id(&self, field: impl Into<FieldId>) -> Option<egui::Id> {
         ui::widget_of(&self.widgets, field.into())
-    }
-
-    /// Last action [`FormUi::emit`] sent this pass, if it is an `A`.
-    pub fn action<A: std::any::Any>(&self) -> Option<&A> {
-        self.action.as_deref()?.downcast_ref()
     }
 }
 

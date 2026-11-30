@@ -53,7 +53,7 @@ fn team() -> Harness<'static, State> {
         (FormState::default(), Team::default(), None, false),
         |ui, (state, value, act, submitted)| {
             let r = Form::new("team", state, value).show_with(ui, team_form);
-            *act = act.or(r.action().copied());
+            *act = act.or(r.action.as_deref().and_then(|a| a.downcast_ref::<Act>()).copied());
             *submitted |= r.submitted;
         },
     )

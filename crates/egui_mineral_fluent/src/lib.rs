@@ -208,7 +208,7 @@ egui_mineral::i18n::messages!(
 ///
 /// fn team(ui: &mut FluentUi<'_>, state: &mut FormState, team: &mut Team) {
 ///     let r = Form::new("team", state, team).show_with(ui, team_form);
-///     if r.submitted || r.action() == Some(&Act::Cancel) {
+///     if r.submitted || r.action.as_deref().and_then(|a| a.downcast_ref::<Act>()) == Some(&Act::Cancel) {
 ///         // close
 ///     }
 /// }

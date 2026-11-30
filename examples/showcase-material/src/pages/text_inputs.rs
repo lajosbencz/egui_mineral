@@ -613,7 +613,7 @@ fn form(ui: &mut MaterialUi<'_>, s: &mut State, shared: &mut Shared) {
                 ));
                 shared.toast("Signed up");
             }
-            match r.action::<SignupAct>() {
+            match r.action.as_deref().and_then(|a| a.downcast_ref::<SignupAct>()) {
                 Some(SignupAct::Reset) => {
                     s.form.reset();
                     s.signup = Signup::default();

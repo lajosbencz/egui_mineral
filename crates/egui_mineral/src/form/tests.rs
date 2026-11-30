@@ -1009,7 +1009,7 @@ crate::__view! {
 fn parts(ui: &mut MineralUi<'_, TestKit>, app: &mut (FormState, Part, Option<Act>)) {
     let (state, value, act) = app;
     let r = Form::new("p", state, value).show_with(ui, |f| part_form(f, "t"));
-    *act = r.action::<Act>().copied();
+    *act = r.action.as_deref().and_then(|a| a.downcast_ref::<Act>()).copied();
 }
 
 fn keys() -> Vec<String> {
