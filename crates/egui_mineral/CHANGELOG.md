@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral-v0.18.0...egui_mineral-v0.19.0) - 2026-11-30
+
+### Added
+
+- *(overlay)* [**breaking**] Popup::set_toggled takes the popup salt, opening a toggled popup without its trigger
+- *(form)* [**breaking**] view! is a thin template over plain FormUi layout fns; FormKit splits off FormKitControls
+
+### Other
+
+- *(form)* FormResponse::action field is the only action API, downcast at the call site
+
 ## [0.18.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral-v0.17.0...egui_mineral-v0.18.0) - 2026-11-29
 
 ### Added
