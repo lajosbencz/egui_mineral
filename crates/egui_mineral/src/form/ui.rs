@@ -985,6 +985,14 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         }
     }
 
+    /// Ends the container's row in progress, e.g. of a [`Table`](super::Table); a no-op in containers without
+    /// rows.
+    pub fn end_row(&mut self) {
+        if let Some(p) = self.pass.placement.as_deref_mut() {
+            p.end_row(self.ui);
+        }
+    }
+
     /// Sizes the next child this places (field, content or container) in its container.
     pub fn cell(&mut self, cell: Cell) -> &mut Self {
         self.pass.cell = cell;
@@ -1129,6 +1137,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     /// order before the moves ([`egui::Rect::NOTHING`] for an item that placed nothing), e.g. for drag targets.
     /// Items of a keyed list (`#[form(list, key = ..)]`, [`ListKey::keyed`]) keep their state, focus and drafts
     /// when the app re-sorts them, e.g. on every edit.
+    /// Each item ends the container's row ([`Self::end_row`]): one [`Table`](super::Table) row per item.
     pub fn list<U: FormModel>(
         &mut self,
         key: ListKey<T, U>,
@@ -1159,6 +1168,9 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
                 },
                 &mut item,
             );
+            if let Some(p) = self.pass.placement.as_deref_mut() {
+                p.end_row(self.ui);
+            }
             let row = self.pass.placed_rect.take();
             rows.push(row.unwrap_or(egui::Rect::NOTHING));
             self.pass.placed_rect = match (outer, row) {
@@ -1255,9 +1267,13 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
                 f.cell(Cell::new().span(usize::MAX));
                 f.divider();
             }
-            if cells || (!remove && !reorder) {
+            if cells {
                 add(f, item);
                 controls(f, item);
+                return;
+            }
+            if !remove && !reorder {
+                add(f, item);
                 return;
             }
             let row = f.salt("item").id_salt();

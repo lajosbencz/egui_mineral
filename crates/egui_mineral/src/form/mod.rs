@@ -67,7 +67,7 @@
 //! - `cell.stretch`, `cell.stretch: weight`, `cell.width: points`, `cell.align: top|center|bottom|start|end` on any
 //!   child: its [`Cell`].
 //! - `Row`, `Column` (props `gap`, `label_slot: Own|External`), `Row(label)` under a [`FormUi::labelled`] label,
-//!   `Buttons` (a [`Row`] aligned to the end), `Table(headings..)`, `Spacer`, `Section(title)` (a heading; with children, [`FormUi::section_with`]),
+//!   `Buttons` (a [`Row`] aligned to the end), `Table` (props `headings: [..]`, `columns: n`; headings default to the first row's field labels), `Spacer`, `Section(title)` (a heading; with children, [`FormUi::section_with`]),
 //!   `Text(text)`, `Note(text)` ([`FormUi::text`]), `Divider`, `Submit`, `FormError`; `Filtered(keep) { .. }`
 //!   ([`FormUi::filtered`]), `Enabled(cond) { .. }` ([`FormUi::enabled`]).
 //! - `Name(args..) { props, children }`: `Name::new(salt, args..)` with props as builder calls, a [`Container`]
@@ -85,7 +85,7 @@
 //! - `for x in p.list [options] { .. }`, `for (x, item) in ..`: [`FormUi::list_with`] with the [`ListControls`]
 //!   options as builder calls (`divider`, `remove`, `reorder`, `cells`, `append: label`, `make: expr` for the
 //!   appended item, `.label(ListAction::Add, "..")`); `item` is the [`ListItem`]. `for .. in p.list [..] => rows`
-//!   binds the row rects for the items after it.
+//!   binds the row rects for the items after it, `=> *place` assigns them.
 //! - `{ .. }`: Rust statements with `f` as the [`FormUi`] and `actions` as the `Vec<A>`, e.g.
 //!   `{ if cond { actions.push(Act::Go) } }`.
 //!

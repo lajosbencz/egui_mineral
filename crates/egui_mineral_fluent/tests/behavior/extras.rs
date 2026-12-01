@@ -396,7 +396,7 @@ fn form_grid_labels_a_row_once_and_tables_align_columns() {
                         });
                     });
                 });
-                f.within(Table::new("t", ["Px", "Py"]), |f| {
+                f.within(Table::new("t").headings(["Px", "Py"]), |f| {
                     f.show(Export::KEYS.x);
                     f.show(Export::KEYS.y);
                 });

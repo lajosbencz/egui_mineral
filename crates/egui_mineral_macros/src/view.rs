@@ -87,8 +87,8 @@ enum Node {
         pat: Pat,
         // `(x, item)` of a list: the `ListItem` handle.
         handle: Option<Ident>,
-        // `=> rows` of a list: binds its row rects.
-        rows: Option<Ident>,
+        // `=> rows` of a list: a local bound to its row rects, or a place they are assigned to (`=> *rects`).
+        rows: Option<Box<Expr>>,
         source: ForSource,
         body: Vec<Item>,
     },
@@ -577,7 +577,9 @@ impl Parser<'_> {
             ForSource::Expr(Box::new(Expr::parse_without_eager_brace(input)?))
         };
         let rows = match &source {
-            ForSource::List { .. } if input.parse::<Option<Token![=>]>>()?.is_some() => Some(input.parse::<Ident>()?),
+            ForSource::List { .. } if input.parse::<Option<Token![=>]>>()?.is_some() => {
+                Some(Box::new(Expr::parse_without_eager_brace(input)?))
+            }
             _ => None,
         };
         // A list item binds the item's fields, and optionally its `ListItem` handle.
@@ -752,9 +754,14 @@ impl Gen<'_> {
                 ForSource::List { field, opts } => {
                     let (item, _) = list_pattern(pat)?;
                     let list = self.list(bind, &item, handle.as_ref(), field, opts, body)?;
-                    Ok(rows
-                        .as_ref()
-                        .map_or_else(|| quote!(#list;), |rows| quote!(let #rows = #list;)))
+                    Ok(match rows.as_deref() {
+                        None => quote!(#list;),
+                        Some(Expr::Path(p)) if p.qself.is_none() && p.path.get_ident().is_some() => {
+                            quote!(let #p = #list;)
+                        }
+                        // A place outside the form value, written as is.
+                        Some(place) => quote!(#place = #list;),
+                    })
                 }
                 ForSource::Expr(e) => {
                     let e = self.val(bind, e);
@@ -1078,7 +1085,13 @@ impl Gen<'_> {
                 quote!(#f.within(#core::form::Row::new(#salt.id_salt()) #(#calls)*, |#f| { #f.spacer(); #body });)
             }
             "Table" => {
-                quote!(#f.within(#core::form::Table::new(#salt.id_salt(), [#(#args),*]) #(#calls)*, |#f| { #body });)
+                if !args.is_empty() {
+                    return Err(Error::new(
+                        name.span(),
+                        "`Table` takes no arguments: headings come from the first row's fields or `headings: [..]`",
+                    ));
+                }
+                quote!(#f.within(#core::form::Table::new(#salt.id_salt()) #(#calls)*, |#f| { #body });)
             }
             "Spacer" => quote!(#f.spacer();),
             "Section" => {
@@ -1478,6 +1491,10 @@ mod tests {
         assert_eq!(
             error("fn a(bind p: T) { p.x { cell.width } }"),
             "`cell.width` takes a value"
+        );
+        assert_eq!(
+            error("fn a(bind p: T) { Table(\"A\") { p.x } }"),
+            "`Table` takes no arguments: headings come from the first row's fields or `headings: [..]`"
         );
     }
 

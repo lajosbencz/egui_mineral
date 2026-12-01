@@ -1303,7 +1303,7 @@ fn a_table_fills_rows_in_column_order() {
         move |ui, (state, value): &mut (FormState, Order)| {
             let seen = seen.clone();
             Form::new("o", state, value).show_with(ui, |f| {
-                f.within(Table::new("t", ["A", "B"]), |f| {
+                f.within(Table::new("t").headings(["A", "B"]), |f| {
                     for w in [10.0, 30.0, 20.0, 5.0] {
                         let r = f.content(|ui, _| ui.allocate_response(egui::vec2(w, 8.0), egui::Sense::hover()));
                         seen.borrow_mut().push(r.rect);
@@ -1339,7 +1339,11 @@ fn a_table_spans_cells_and_spaces_its_rows() {
         move |ui, (state, value): &mut (FormState, Order)| {
             let seen = seen.clone();
             Form::new("o", state, value).show_with(ui, |f| {
-                let table = Table::new("t", ["A", "B", "C"]).gap(4.0).row_gap(3.0).heading_gap(9.0);
+                let table = Table::new("t")
+                    .headings(["A", "B", "C"])
+                    .gap(4.0)
+                    .row_gap(3.0)
+                    .heading_gap(9.0);
                 let seen_cells = seen.clone();
                 let t = f.within(table, |f| {
                     let seen = seen_cells;
@@ -1690,7 +1694,7 @@ fn a_list_reports_rows_of_fields_inside_filtered_and_tables() {
         |ui, (state, value, rows): &mut (FormState, Order, Vec<egui::Rect>)| {
             Form::new("o", state, value).show_with(ui, |f| {
                 f.filtered(&mut |_| true, |f| {
-                    f.within(Table::new("t", ["Qty"]), |f| {
+                    f.within(Table::new("t"), |f| {
                         *rows = f.list(Order::KEYS.items, |f, _| f.rest());
                     });
                 });
@@ -1712,4 +1716,78 @@ fn a_list_reports_rows_of_fields_inside_filtered_and_tables() {
         rows.len() == 2 && rows.iter().all(|r| *r != egui::Rect::NOTHING) && rows[1].top() > rows[0].top(),
         "fields count toward their row: {rows:?}"
     );
+}
+
+#[test]
+fn a_table_takes_headings_from_its_first_row_and_rows_from_list_items() {
+    // (items shown, table rect, row rects)
+    type App = (FormState, Order, egui::Rect, Vec<egui::Rect>);
+    let mut h = harness(
+        |ui, (state, value, table, rows): &mut App| {
+            Form::new("o", state, value).show_with(ui, |f| {
+                *table = f
+                    .within(Table::new("t").row_gap(2.0).heading_gap(5.0), |f| {
+                        *rows = f.list(Order::KEYS.items, |f, _| f.rest());
+                    })
+                    .rect;
+            });
+        },
+        (
+            FormState::default(),
+            Order {
+                main_item: Item { qty: 1 },
+                items: vec![Item { qty: 1 }, Item { qty: 2 }],
+            },
+            egui::Rect::NOTHING,
+            Vec::new(),
+        ),
+    );
+    h.run();
+    h.run();
+    let (table, rows) = (h.state().value.2, h.state().value.3.clone());
+    // TestKit headings are 10 high.
+    assert!(
+        (rows[0].top() - table.top() - 10.0 - 5.0).abs() < 0.5,
+        "the field label heads: {rows:?}"
+    );
+    assert!(rows[1].top() > rows[0].top(), "one row per item: {rows:?}");
+
+    h.state_mut().value.1.items.clear();
+    h.run();
+    h.run();
+    let table = h.state().value.2;
+    assert!(table.height() >= 10.0, "an empty list keeps its headings: {table:?}");
+}
+
+#[test]
+fn a_table_with_a_column_count_breaks_rows_itself() {
+    let mut h = harness(
+        |ui, (state, value, seen): &mut (FormState, Order, Vec<egui::Rect>)| {
+            seen.clear();
+            Form::new("o", state, value).show_with(ui, |f| {
+                f.within(Table::new("t").columns(2), |f| {
+                    for _ in 0..4 {
+                        let r = f.content(|ui, _| ui.allocate_response(egui::vec2(10.0, 8.0), egui::Sense::hover()));
+                        seen.push(r.rect);
+                    }
+                });
+            });
+        },
+        (
+            FormState::default(),
+            Order {
+                main_item: Item { qty: 1 },
+                items: Vec::new(),
+            },
+            Vec::new(),
+        ),
+    );
+    h.run();
+    h.run();
+    let r = h.state().value.2.clone();
+    assert!(
+        (r[0].top() - r[1].top()).abs() < 0.5 && r[2].top() > r[0].bottom(),
+        "{r:?}"
+    );
+    assert!((r[0].left() - r[2].left()).abs() < 0.5, "{r:?}");
 }

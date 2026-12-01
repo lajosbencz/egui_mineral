@@ -329,17 +329,16 @@ fn view_enabled_greys_out_its_children() {
 
 egui_mineral_fluent::view! {
     fn crew_table(bind t: Team, rects: &mut Vec<egui::Rect>) {
-        Table("Name", "Up", "Down", "Remove") {
+        Table {
             for m in t.members [
                 cells,
                 reorder,
                 remove,
                 .label(egui_mineral::form::ListAction::Remove, "Drop"),
                 .tooltip(egui_mineral::form::ListAction::Remove, "Drop the member"),
-            ] => rows {
+            ] => *rects {
                 m.name
             }
-            { rects.clone_from(&rows); }
         }
     }
 }
@@ -375,8 +374,13 @@ fn view_list_controls_as_table_cells_report_row_rects() {
         "Drop",
         "a two-argument builder"
     );
+    assert!(
+        h.query_all_by_label("Name")
+            .any(|n| n.rect().bottom() <= name.top() && (n.rect().left() - name.left()).abs() < 1.0),
+        "the field label heads its column"
+    );
     let rects = h.state().value.2.clone();
-    assert_eq!(rects.len(), 2, "`=> rows` binds the row rects");
+    assert_eq!(rects.len(), 2, "`=> *rects` assigns the row rects");
     assert!(
         rects[0].intersects(name) && rects[0].contains_rect(drop) && rects[1].top() >= rects[0].bottom(),
         "the field and its controls: {rects:?} {name:?}"

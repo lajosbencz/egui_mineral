@@ -126,6 +126,9 @@ pub trait Placement<K> {
         cell: Cell,
         render: PlaceRender<'_, K>,
     ) -> egui::Response;
+
+    /// Ends the row in progress, e.g. a [`Table`] row; placements without rows ignore it.
+    fn end_row(&mut self, _ui: &mut MineralUi<'_, K>) {}
 }
 
 /// Box of form content, shown with [`FormUi::within`](super::FormUi::within): it opens its `Ui` and lays out
@@ -335,32 +338,46 @@ impl<K> Placement<K> for ColumnPlacement {
 }
 
 /// Grid of columns under their headings: children fill it row by row, one cell each, and show their labels only
-/// as names ([`LabelSlot::External`]). A column is as wide as its widest cell of the previous pass, a
-/// [`Cell::width`] or, with a [`Cell::stretch`] child, a share of the width left by weight. Cells align to the
-/// top. The first show discards to measure.
+/// as names ([`LabelSlot::External`]). A row ends at [`FormUi::end_row`](super::FormUi::end_row) (each item of a
+/// [`ListControls::cells`](super::ListControls::cells) list) or after [`Self::columns`] cells. Headings are
+/// [`Self::headings`], else the labels of the first row's fields. A column is as wide as its widest cell of the
+/// previous pass, a [`Cell::width`] or, with a [`Cell::stretch`] child, a share of the width left by weight.
+/// Cells align to the top. The first show discards to measure.
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct Table {
     id_salt: Id,
-    columns: Vec<Label>,
+    headings: Option<Vec<Label>>,
+    columns: Option<usize>,
     gap: Option<f32>,
     row_gap: Option<f32>,
     heading_gap: Option<f32>,
 }
 
 impl Table {
-    /// `id_salt` keys the measured widths; `columns` are the headings, in reading order.
-    pub fn new(
-        id_salt: impl std::hash::Hash + std::fmt::Debug,
-        columns: impl IntoIterator<Item = impl Into<Label>>,
-    ) -> Self {
+    /// `id_salt` keys the measured columns; stable across passes.
+    pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
         Self {
             id_salt: Id::unique(id_salt),
-            columns: columns.into_iter().map(Into::into).collect(),
+            headings: None,
+            columns: None,
             gap: None,
             row_gap: None,
             heading_gap: None,
         }
+    }
+
+    /// Column headings in reading order instead of the first row's field labels; also the column count.
+    pub fn headings(mut self, headings: impl IntoIterator<Item = impl Into<Label>>) -> Self {
+        self.headings = Some(headings.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Cells per row: a row ends after `columns` cells without [`FormUi::end_row`](super::FormUi::end_row);
+    /// default the [`Self::headings`] count, else rows end only there.
+    pub const fn columns(mut self, columns: usize) -> Self {
+        self.columns = Some(columns);
+        self
     }
 
     /// Space between columns; default the style's horizontal item spacing.
@@ -382,11 +399,12 @@ impl Table {
     }
 }
 
-// Per column of the previous pass: widest unstretched cell and largest stretch weight.
+// Per column of the previous pass: widest unstretched cell, largest stretch weight and the first row's field label.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct TableMemo {
     widths: Vec<f32>,
     weights: Vec<f32>,
+    labels: Vec<String>,
 }
 
 impl crate::kit::state::TempState for TableMemo {}
@@ -403,6 +421,10 @@ struct TablePlacement {
     row_gap: f32,
     // Gap after the row in progress while it is the heading row.
     heading_gap: Option<f32>,
+    // Cells per row; `None` ends rows only at `end_row`.
+    per_row: Option<usize>,
+    // Body rows ended so far; `None` while placing the headings.
+    rows: Option<usize>,
     now: TableMemo,
 }
 
@@ -410,11 +432,26 @@ impl TablePlacement {
     fn cell<K>(
         &mut self,
         ui: &mut MineralUi<'_, K>,
+        row: FormRow<'_>,
         cell: Cell,
         render: impl FnOnce(&mut MineralUi<'_, K>, LabelSlot) -> egui::Response,
     ) -> egui::Response {
         let c = self.column;
         let span = cell.column_span().min(self.columns.len().saturating_sub(c)).max(1);
+        if self.rows == Some(0) {
+            if self.now.labels.len() < c + span {
+                self.now.labels.resize(c + span, String::new());
+            }
+            if let (
+                FormRow::Field {
+                    label, inline: false, ..
+                },
+                Some(l),
+            ) = (row, self.now.labels.get_mut(c))
+            {
+                label.clone_into(l);
+            }
+        }
         let (offset, width) = self.columns.get(c).copied().unwrap_or((0.0, 0.0));
         let spanned = span > 1;
         let stretched = cell.width.is_none() && cell.stretch > 0.0;
@@ -440,9 +477,9 @@ impl TablePlacement {
         }
         let r = render(&mut rt.ui(&mut child), LabelSlot::External);
         let used = child.min_rect();
-        if self.now.widths.len() <= c {
-            self.now.widths.resize(c + 1, 0.0);
-            self.now.weights.resize(c + 1, 0.0);
+        if self.now.widths.len() < c + span {
+            self.now.widths.resize(c + span, 0.0);
+            self.now.weights.resize(c + span, 0.0);
         }
         // A spanning cell sizes no single column.
         if let (false, Some(w), Some(weight)) = (spanned, self.now.widths.get_mut(c), self.now.weights.get_mut(c)) {
@@ -454,14 +491,14 @@ impl TablePlacement {
         }
         self.height = self.height.max(used.height());
         self.column += span;
-        if self.column >= self.columns.len() {
-            self.end_row();
+        if self.per_row.is_some_and(|n| self.column >= n) {
+            self.close_row();
         }
         r
     }
 
     // Rows are placed by hand so the gaps are the table's; `finish` allocates them at once.
-    fn end_row(&mut self) {
+    fn close_row(&mut self) {
         if self.column == 0 {
             return;
         }
@@ -469,10 +506,13 @@ impl TablePlacement {
         self.top = self.bottom + self.heading_gap.take().unwrap_or(self.row_gap);
         self.height = 0.0;
         self.column = 0;
+        if let Some(rows) = &mut self.rows {
+            *rows += 1;
+        }
     }
 
     fn finish(&mut self, ui: &mut egui::Ui, top: f32) {
-        self.end_row();
+        self.close_row();
         ui.allocate_rect(
             Rect::from_x_y_ranges(self.span, top..=self.bottom.max(top)),
             Sense::hover(),
@@ -493,7 +533,16 @@ impl<K: FormKit> Container<K> for Table {
         let gap = self.gap.unwrap_or(ui.spacing().item_spacing.x);
         let row_gap = self.row_gap.unwrap_or(ui.spacing().item_spacing.y);
         let area = ui.available_rect_before_wrap();
-        let count = self.columns.len().max(1);
+        let headings: Vec<String> = match &self.headings {
+            Some(h) => h.iter().map(|l| l.text(ui.i18n())).collect(),
+            None => last.as_ref().map_or_else(Vec::new, |m| m.labels.clone()),
+        };
+        let per_row = self.columns.or_else(|| self.headings.as_ref().map(Vec::len));
+        let count = per_row
+            .or_else(|| last.as_ref().map(|m| m.widths.len()))
+            .unwrap_or(0)
+            .max(headings.len())
+            .max(1);
         #[expect(clippy::cast_precision_loss, reason = "column counts are small")]
         let gaps = gap * (count - 1) as f32;
         let widths: Vec<f32> = match &last {
@@ -527,7 +576,6 @@ impl<K: FormKit> Container<K> for Table {
                 c
             })
             .collect();
-        let headings: Vec<String> = self.columns.iter().map(|l| l.text(ui.i18n())).collect();
         let heading_gap = self.heading_gap.unwrap_or(row_gap);
         let out = ui.scope(|ui| {
             let top = ui.cursor().top();
@@ -539,14 +587,29 @@ impl<K: FormKit> Container<K> for Table {
                 height: 0.0,
                 bottom: top,
                 row_gap,
-                heading_gap: Some(heading_gap),
+                heading_gap: None,
+                per_row,
+                rows: None,
                 now: TableMemo::default(),
             };
-            for heading in &headings {
-                place.cell(ui, Cell::new(), |ui, _| K::text(ui, heading, TextRole::Heading));
+            if headings.iter().any(|h| !h.is_empty()) {
+                place.heading_gap = Some(heading_gap);
+                for heading in &headings {
+                    place.cell(ui, FormRow::Full, Cell::new(), |ui, _| {
+                        K::text(ui, heading, TextRole::Heading)
+                    });
+                }
+                place.close_row();
             }
+            place.rows = Some(0);
             body(ui, &mut place);
             place.finish(ui, top);
+            // An empty body keeps the last headings.
+            if place.rows == Some(0)
+                && let Some(m) = &last
+            {
+                place.now.labels.clone_from(&m.labels);
+            }
             place.now
         });
         let now = out.inner;
@@ -562,10 +625,14 @@ impl<K> Placement<K> for TablePlacement {
     fn place(
         &mut self,
         ui: &mut MineralUi<'_, K>,
-        _row: FormRow<'_>,
+        row: FormRow<'_>,
         cell: Cell,
         render: PlaceRender<'_, K>,
     ) -> egui::Response {
-        self.cell(ui, cell, render)
+        self.cell(ui, row, cell, render)
+    }
+
+    fn end_row(&mut self, _ui: &mut MineralUi<'_, K>) {
+        self.close_row();
     }
 }
