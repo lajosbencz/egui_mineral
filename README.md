@@ -46,51 +46,58 @@ Possible savings over a default build, uncompressed WASM ([how-to](docs/size.md)
 ## Quickstart
 
 ```sh
-cargo add eframe@0.37
-cargo add egui_mineral_material
+cargo add egui_mineral_material egui_mineral_eframe
 ```
 
-```rust
-use std::sync::Arc;
+A form from a struct: labels, validation, the submit button and the agent-readable semantic tree come from the
+derive.
 
-use eframe::egui;
+```rust,no_run
+use egui_mineral_eframe::{EframeApp, MineralApp, eframe};
 use egui_mineral_material::prelude::*;
 
+#[derive(Default, Form)]
+struct Signup {
+    #[form(required)]
+    name: String,
+    #[form(label = "Send me updates")]
+    updates: bool,
+}
+
+#[derive(Default)]
 struct App {
-    rt: Arc<Rt>,
-    clicks: u32,
+    form: FormState,
+    signup: Signup,
+    welcome: Option<String>,
 }
 
-impl App {
-    /// Fails when a catalog does not parse.
-    fn new(ctx: &egui::Context) -> Result<Self, InitError> {
-        let rt = Runtime::new(ctx, Material::default())?;
-        Ok(Self { rt, clicks: 0 })
-    }
-}
-
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // Disjoint field borrows; the `Arc` is not cloned per frame.
-        let rt = &self.rt;
-        let clicks = &mut self.clicks;
-        rt.pass(ui, |ui| {
-            let label = format!("Clicked {clicks} times");
-            if ui.mineral(PushButton::new("counter", label).variant(ButtonVariant::Filled)).clicked() {
-                *clicks += 1;
-            }
-        });
+impl MineralApp<Material> for App {
+    fn ui(&mut self, ui: &mut MaterialUi<'_>, _frame: &mut eframe::Frame) {
+        let r = Form::new("signup", &mut self.form, &mut self.signup).show(ui, |f| f.rest());
+        if r.submitted {
+            self.welcome = Some(format!("Welcome, {}!", self.signup.name));
+        }
+        if let Some(welcome) = &self.welcome {
+            ui.label(welcome);
+        }
     }
 }
 
 fn main() -> eframe::Result {
     eframe::run_native(
-        "app",
+        "signup",
         eframe::NativeOptions::default(),
-        Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx)?))),
+        Box::new(|cc| {
+            let rt = Runtime::new(&cc.egui_ctx, Material::default())?;
+            Ok(Box::new(EframeApp::new(rt, App::default())))
+        }),
     )
 }
 ```
+
+Swap `Material` for `egui_mineral_fluent`'s `Fluent` and the same app is Fluent 2. Without the adapter, an
+`eframe::App` runs [`Runtime::pass`](https://docs.rs/egui_mineral/latest/egui_mineral/runtime/struct.Runtime.html#method.pass)
+itself.
 
 Stylekits already forward the core's [features]. A minimal build turns the defaults off and lists what it needs:
 

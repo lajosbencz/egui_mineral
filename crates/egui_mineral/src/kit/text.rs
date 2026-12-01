@@ -1,5 +1,36 @@
 //! Text editing shared by stylekits: the frameless editor inside a kit's text input chrome and the edit session
 //! of its bound value.
+//!
+//! A kit's text field paints its chrome and hands editing, masking, Enter-to-submit, IME and the buffered draft
+//! to [`BareEdit`] and [`TextSession`]. A real widget keeps the [`EditBuffer`] as its `MineralWidget::State` and
+//! reports a semantic node; the editing itself is this:
+//!
+//! ```
+//! use egui::{Color32, FontId, Sense, Stroke, StrokeKind, TextFormat, vec2};
+//! use egui_mineral::edit::EditBuffer;
+//! use egui_mineral::kit::text::{BareEdit, SessionOutcome, TextSession};
+//! use egui_mineral::runtime::Stylekit;
+//! use egui_mineral::widget::MineralUi;
+//!
+//! fn text_field<K: Stylekit>(
+//!     ui: &mut MineralUi<'_, K>,
+//!     value: &mut String,
+//!     buffer: &mut EditBuffer<String>,
+//!     password: bool,
+//! ) -> SessionOutcome {
+//!     let id = ui.make_persistent_id("name").with("edit");
+//!     // Buffered: Enter or focus loss commits the draft, Escape discards it.
+//!     let session = TextSession::begin(ui.ctx(), id, true, true, value, buffer);
+//!     let (rect, _) = ui.allocate_exact_size(vec2(240.0, 32.0), Sense::hover());
+//!     ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0, Color32::GRAY), StrokeKind::Inside);
+//!     let format = TextFormat::simple(FontId::proportional(14.0), Color32::WHITE);
+//!     let mut edit = BareEdit::new(id, rect.shrink2(vec2(8.0, 6.0)), format, Color32::DARK_BLUE)
+//!         .mask(password)
+//!         .session(&session)
+//!         .show(ui, session.text(value, buffer), |e| e);
+//!     session.end(&mut edit, false, value, buffer)
+//! }
+//! ```
 
 use std::sync::Arc;
 

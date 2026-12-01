@@ -41,5 +41,9 @@ x11 = ["eframe/x11"]
 egui_mineral.workspace = true
 eframe.workspace = true
 
+[dev-dependencies]
+# README quickstart doctest.
+egui_mineral_material = { workspace = true, features = ["bundled-icons"] }
+
 [lints]
 workspace = true

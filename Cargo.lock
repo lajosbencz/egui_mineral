@@ -1607,6 +1607,7 @@ version = "0.21.0"
 dependencies = [
  "eframe",
  "egui_mineral",
+ "egui_mineral_material",
 ]
 
 [[package]]

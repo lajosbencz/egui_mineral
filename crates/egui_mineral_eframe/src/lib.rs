@@ -167,3 +167,8 @@ mod tests {
         assert_eq!(app.rt().core().global_style(), GlobalStyle::Kit);
     }
 }
+
+// The workspace README's quickstart, compiled.
+#[cfg(all(doctest, not(target_arch = "wasm32")))]
+#[doc = include_str!("../../../README.md")]
+struct ReadmeQuickstart;
