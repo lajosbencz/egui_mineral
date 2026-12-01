@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_material-v0.19.0...egui_mineral_material-v0.20.0) - 2026-12-01
+
+### Added
+
+- *(form)* [**breaking**] view! tree grammar with typed actions, events, labelled rows, tables, set and layouts over no value
+
 ## [0.19.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_material-v0.18.0...egui_mineral_material-v0.19.0) - 2026-11-30
 
 ### Added
