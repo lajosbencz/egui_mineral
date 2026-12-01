@@ -13,9 +13,16 @@ pr_labels = ["release"]
 
 [changelog]
 protect_breaking_commits = true
-# release-plz default plus the commit body and one `Migration:` line per `BREAKING CHANGE:` footer.
+# release-plz default plus the changed commit scopes, the commit body and one `Migration:` line per
+# `BREAKING CHANGE:` footer.
 body = '''
 ## [{{ version }}]{%- if release_link -%}({{ release_link }}){% endif %} - {{ timestamp | date(format="%Y-%m-%d") }}
+{%- set_global scopes = [] %}
+{%- for commit in commits %}{% if commit.scope %}{% set_global scopes = scopes | concat(with=commit.scope) %}{% endif %}{% endfor %}
+{%- if scopes | length > 0 %}
+
+Changed: {% for scope in scopes | unique | sort %}`{{ scope }}`{% if not loop.last %}, {% endif %}{% endfor %}. Everything else is unchanged.
+{%- endif %}
 {% for group, commits in commits | group_by(attribute="group") %}
 ### {{ group | upper_first }}
 
