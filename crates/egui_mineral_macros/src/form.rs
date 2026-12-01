@@ -327,7 +327,7 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
     let spec_fn = format_ident!("__form_spec_{}", raw);
     // A bare name is a core kind; a path names an app kind.
     let kd = match &a.kind {
-        Some(k) if k.get_ident().is_some() => quote!(#form::kind::#k),
+        Some(k) if k.get_ident().is_some_and(|k| BUILTIN_KINDS.iter().any(|b| k == b)) => quote!(#form::kind::#k),
         Some(k) => quote!(#k),
         None => quote!(<#fty as #form::FieldInput>::Kind),
     };
@@ -380,16 +380,10 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         }
         None => (quote!(), quote!(spec_with(Self::#spec_fn))),
     };
-    let disabled = a.enabled_if.as_ref().map(|e| {
-        let holds = match cx.context {
-            Some(cty) => {
-                let context = Ident::new("context", Span::call_site());
-                quote_spanned!(e.span()=> { let __cond: fn(&#ty, &#cty) -> bool = #e; __cond(self, #context) })
-            }
-            None => cx.condition(e, &quote!(self)),
-        };
-        quote!(.disabled(!(#holds)))
-    });
+    let disabled = a
+        .enabled_if
+        .as_ref()
+        .map(|e| quote_spanned!(e.span()=> .disabled(!{ #e })));
     out.specs.push(quote! {
         #[doc(hidden)]
         fn #spec_fn(&self #context_param) -> #form::FieldSpec<#fty, #kd> {
@@ -470,7 +464,7 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
             out.bounds.push(quote!(__V: #form::VisitList<#ty, #item>));
         }
     }
-    guard(out, cx, &a);
+    guard(out, cx, &a, ident);
     if let Some(title) = &a.section {
         if let Some((_, body)) = out.arms.last_mut() {
             *body = quote_spanned!(title.span()=>
@@ -486,47 +480,56 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
     Ok(())
 }
 
-// Adds the field's `show_if` to its key.
-fn guard(out: &mut Out, cx: &Ctx<'_>, a: &FieldAttrs) {
+// Kinds `kind = Name` resolves in the model's `kind` module; other names are app paths.
+const BUILTIN_KINDS: [&str; 8] = [
+    "Text",
+    "Check",
+    "Switch",
+    "Pick",
+    "MultiPick",
+    "Date",
+    "Number",
+    "Slider",
+];
+
+// Adds the field's `show_if` to its key, through a method holding the expression with `self` and `context`.
+fn guard(out: &mut Out, cx: &Ctx<'_>, a: &FieldAttrs, ident: &Ident) {
     let (Some(e), Some(key)) = (&a.show_if, out.keys.last_mut()) else {
         return;
     };
+    let method = format_ident!("__show_if_{}", ident.to_string().trim_start_matches("r#"));
+    let s = &cx.s;
     let init = &key.init;
-    key.init = if cx.context.is_some() {
-        let (s, c) = (&cx.s, &cx.c);
-        let holds = cx.condition(e, &quote!(#s));
-        quote_spanned!(e.span()=> #init.show_if_in_context(|#s, #c| #holds))
+    key.init = if let Some(cty) = cx.context {
+        let c = &cx.c;
+        let context = Ident::new("context", Span::call_site());
+        out.specs.push(quote_spanned!(e.span()=>
+            #[doc(hidden)]
+            #[allow(clippy::unused_self)]
+            fn #method(&self, #context: &#cty) -> bool { #e }
+        ));
+        quote_spanned!(e.span()=> #init.show_if_in_context(|#s, #c| {
+            #c.downcast_ref::<#cty>().is_some_and(|#c| Self::#method(#s, #c))
+        }))
     } else {
-        quote_spanned!(e.span()=> #init.show_if(#e))
+        out.specs.push(quote_spanned!(e.span()=>
+            #[doc(hidden)]
+            #[allow(clippy::unused_self)]
+            fn #method(&self) -> bool { #e }
+        ));
+        quote_spanned!(e.span()=> #init.show_if(Self::#method))
     };
 }
 
 impl Ctx<'_> {
-    // Condition `e` on `value`, as a `bool` expression; with a context, on `c: &dyn Any` as well, failing when it
-    // is not the declared type.
-    fn condition(&self, e: &Expr, value: &TokenStream2) -> TokenStream2 {
-        let (c, ty) = (&self.c, &self.ty);
-        self.context.map_or_else(
-            || quote_spanned!(e.span()=> { let __cond: fn(&#ty) -> bool = #e; __cond(#value) }),
-            |cx| {
-                quote_spanned!(e.span()=> {
-                    let __cond: fn(&#ty, &#cx) -> bool = #e;
-                    #c.downcast_ref::<#cx>().is_some_and(|#c| __cond(#value, #c))
-                })
-            },
-        )
-    }
-
-    // Condition `e` inside `validate`, on the context of the `Validation`.
+    // Condition `e` inside `validate`, with `self` and the `Validation` context as `context`.
     fn validated(&self, e: &Expr) -> TokenStream2 {
-        let (v, c, ty) = (&self.v, &self.c, &self.ty);
+        let v = &self.v;
         self.context.map_or_else(
-            || quote_spanned!(e.span()=> { let __cond: fn(&#ty) -> bool = #e; __cond(self) }),
+            || quote_spanned!(e.span()=> #e),
             |cx| {
-                quote_spanned!(e.span()=> {
-                    let __cond: fn(&#ty, &#cx) -> bool = #e;
-                    #v.context().is_some_and(|#c| __cond(self, #c))
-                })
+                let context = Ident::new("context", Span::call_site());
+                quote_spanned!(e.span()=> #v.context().is_some_and(|#context: &#cx| #e))
             },
         )
     }

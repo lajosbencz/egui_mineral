@@ -7,6 +7,7 @@ use super::{
     VisitSection, VisitVariant, nested_context,
 };
 use crate::{
+    i18n::DirectionExt as _,
     semantic::{KeySalt, KeyedSalt, StableId},
     widget::MineralUi,
 };
@@ -25,6 +26,7 @@ pub struct FieldCtx<'a, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kin
     refresh: bool,
     changed: bool,
     submit: bool,
+    pending: bool,
     slot: LabelSlot,
     // Inside `FormUi::enabled(false, ..)`.
     group_disabled: bool,
@@ -133,6 +135,12 @@ impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
         self.submit = true;
     }
 
+    /// Call while the input holds typed text not yet written to the value
+    /// ([`FieldSpec::commit_on_submit`]); read by the app as [`FormResponse::pending`](super::FormResponse::pending).
+    pub fn pending(&mut self) {
+        self.pending = true;
+    }
+
     /// Error to display: only after the field was touched or a submit was attempted.
     pub fn visible_error(&self) -> Option<&ValidationError> {
         self.state.visible_error()
@@ -146,6 +154,12 @@ pub trait FieldWidget<Kd: FieldKind<V>, V: FieldInput>: Sized {
 
     /// Shows the input in `ui` dressed by `props` and reports edits through `field`.
     fn show(ui: &mut MineralUi<'_, Self>, field: &mut FieldCtx<'_, V, Kd>, props: &Self::Props) -> egui::Response;
+
+    /// Label drawn beside the control (a check box), not in a placement's label column
+    /// ([`FormRow::Field::inline`]); default `false`.
+    fn inline_label(_spec: &FieldSpec<V, Kd>) -> bool {
+        false
+    }
 }
 
 /// [`FieldWidget::show`] with default props, e.g. a [`DynTable`](super::DynTable) entry.
@@ -199,6 +213,82 @@ pub trait FormKit: Sized {
 
     /// Form-level `error` ([`FormUi::form_error`]); kits derive its salt from `form_salt`.
     fn form_error(ui: &mut MineralUi<'_, Self>, form_salt: &KeyedSalt, error: &str) -> egui::Response;
+
+    /// `text` in the style of `role` ([`FormUi::text`], [`FormUi::labelled`], [`Table`](super::Table) headings);
+    /// default egui labels, weak for [`TextRole::Note`].
+    fn text(ui: &mut MineralUi<'_, Self>, text: &str, role: TextRole) -> egui::Response {
+        match role {
+            TextRole::Note => ui.label(egui::RichText::new(text).weak()),
+            TextRole::Body | TextRole::Label => ui.label(text),
+        }
+    }
+}
+
+/// Style of a line of form text ([`FormKit::text`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TextRole {
+    /// Running text.
+    Body,
+    /// Secondary text, e.g. a hint.
+    Note,
+    /// Name of a group of controls or a column.
+    Label,
+}
+
+/// What a layout fn returns into its caller's actions: `()` for none, `Vec<A>` for its own `A`s.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not forwarded as `{A}` actions",
+    label = "returns actions this layout does not take",
+    note = "declare the actions with `-> {A}` on the calling layout, or map them with `call(..) => map`"
+)]
+pub trait IntoActions<A> {
+    /// Appends the actions to `out`.
+    fn into_actions(self, out: &mut Vec<A>);
+}
+
+impl<A> IntoActions<A> for () {
+    fn into_actions(self, _: &mut Vec<A>) {}
+}
+
+impl<T> IntoActions<T> for Vec<T> {
+    fn into_actions(mut self, out: &mut Vec<T>) {
+        out.append(&mut self);
+    }
+}
+
+/// `add` on a [`FormUi`] over no value in `ui`, outside any form: rows, tables, text and widgets laid out as in a
+/// form, e.g. a `view!` layout without `bind`. `id_salt` salts its children.
+pub fn layout<K, R>(
+    ui: &mut MineralUi<'_, K>,
+    id_salt: impl Into<KeyedSalt>,
+    add: impl FnOnce(&mut FormUi<'_, '_, '_, K, ()>) -> R,
+) -> R {
+    let salt = id_salt.into();
+    let (mut state, report, options) = (
+        FormState::default(),
+        Report::default(),
+        SubmitOptions {
+            submit: false,
+            label: None,
+        },
+    );
+    let mut pass = Pass::new(&salt, &mut state, &report, &[], &options);
+    let mut unit = ();
+    add(&mut FormUi {
+        ui,
+        pass: &mut pass,
+        value: &mut unit,
+        context: &(),
+        prefix: None,
+        placed: Vec::new(),
+    })
+}
+
+/// [`FormUi::rest`] as a function item, e.g. `form.show_with(ui, form::rest)`: a method path keeps the lifetimes of
+/// its impl and fails the closure bound.
+pub fn rest<K, T: FormFields<K>>(f: &mut FormUi<'_, '_, '_, K, T>) {
+    f.rest();
 }
 
 /// Controls a [`FormKit`] draws for forms that submit or edit lists: [`FormUi::submit`], [`FormUi::footer`],
@@ -380,7 +470,7 @@ struct Collected<K> {
     submit: bool,
     control: Option<bool>,
     heading: Option<Heading<K>>,
-    action: Option<Box<dyn Any>>,
+    pending: Option<FieldPath>,
 }
 
 // Section heading placed before the next field shown.
@@ -410,7 +500,8 @@ pub(super) struct Pass<'a, K> {
     pub(super) heading: Option<Heading<K>>,
     // Headings set so far; `FormUi::rest` drops one its own fields left waiting.
     pub(super) sections: usize,
-    pub(super) action: Option<Box<dyn Any>>,
+    // Field holding typed text not yet written to the value.
+    pub(super) pending: Option<FieldPath>,
 }
 
 // Form options the submit control and error read.
@@ -444,7 +535,7 @@ impl<'a, K> Pass<'a, K> {
             disabled: false,
             heading: None,
             sections: 0,
-            action: None,
+            pending: None,
         }
     }
 
@@ -480,7 +571,7 @@ impl<'a, K> Pass<'a, K> {
             disabled: self.disabled,
             heading: self.heading.take(),
             sections: self.sections,
-            action: self.action.take(),
+            pending: self.pending.take(),
         }
     }
 
@@ -492,7 +583,7 @@ impl<'a, K> Pass<'a, K> {
             submit: self.submit,
             control: self.control,
             heading: self.heading,
-            action: self.action,
+            pending: self.pending,
         }
     }
 
@@ -501,7 +592,7 @@ impl<'a, K> Pass<'a, K> {
         self.widgets = c.widgets;
         self.edits = c.edits;
         self.heading = c.heading;
-        self.action = c.action;
+        self.pending = c.pending;
         self.submit |= c.submit;
         if let Some(clicked) = c.control {
             self.control = Some(self.control.unwrap_or(false) | clicked);
@@ -559,6 +650,7 @@ impl<'a, K> Pass<'a, K> {
         path: &FieldPath,
         spec: &FieldSpec<V, Kd>,
         value: &mut V,
+        inline: bool,
         render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
     ) -> egui::Response {
         let i18n = ui.i18n();
@@ -591,12 +683,14 @@ impl<'a, K> Pass<'a, K> {
             refresh: false,
             changed: false,
             submit: false,
+            pending: false,
             slot: LabelSlot::Own,
             group_disabled: self.disabled,
         };
         let row = FormRow::Field {
             label: &label,
             required,
+            inline,
         };
         let disabled = self.disabled;
         let response = match self.placement.as_deref_mut() {
@@ -619,6 +713,9 @@ impl<'a, K> Pass<'a, K> {
             self.edits.push(FormEdit::Field(path.clone()));
         }
         self.submit |= ctx.submit;
+        if ctx.pending {
+            self.pending = Some(path.clone());
+        }
         response
     }
 }
@@ -703,12 +800,6 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         }
     }
 
-    /// Sends `action` to the caller of [`Form::show_with`](super::Form::show_with), read with
-    /// [`FormResponse::action`](super::FormResponse::action); the last one of a pass wins.
-    pub fn emit<A: Any>(&mut self, action: A) {
-        self.pass.action = Some(Box::new(action));
-    }
-
     /// Sizes the next child this places (field, content or container) in its container.
     pub fn cell(&mut self, cell: Cell) -> &mut Self {
         self.pass.cell = cell;
@@ -720,7 +811,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     where
         K: FieldWidget<Kd, V>,
     {
-        self.custom(key, show_field)
+        self.field_of(key, K::inline_label, show_field)
     }
 
     /// Field `key` in the kit widget of its kind, dressed by the props `props` sets, e.g. `|p| p.icon_before(..)`.
@@ -733,7 +824,35 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         K: FieldWidget<Kd, V>,
     {
         let props = props(Default::default());
-        self.custom(key, |ui, f| K::show(ui, f, &props))
+        self.field_of(key, K::inline_label, |ui, f| K::show(ui, f, &props))
+    }
+
+    /// Writes `value` to field `key` as a user edit, e.g. from a button: marks it dirty, updates its shown error as
+    /// an edit does and reports it in [`FormResponse::edits`](super::FormResponse::edits).
+    pub fn set<V: FieldInput, Kd: FieldKind<V>>(&mut self, key: FieldKey<T, V, Kd>, value: V) {
+        let path = self.path(key);
+        let on_change = key.spec(self.value, self.context).validates_on() == ValidateOn::Change;
+        *key.get_mut(self.value) = value;
+        self.pass.state.field_mut(&path).edited();
+        if on_change {
+            self.pass.fields.refresh(&path);
+        }
+        self.pass.edits.push(FormEdit::Field(path));
+    }
+
+    /// `add` on a [`FormUi`] over no value, in the same pass and container, e.g. a layout of buttons and text that
+    /// binds no field.
+    pub fn unbound<R>(&mut self, add: impl FnOnce(&mut FormUi<'_, '_, '_, K, ()>) -> R) -> R {
+        let mut unit = ();
+        let mut f = FormUi {
+            ui: &mut *self.ui,
+            pass: &mut *self.pass,
+            value: &mut unit,
+            context: &(),
+            prefix: None,
+            placed: Vec::new(),
+        };
+        add(&mut f)
     }
 
     /// Field `key` in a widget `render` draws, e.g. a kit widget variant or an app control.
@@ -742,13 +861,24 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         key: FieldKey<T, V, Kd>,
         render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
     ) -> egui::Response {
+        self.field_of(key, |_| false, render)
+    }
+
+    fn field_of<V: FieldInput, Kd: FieldKind<V>>(
+        &mut self,
+        key: FieldKey<T, V, Kd>,
+        inline: impl FnOnce(&FieldSpec<V, Kd>) -> bool,
+        render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
+    ) -> egui::Response {
         self.mark(key);
         let path = self.path(key);
         if !key.is_visible(self.value, self.context) {
             return self.pass.hidden(self.ui, &path);
         }
         let spec = key.spec(self.value, self.context);
-        self.pass.field(self.ui, &path, &spec, key.get_mut(self.value), render)
+        let inline = inline(&spec);
+        self.pass
+            .field(self.ui, &path, &spec, key.get_mut(self.value), inline, render)
     }
 
     /// Field at the absolute `path` bound to `value` outside the declared fields, e.g. an enum variant's data or app
@@ -761,7 +891,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         value: &mut V,
         render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
     ) -> egui::Response {
-        self.pass.field(self.ui, &path.into(), spec, value, render)
+        self.pass.field(self.ui, &path.into(), spec, value, false, render)
     }
 
     /// Fields of the nested value of `key`; `None` while hidden ([`NestedKey::show_if`]).
@@ -1090,6 +1220,108 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             self.pass
                 .place(self.ui, FormRow::Section, |ui, _| K::section(ui, key, &title)),
         )
+    }
+
+    /// [`Self::section`] heading over the children `add` places; inside [`Self::filtered`] it shows only with a
+    /// field shown in it.
+    pub fn section_with<R>(
+        &mut self,
+        salt: impl KeySalt,
+        title: impl Into<Label>,
+        add: impl FnOnce(&mut Self) -> R,
+    ) -> R
+    where
+        K: FormKit,
+    {
+        let shown = self.section(salt, title).is_some();
+        let sections = self.pass.sections;
+        let r = add(self);
+        if !shown && self.pass.sections == sections {
+            self.pass.heading = None;
+        }
+        r
+    }
+
+    /// `text` in the kit's `role` style spanning the container.
+    pub fn text(&mut self, text: impl Into<Label>, role: TextRole) -> egui::Response
+    where
+        K: FormKit,
+    {
+        let text = text.into().text(self.ui.i18n());
+        self.pass
+            .place(self.ui, FormRow::Full, |ui, _| K::text(ui, &text, role))
+    }
+
+    /// Places what `add` places as one child named `label`: in the container's label column (a kit form grid)
+    /// or under the label, e.g. a [`Row`](super::Row) of fields with [`Row::label_slot`](super::Row::label_slot).
+    pub fn labelled(
+        &mut self,
+        label: impl Into<Label>,
+        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>),
+    ) -> egui::Response
+    where
+        K: FormKit,
+    {
+        if self.pass.filter.is_none() {
+            self.pass.flush(self.ui);
+        }
+        let text = label.into().text(self.ui.i18n());
+        let row = FormRow::Field {
+            label: &text,
+            required: false,
+            inline: false,
+        };
+        self.place(row, |f, slot| {
+            let dir = f.ui.i18n().direction();
+            match slot {
+                LabelSlot::Column(width) => {
+                    let row = egui::UiBuilder::new().layout(dir.row().with_cross_align(egui::Align::Min));
+                    f.child(row, |f| {
+                        let rt = f.ui.rt();
+                        f.ui.allocate_ui_with_layout(egui::vec2(width, 0.0), dir.column(), |ui| {
+                            ui.set_min_width(width);
+                            K::text(&mut rt.ui(ui), &text, TextRole::Label)
+                        });
+                        f.child(egui::UiBuilder::new().layout(dir.column()), add);
+                    })
+                }
+                LabelSlot::Own => f.child(egui::UiBuilder::new().layout(dir.column()), |f| {
+                    K::text(f.ui, &text, TextRole::Label);
+                    add(f);
+                }),
+                _ => f.child(egui::UiBuilder::new().layout(dir.column()), add),
+            }
+            .response
+        })
+    }
+
+    // `add` in a child `Ui` of this one, same pass.
+    fn child<R>(
+        &mut self,
+        builder: egui::UiBuilder,
+        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>) -> R,
+    ) -> egui::InnerResponse<R> {
+        let FormUi {
+            ui,
+            pass,
+            value,
+            context,
+            prefix,
+            placed,
+        } = self;
+        ui.scope_builder(builder, |ui| {
+            let mut f = FormUi {
+                ui,
+                pass: &mut **pass,
+                value: &mut **value,
+                context: *context,
+                prefix: prefix.clone(),
+                placed: std::mem::take(&mut *placed),
+            };
+            let r = add(&mut f);
+            *placed = f.placed;
+            r
+        })
     }
 
     /// Greys out what `add` places while `enabled` is `false`: fields report [`FieldCtx::disabled`], other

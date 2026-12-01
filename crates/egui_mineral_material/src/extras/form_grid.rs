@@ -116,7 +116,11 @@ impl<'s> FormGridUi<'_, 's> {
         label: &str,
         control: impl FnOnce(&mut MineralUi<'_, Material>, &str) -> R,
     ) -> R {
-        let row = FormRow::Field { label, required: false };
+        let row = FormRow::Field {
+            label,
+            required: false,
+            inline: false,
+        };
         self.place.lay(self.ui, row, |ui, _| control(ui, label))
     }
 
@@ -144,13 +148,17 @@ impl GridPlacement {
                 ui.add_space(adaptive::grid(1));
                 r
             }
-            FormRow::Field { label, required } => {
+            FormRow::Field {
+                label,
+                required,
+                inline,
+            } => {
                 let label = if required {
                     Cow::Owned(format!("{label}*"))
                 } else {
                     Cow::Borrowed(label)
                 };
-                self.field(ui, &label, render)
+                self.field(ui, &label, inline, render)
             }
             _ => render(ui, LabelSlot::Own),
         }
@@ -165,9 +173,13 @@ impl GridPlacement {
         &mut self,
         ui: &mut MineralUi<'_, Material>,
         label: &str,
+        inline: bool,
         render: impl FnOnce(&mut MineralUi<'_, Material>, LabelSlot) -> R,
     ) -> R {
         let color = ui.tokens().color.on_surface;
+        if inline {
+            return self.inline(ui, render);
+        }
         let natural = parts::type_wrapped(ui.painter(), label, LABEL_FONT, color, f32::INFINITY, 0)
             .size()
             .x;
@@ -205,6 +217,31 @@ impl GridPlacement {
         let name = ui.interact(rect, row.response.id.with("label"), Sense::hover());
         link(&name, label, &r);
         r
+    }
+
+    // Control column only; the widget shows its own label.
+    fn inline<R: AsResponse>(
+        &mut self,
+        ui: &mut MineralUi<'_, Material>,
+        render: impl FnOnce(&mut MineralUi<'_, Material>, LabelSlot) -> R,
+    ) -> R {
+        if self.0.stacked() {
+            return render(ui, LabelSlot::Own);
+        }
+        let gap = adaptive::grid(4);
+        let total = ui.available_width();
+        let label_w = self.0.label_width(total, gap);
+        let dir = ui.i18n().direction();
+        let rt = ui.rt();
+        ui.allocate_ui_with_layout(vec2(total, 0.0), dir.row().with_cross_align(Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.allocate_exact_size(vec2(label_w + gap, 0.0), Sense::hover());
+            ui.allocate_ui_with_layout(vec2(total - label_w - gap, 0.0), dir.column(), |ui| {
+                render(&mut rt.ui(ui), LabelSlot::Own)
+            })
+            .inner
+        })
+        .inner
     }
 }
 

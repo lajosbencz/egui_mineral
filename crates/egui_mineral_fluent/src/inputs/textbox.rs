@@ -60,6 +60,8 @@ pub struct FieldOutput {
     /// End or flush of a buffered edit of [`Input`](super::Input) or [`Textarea`](super::Textarea) with
     /// `commit_on_submit`; `None` otherwise.
     pub edit: Option<EditEvent>,
+    /// With `commit_on_submit`: typed text not yet written to the value.
+    pub pending: bool,
 }
 
 #[derive(Clone, Copy, Debug)]

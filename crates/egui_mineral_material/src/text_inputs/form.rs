@@ -74,6 +74,18 @@ impl egui_mineral::form::FormKit for Material {
         let color = ui.tokens().role(m::ERROR_SUPPORTING_COLOR);
         parts::type_label(ui, error, m::SUPPORTING_FONT, color, 0)
     }
+
+    // Body and labels as the form grid's labels, notes as supporting text.
+    fn text(ui: &mut MineralUi<'_, Self>, text: &str, role: egui_mineral::form::TextRole) -> egui::Response {
+        use egui_mineral::form::TextRole;
+        let (scale, color) = match role {
+            TextRole::Note => (m::SUPPORTING_FONT, ui.tokens().role(m::SUPPORTING_COLOR)),
+            _ => (crate::spec::TypeScale::BodyLarge, ui.tokens().color.on_surface),
+        };
+        let r = parts::type_label(ui, text, scale, color, 0);
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+        r
+    }
 }
 
 impl egui_mineral::form::FormKitControls for Material {
@@ -238,6 +250,9 @@ impl FieldWidget<kind::Text, String> for Material {
         });
         if r.changed() {
             f.changed();
+        }
+        if r.output().pending {
+            f.pending();
         }
         if r.lost_focus() {
             f.blurred();
@@ -406,7 +421,7 @@ where
     let x = NumberExtras::of(ui, f);
     let range = o.range_for::<N>();
     let salt = f.salt();
-    let r = if f.mixed() {
+    let (pending, r) = if f.mixed() {
         let mut blank = None;
         let r = number_field(
             ui,
@@ -421,6 +436,9 @@ where
     } else {
         number_field(ui, crate::extras::NumberField::new(salt, label, range, f.value()), d, x)
     };
+    if pending {
+        f.pending();
+    }
     pick(f, r.changed(), r.lost_focus());
     r
 }
@@ -465,14 +483,17 @@ where
     let x = NumberExtras::of(ui, f);
     let range = o.range_for::<N>();
     let salt = f.salt();
-    let (r, _) = f.with_value(
+    let ((pending, r), _) = f.with_value(
         || None,
         |n| {
             let r = number_field(ui, crate::extras::NumberField::optional(salt, label, range, n), d, x);
-            let changed = r.changed();
+            let changed = r.1.changed();
             (r, changed)
         },
     );
+    if pending {
+        f.pending();
+    }
     pick(f, r.changed(), r.lost_focus());
     r
 }
@@ -483,7 +504,7 @@ fn number_field<N: Numeric>(
     field: crate::extras::NumberField<'_, N>,
     d: Dress<'_>,
     x: NumberExtras,
-) -> egui::Response {
+) -> (bool, egui::Response) {
     let mut field = field
         .maybe_error(d.error)
         .label_visible(d.visible)
@@ -501,7 +522,8 @@ fn number_field<N: Numeric>(
     if let Some(rate) = x.scrub {
         field = field.scrub(rate);
     }
-    ui.mineral(field).into_response()
+    let r = ui.mineral(field);
+    (r.output().pending, r.into_response())
 }
 
 // MD3 sliders have no error or mixed state: the error or help text goes below. Without a range it spans `N`.

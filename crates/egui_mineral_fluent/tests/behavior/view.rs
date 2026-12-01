@@ -29,19 +29,19 @@ enum Act {
 }
 
 egui_mineral_fluent::view! {
-    fn member_row(m: Member) {
+    fn member_row(bind m: Member) {
         Row { m.name { cell.stretch } }
     }
 
-    fn team_form(t: Team) {
-        Row { t.title { cell.stretch, icon_before: egui_mineral_fluent::icons::ICON_PEOPLE }, t.public },
+    fn team_form(bind t: Team) -> Act {
+        Row { t.title { cell.stretch, icon_before: egui_mineral_fluent::icons::ICON_PEOPLE, } t.public }
         for m in t.members [remove, reorder, append: "Add member"] {
             member_row(m)
         }
         Row {
-            FormError { cell.stretch },
-            PushButton("Cancel") { key: "cancel", on: Act::Cancel },
-            Submit,
+            FormError { cell.stretch }
+            PushButton("Cancel") { key: "cancel", clicked => Act::Cancel, }
+            Submit
         }
     }
 }
@@ -53,7 +53,7 @@ fn team() -> Harness<'static, State> {
         (FormState::default(), Team::default(), None, false),
         |ui, (state, value, act, submitted)| {
             let r = Form::new("team", state, value).show_with(ui, team_form);
-            *act = act.or(r.action.as_deref().and_then(|a| a.downcast_ref::<Act>()).copied());
+            *act = act.or(r.inner.first().copied());
             *submitted |= r.submitted;
         },
     )
@@ -119,7 +119,7 @@ fn title_only(f: &mut FormUi<'_, '_, '_, Fluent, Team>) {
 }
 
 egui_mineral_fluent::view! {
-    fn team_dialog(t: Team, open: &mut bool) {
+    fn team_dialog(bind t: Team, open: &mut bool) {
         FormDialog("Team", open) {
             key: "dialog",
             title_only(t),
@@ -170,7 +170,7 @@ struct Profile {
 }
 
 egui_mineral_fluent::view! {
-    fn profile_form(p: Profile, note: &str) {
+    fn profile_form(bind p: Profile, note: &str) {
         Column {
             gap: 4.0,
             p.advanced,
@@ -242,7 +242,7 @@ struct Checkout {
 }
 
 egui_mineral_fluent::view! {
-    fn checkout_form(c: Checkout, query: String) {
+    fn checkout_form(bind c: Checkout, query: String) {
         Filtered(|label: &str| label.contains(query.as_str())) { c.note },
         match c.payment {
             Payment::Card(card) => { card.number },
@@ -290,7 +290,7 @@ fn view_matches_enum_variants_and_filters_fields() {
 }
 
 egui_mineral_fluent::view! {
-    fn locked_note(c: Checkout, locked: bool) {
+    fn locked_note(bind c: Checkout, locked: bool) {
         Enabled(!locked) { c.note },
     }
 }

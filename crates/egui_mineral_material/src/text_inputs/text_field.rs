@@ -825,6 +825,8 @@ pub struct TextFieldOutput {
     pub blurred: bool,
     /// End or flush of a buffered edit; always `None` without [`TextField::commit_on_submit`].
     pub edit: Option<EditEvent>,
+    /// With [`TextField::commit_on_submit`]: typed text not yet written to the value.
+    pub pending: bool,
 }
 
 pub(crate) fn field_id(ui: &Ui, id_salt: &KeyedSalt) -> Id {
@@ -1324,7 +1326,8 @@ impl MineralWidget for TextField<'_> {
             ctx.memory_mut(|m| m.request_focus(edit_id));
         }
         let settled = session.end(&mut te, self.multiline(), self.value, buffer);
-        (out.edit, out.submitted, out.blurred) = (settled.edit, settled.submitted, settled.blurred);
+        (out.edit, out.submitted, out.blurred, out.pending) =
+            (settled.edit, settled.submitted, settled.blurred, settled.pending);
         let changed = settled.changed;
 
         if self.has_support_row() {

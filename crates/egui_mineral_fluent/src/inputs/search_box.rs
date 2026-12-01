@@ -214,6 +214,7 @@ impl MineralWidget for SearchBox<'_> {
             submitted: textbox::submitted(&shown.response),
             blurred: shown.response.lost_focus(),
             edit: None,
+            pending: false,
         };
         let mut response = shown.response;
         if changed && !response.changed() {

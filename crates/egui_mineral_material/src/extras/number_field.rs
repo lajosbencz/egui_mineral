@@ -72,6 +72,8 @@ pub struct NumberFieldOutput {
     pub scrub_started: bool,
     /// Text field id, e.g. for `Memory::request_focus`; `None` when not shown.
     pub field: Option<Id>,
+    /// With [`Self::commit_on_submit`](NumberField::commit_on_submit): typed text not yet written to the value.
+    pub pending: bool,
     /// Typed text, a step or a scrub asked for a value outside the range this pass and got the bound,
     /// e.g. to flash the outline.
     pub clamped: bool,
@@ -399,6 +401,7 @@ impl<N: Numeric> Composite for NumberField<'_, N> {
         let write = !self.commit_on_submit || stepped || scrubbed || event.is_some();
         // The row response: the field's own `changed` flag also fires on unparsed text.
         let changed = edit.finish(&mut self.value, write);
+        let pending = edit.editing() && edit.value() != self.value.get();
         edit.store(ctx, state_id);
         EditId(out.response().id).store(ctx, edit_key);
         let output = NumberFieldOutput {
@@ -409,6 +412,7 @@ impl<N: Numeric> Composite for NumberField<'_, N> {
             scrub_started: !disabled && scrub.as_ref().is_some_and(egui::Response::drag_started),
             field: Some(out.response().id),
             clamped: clamped && !disabled,
+            pending,
         };
         WidgetResponse::new(row, output).with_changed(changed)
     }

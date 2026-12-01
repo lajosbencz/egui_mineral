@@ -226,6 +226,7 @@ impl MineralWidget for Textarea<'_> {
             submitted: settled.submitted,
             blurred: settled.blurred,
             edit: settled.edit,
+            pending: settled.pending,
         };
         WidgetResponse::new(response, out).with_changed(settled.changed)
     }

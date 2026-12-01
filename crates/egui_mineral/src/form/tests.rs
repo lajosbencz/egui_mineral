@@ -546,6 +546,11 @@ impl FormKit for TestKit {
     fn form_error(ui: &mut MineralUi<'_, Self>, _: &KeyedSalt, _: &str) -> egui::Response {
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
     }
+
+    // No fonts in the test context.
+    fn text(ui: &mut MineralUi<'_, Self>, _: &str, _: TextRole) -> egui::Response {
+        ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
+    }
 }
 
 impl FormKitControls for TestKit {
@@ -565,9 +570,9 @@ impl FormKitControls for TestKit {
 #[derive(Default, Form)]
 struct Probe {
     detector: bool,
-    #[form(show_if = Self::is_detector, required)]
+    #[form(show_if = self.is_detector(), required)]
     threshold: String,
-    #[form(enabled_if = Self::is_detector, check = MinLength(2))]
+    #[form(enabled_if = self.is_detector(), check = MinLength(2))]
     note: String,
     #[form(kind = Number, step = 0.5, decimals = 2, suffix = "mm", commit_on_submit)]
     size: Option<f64>,
@@ -983,15 +988,15 @@ crate::__view! {
     kit = TestKit;
     core = crate;
 
-    fn lens_form(l: Lens, tag: &str) {
+    fn lens_form(bind l: Lens, tag: &str) {
         l.focal,
     }
 
-    fn part_form(p: Part, tag: &str) {
-        p.name,
+    fn part_form(bind p: Part, tag: &str) -> Act {
+        p.name
         let named = !p.name.is_empty();
         match p.kind {
-            PartKind::Lens(l) if l.flipped => { lens_form(l, tag), l.flipped },
+            PartKind::Lens(l) if l.flipped => { lens_form(l, tag) l.flipped }
             PartKind::Lens(l) => lens_form(l, tag),
             PartKind::Rectangle(s) | PartKind::Ellipse(s) => s.width,
             _ => {},
@@ -999,7 +1004,7 @@ crate::__view! {
         if named { p.name }
         {
             if f.value().name == "emit" {
-                f.emit(Act::Named);
+                actions.push(Act::Named);
             }
         }
         ..p
@@ -1009,7 +1014,7 @@ crate::__view! {
 fn parts(ui: &mut MineralUi<'_, TestKit>, app: &mut (FormState, Part, Option<Act>)) {
     let (state, value, act) = app;
     let r = Form::new("p", state, value).show_with(ui, |f| part_form(f, "t"));
-    *act = r.action.as_deref().and_then(|a| a.downcast_ref::<Act>()).copied();
+    *act = r.inner.first().copied();
 }
 
 fn keys() -> Vec<String> {
@@ -1056,7 +1061,7 @@ fn view_passes_rust_through_and_matches_variants_with_guards_and_or_patterns() {
         ["p-name", "p-kind-ellipse-width", "p-name-1", "p-note", "p-extra"],
         "a second placement gets its own salt"
     );
-    assert_eq!(h.state().value.2, Some(Act::Named), "a Rust block emits through `f`");
+    assert_eq!(h.state().value.2, Some(Act::Named), "a Rust block pushes to `actions`");
 }
 
 // Forms that apply each edit at once need no `FormKitControls`.
@@ -1079,4 +1084,377 @@ fn a_kit_without_controls_places_sections_and_errors() {
     shown();
     h.run();
     assert_eq!(shown(), [("section".into(), "General".into(), false)]);
+}
+
+thread_local! {
+    // Rows a `Grid` placed: (label, inline) of each field row.
+    static ROWS: RefCell<Vec<(String, bool)>> = const { RefCell::new(Vec::new()) };
+}
+
+// Kit grid stand-in: names field rows in its label column ([`LabelSlot::External`]).
+struct Grid;
+
+impl<K> Container<K> for Grid {
+    fn contain(
+        self,
+        ui: &mut MineralUi<'_, K>,
+        body: impl FnOnce(&mut MineralUi<'_, K>, &mut dyn Placement<K>),
+    ) -> egui::Response {
+        ui.scope(|ui| body(ui, &mut Grid)).response
+    }
+}
+
+impl<K> Placement<K> for Grid {
+    fn place(
+        &mut self,
+        ui: &mut MineralUi<'_, K>,
+        row: FormRow<'_>,
+        _: Cell,
+        render: PlaceRender<'_, K>,
+    ) -> egui::Response {
+        if let FormRow::Field { label, inline, .. } = row {
+            ROWS.with_borrow_mut(|r| r.push((label.to_owned(), inline)));
+            return render(ui, LabelSlot::External);
+        }
+        render(ui, LabelSlot::Own)
+    }
+}
+
+thread_local! {
+    // Label slot each `Slotted` field was given.
+    static SLOTS: RefCell<Vec<LabelSlot>> = const { RefCell::new(Vec::new()) };
+}
+
+fn slotted(ui: &mut MineralUi<'_, TestKit>, f: &mut FieldCtx<'_, u32>) -> egui::Response {
+    SLOTS.with_borrow_mut(|s| s.push(f.label_slot()));
+    ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
+}
+
+#[test]
+fn a_labelled_row_is_one_grid_row_with_its_fields_named_only() {
+    let mut h = harness(
+        |ui, value: &mut (FormState, Order)| {
+            let (state, value) = value;
+            Form::new("o", state, value).show_with(ui, |f| {
+                f.within(Grid, |f| {
+                    f.labelled("Main", |f| {
+                        f.within(Row::new("main").label_slot(LabelSlot::External), |f| {
+                            f.nested(Order::KEYS.main_item, |f| {
+                                f.custom(Item::KEYS.qty, slotted);
+                                f.custom(Item::KEYS.qty, slotted);
+                            });
+                        });
+                    });
+                });
+            });
+        },
+        (
+            FormState::default(),
+            Order {
+                main_item: Item { qty: 1 },
+                items: Vec::new(),
+            },
+        ),
+    );
+    ROWS.with_borrow_mut(Vec::clear);
+    SLOTS.with_borrow_mut(Vec::clear);
+    h.run();
+    let rows = ROWS.with_borrow_mut(std::mem::take);
+    assert_eq!(rows.last(), Some(&("Main".to_owned(), false)), "{rows:?}");
+    assert!(
+        rows.iter().all(|(l, _)| l == "Main"),
+        "the row's fields get no grid rows: {rows:?}"
+    );
+    let slots = SLOTS.with_borrow_mut(std::mem::take);
+    assert!(
+        !slots.is_empty() && slots.iter().all(|s| *s == LabelSlot::External),
+        "{slots:?}"
+    );
+}
+
+#[test]
+fn a_scoped_section_heads_only_children_the_filter_keeps() {
+    let mut h = harness(
+        |ui, (state, value, query): &mut (FormState, Order, String)| {
+            Form::new("o", state, value).show_with(ui, |f| {
+                let mut keep = |l: &str| l.contains(query.as_str());
+                f.filtered(&mut keep, |f| {
+                    f.section_with("main", "Main", |f| {
+                        f.nested(Order::KEYS.main_item, |f| f.show(Item::KEYS.qty));
+                    });
+                    f.text("after", TextRole::Body);
+                });
+            });
+        },
+        (
+            FormState::default(),
+            Order {
+                main_item: Item { qty: 1 },
+                items: Vec::new(),
+            },
+            String::new(),
+        ),
+    );
+    shown();
+    h.run();
+    let all = shown();
+    assert_eq!(all.first().map(|s| s.0.as_str()), Some("section"), "{all:?}");
+    h.state_mut().value.2 = "zzz".into();
+    h.run();
+    assert!(
+        shown().is_empty(),
+        "no child kept: no heading, also not before later content"
+    );
+}
+
+#[test]
+fn a_table_fills_rows_in_column_order() {
+    let rects = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let seen = rects.clone();
+    let mut h = harness(
+        move |ui, (state, value): &mut (FormState, Order)| {
+            let seen = seen.clone();
+            Form::new("o", state, value).show_with(ui, |f| {
+                f.within(Table::new("t", ["A", "B"]), |f| {
+                    for w in [10.0, 30.0, 20.0, 5.0] {
+                        let r = f.content(|ui, _| ui.allocate_response(egui::vec2(w, 8.0), egui::Sense::hover()));
+                        seen.borrow_mut().push(r.rect);
+                    }
+                });
+            });
+        },
+        (
+            FormState::default(),
+            Order {
+                main_item: Item { qty: 1 },
+                items: Vec::new(),
+            },
+        ),
+    );
+    h.run();
+    rects.borrow_mut().clear();
+    h.run();
+    let r = rects.borrow().clone();
+    assert_eq!(r.len(), 4);
+    assert_eq!(r[0].top(), r[1].top(), "one row: {r:?}");
+    assert!(r[2].top() > r[0].bottom(), "the third cell starts a row: {r:?}");
+    assert_eq!(r[0].left(), r[2].left(), "columns align: {r:?}");
+    assert_eq!(r[1].left(), r[3].left(), "columns align: {r:?}");
+    assert!(r[1].left() >= r[2].right(), "a column fits its widest cell: {r:?}");
+}
+
+#[test]
+fn a_field_with_typed_text_is_pending() {
+    let mut h = harness(
+        |ui, (state, value, pending): &mut (FormState, Order, Option<FieldPath>)| {
+            let r = Form::new("o", state, value).show_with(ui, |f| {
+                f.nested(Order::KEYS.main_item, |f| {
+                    f.custom(Item::KEYS.qty, |ui, f| {
+                        f.pending();
+                        ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
+                    })
+                });
+            });
+            *pending = r.pending;
+        },
+        (
+            FormState::default(),
+            Order {
+                main_item: Item { qty: 1 },
+                items: Vec::new(),
+            },
+            None,
+        ),
+    );
+    h.run();
+    assert_eq!(
+        h.state().value.2,
+        Some(Order::KEYS.main_item.then(Item::KEYS.qty)),
+        "the field reports its draft"
+    );
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wrap {
+    Part(Act),
+}
+
+crate::__view! {
+    kit = TestKit;
+    core = crate;
+
+    fn badge(bind p: Part, loud: bool = false) -> Act {
+        { if loud { actions.push(Act::Named) } }
+    }
+
+    fn host(bind p: Part) -> Wrap {
+        badge(p) { loud } => Wrap::Part,
+        badge(p) => Wrap::Part,
+    }
+
+    fn items(bind o: Order) {
+        for (i, item) in o.items {
+            i.qty
+            { if f.value().qty == 2 { item.remove() } }
+        }
+    }
+}
+
+#[test]
+fn view_maps_child_actions_and_names_default_props() {
+    let mut h = harness(
+        |ui, (state, value, acts): &mut (FormState, Part, Vec<Wrap>)| {
+            *acts = Form::new("p", state, value).show_with(ui, host).inner;
+        },
+        (FormState::default(), Part::default(), Vec::new()),
+    );
+    h.run();
+    assert_eq!(h.state().value.2, [Wrap::Part(Act::Named)], "only the loud badge acts");
+    let mut h = harness(
+        |ui, (state, value, acts): &mut (FormState, Part, Vec<Act>)| {
+            *acts = Form::new("p", state, value)
+                .show_with(ui, |f| badge_with(f, BadgeProps { loud: true }))
+                .inner;
+        },
+        (FormState::default(), Part::default(), Vec::new()),
+    );
+    h.run();
+    assert_eq!(h.state().value.2, [Act::Named], "`_with` takes the props");
+}
+
+#[test]
+fn view_loops_bind_the_list_item() {
+    let mut h = harness(
+        |ui, (state, value): &mut (FormState, Order)| {
+            Form::new("o", state, value).show_with(ui, items);
+        },
+        (
+            FormState::default(),
+            Order {
+                main_item: Item { qty: 1 },
+                items: vec![Item { qty: 2 }, Item { qty: 3 }],
+            },
+        ),
+    );
+    h.run();
+    let qty: Vec<u32> = h.state().value.1.items.iter().map(|i| i.qty).collect();
+    assert_eq!(qty, [3], "the item removed itself through its handle");
+}
+
+thread_local! {
+    // Changes a `Tap` reports, by salt key.
+    static TAPS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+// Stand-in widget whose response reads as changed when its key is in `TAPS`.
+struct Tap(KeyedSalt);
+
+impl Tap {
+    fn new(salt: KeyedSalt) -> Self {
+        Self(salt)
+    }
+}
+
+impl crate::widget::MineralWidget for Tap {
+    type Kit = TestKit;
+    type State = ();
+    type Output = ();
+
+    fn id_salt(&self) -> crate::semantic::Salt {
+        crate::semantic::Salt::new(self.0.key().to_owned())
+    }
+
+    fn min_target(&self, _: &MineralUi<'_, TestKit>) -> crate::layout::MinTarget {
+        crate::layout::MinTarget::None
+    }
+
+    fn layout(&self, _: &MineralUi<'_, TestKit>, c: crate::layout::Constraints, (): &()) -> crate::layout::Measure {
+        c.constrain(egui::vec2(4.0, 4.0)).into()
+    }
+
+    fn update(
+        &mut self,
+        _: &mut MineralUi<'_, TestKit>,
+        frame: &crate::widget::WidgetFrame<'_>,
+        (): &mut (),
+    ) -> crate::widget::WidgetResponse<()> {
+        let mut r = frame.response.clone();
+        if TAPS.with_borrow(|t| t.iter().any(|k| k == self.0.key())) {
+            r.mark_changed();
+        }
+        crate::widget::WidgetResponse::new(r, ())
+    }
+
+    fn semantics(
+        &self,
+        _: &crate::i18n::I18n,
+        _: &crate::widget::WidgetResponse<()>,
+        (): &(),
+    ) -> Option<crate::semantic::SemanticNode> {
+        None
+    }
+}
+
+crate::__view! {
+    kit = TestKit;
+    core = crate;
+
+    fn bar() -> Act {
+        Buttons { Tap { key: "go", changed => Act::Named, } }
+    }
+
+    fn lens_flip(bind l: Lens) -> Act {
+        Tap { key: "flip", changed => { set l.focal = format!("{}x", l.focal); set l.flipped = !l.flipped; } }
+        bar()
+    }
+}
+
+#[test]
+fn view_sets_fields_as_edits_and_places_unbound_layouts() {
+    let mut h = harness(
+        |ui, (state, value, edits, acts): &mut (FormState, Lens, Vec<FormEdit>, Vec<Act>)| {
+            let r = Form::new("l", state, value).show_with(ui, lens_flip);
+            edits.extend(r.edits);
+            acts.extend(r.inner);
+        },
+        (FormState::default(), Lens::default(), Vec::new(), Vec::new()),
+    );
+    TAPS.with_borrow_mut(|t| *t = vec!["l-flip".into()]);
+    h.step();
+    TAPS.with_borrow_mut(Vec::clear);
+    h.run();
+    let (state, value, edits, acts) = &h.state().value;
+    assert!(value.flipped && value.focal == "x", "both sets ran, once");
+    assert_eq!(
+        edits,
+        &[
+            FormEdit::Field(Lens::KEYS.focal.into()),
+            FormEdit::Field(Lens::KEYS.flipped.into())
+        ],
+        "each set is an edit"
+    );
+    assert!(state.is_dirty());
+    assert_eq!(acts, &[] as &[Act]);
+    TAPS.with_borrow_mut(|t| *t = vec!["l-go".into()]);
+    h.step();
+    TAPS.with_borrow_mut(Vec::clear);
+    assert_eq!(
+        h.state().value.3,
+        [Act::Named],
+        "the unbound bar acts through its caller"
+    );
+}
+
+#[test]
+fn a_layout_without_a_form_runs_on_a_plain_ui() {
+    let mut h = harness(
+        |ui, acts: &mut Vec<Act>| {
+            acts.extend(layout(ui, "top", bar));
+        },
+        Vec::new(),
+    );
+    TAPS.with_borrow_mut(|t| *t = vec!["top-go".into()]);
+    h.step();
+    TAPS.with_borrow_mut(Vec::clear);
+    assert_eq!(h.state().value, [Act::Named]);
 }

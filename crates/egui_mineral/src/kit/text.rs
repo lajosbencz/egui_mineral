@@ -164,6 +164,8 @@ pub struct SessionOutcome {
     pub submitted: bool,
     /// Focus left the edit.
     pub blurred: bool,
+    /// Uncommitted: the buffered draft differs from the value after the pass.
+    pub pending: bool,
 }
 
 impl TextSession {
@@ -207,6 +209,7 @@ impl TextSession {
             submitted: !multiline && submitted(edit),
             blurred: edit.lost_focus(),
             changed: false,
+            pending: false,
         };
         if !self.buffered {
             out.changed = edit.changed();
@@ -228,6 +231,7 @@ impl TextSession {
             buffer.wrote(value);
             edit.mark_changed();
         }
+        out.pending = buffer.editing() && buffer.draft() != value;
         out
     }
 }

@@ -134,9 +134,9 @@ struct Role {
 struct Account {
     #[form(required)]
     name: String,
-    #[form(required, show_if = |_: &Account, r: &Role| r.admin)]
+    #[form(required, show_if = context.admin)]
     quota: String,
-    #[form(required, enabled_if = |_: &Account, r: &Role| r.admin)]
+    #[form(required, enabled_if = context.admin)]
     note: String,
     #[form(nested)]
     stop: Stop,
@@ -147,7 +147,7 @@ struct Account {
 #[derive(Default, Form)]
 #[form(context = Role)]
 struct Owner {
-    #[form(required, show_if = |_: &Owner, r: &Role| r.admin)]
+    #[form(required, show_if = context.admin)]
     email: String,
 }
 

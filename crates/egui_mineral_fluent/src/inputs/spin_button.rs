@@ -43,6 +43,8 @@ use crate::{
 pub struct SpinButtonOutput {
     /// Typed text, a step or a scrub asked for a value outside the range this pass and got the bound.
     pub clamped: bool,
+    /// Typed text not yet written to the value.
+    pub pending: bool,
 }
 
 /// Fluent `SpinButton`: a number field with step buttons, bound to `value`, any [`Numeric`]. Typed text commits on Enter or blur,
@@ -531,8 +533,9 @@ impl<N: Numeric> MineralWidget for SpinButton<'_, N> {
         }
         let clamped = pass.clamped() && !self.disabled;
         let changed = edit.finish(&mut self.value, stepped || event == Some(EditEvent::Committed));
+        let pending = edit.editing() && edit.value() != self.value.get();
         edit.store(ctx, state_id);
-        WidgetResponse::new(te, SpinButtonOutput { clamped }).with_changed(changed)
+        WidgetResponse::new(te, SpinButtonOutput { clamped, pending }).with_changed(changed)
     }
 
     fn semantics(&self, i18n: &I18n, _: &WidgetResponse<SpinButtonOutput>, (): &()) -> Option<SemanticNode> {

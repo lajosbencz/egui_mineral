@@ -369,6 +369,63 @@ fn form_grid_places_typed_form_fields_in_its_columns() {
 }
 
 #[test]
+fn form_grid_labels_a_row_once_and_tables_align_columns() {
+    use egui_kittest::kittest::Queryable as _;
+    use egui_mineral::form::{Form, FormState, LabelSlot, Row, Table, TextRole};
+    use egui_mineral_fluent::inputs::FormExt;
+
+    #[derive(Default, Form)]
+    struct Export {
+        #[form(label = "Folder")]
+        folder: String,
+        #[form(label = "File")]
+        file: String,
+        x: String,
+        y: String,
+    }
+
+    let mut h = harness(
+        (FormState::default(), Export::default()),
+        |ui, (state, value): &mut (FormState, Export)| {
+            Form::new("f", state, value).submit_control(false).show(ui, |f| {
+                f.within(FormGrid::new("g").stack_below(StackBelow::Never), |f| {
+                    f.labelled("Output", |f| {
+                        f.within(Row::new("out").label_slot(LabelSlot::External), |f| {
+                            f.show(Export::KEYS.folder);
+                            f.show(Export::KEYS.file);
+                        });
+                    });
+                });
+                f.within(Table::new("t", ["Px", "Py"]), |f| {
+                    f.show(Export::KEYS.x);
+                    f.show(Export::KEYS.y);
+                });
+                f.text("Hint", TextRole::Note);
+            });
+        },
+    );
+    h.run();
+    let (folder, file) = (h.rect("f-folder-input"), h.rect("f-file-input"));
+    assert!(
+        h.get_by_label("Output").rect().right() < folder.left(),
+        "one label in the grid column"
+    );
+    assert!((folder.top() - file.top()).abs() < 1.0, "the row's fields share a line");
+    assert!(h.tree().find_key("f-folder-field-label").is_none(), "fields named only");
+    let (px, x) = (h.get_by_label("Px").rect(), h.rect("f-x-input"));
+    let (py, y) = (h.get_by_label("Py").rect(), h.rect("f-y-input"));
+    assert!(
+        px.bottom() <= x.top() && py.bottom() <= y.top(),
+        "headings above their cells"
+    );
+    assert!(
+        (px.left() - x.left()).abs() < 1.0 && (py.left() - y.left()).abs() < 1.0,
+        "columns align"
+    );
+    assert!(h.query_by_label("Hint").is_some());
+}
+
+#[test]
 fn split_pane_collapses_either_pane_by_enter_and_expands_on_double_click() {
     use egui_mineral_fluent::egui_mineral::splitter::Pane;
     for pane in [Pane::First, Pane::Second] {

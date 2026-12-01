@@ -112,6 +112,7 @@ impl<'s> FormGridUi<'_, 's> {
         let row = FormRow::Field {
             label: &label,
             required,
+            inline: false,
         };
         self.place
             .lay(self.ui, row, |ui, slot| field.placed(slot).show(ui, add))
@@ -139,10 +140,17 @@ impl GridPlacement {
             g::SPACING_VERTICAL_M
         };
         ui.add_space(self.0.next(gap));
-        let FormRow::Field { label, required } = row else {
+        let FormRow::Field {
+            label,
+            required,
+            inline,
+        } = row
+        else {
             return render(ui, LabelSlot::Own);
         };
-        self.0.measure(Field::natural_label_width(ui, label, required));
+        if !inline {
+            self.0.measure(Field::natural_label_width(ui, label, required));
+        }
         if self.0.stacked() {
             return render(ui, LabelSlot::Own);
         }

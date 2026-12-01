@@ -74,6 +74,27 @@ impl egui_mineral::form::FormKit for Fluent {
             .show(ui)
             .response
     }
+
+    // Body1 for text and labels, Caption1 in the secondary foreground for notes.
+    fn text(ui: &mut MineralUi<'_, Self>, text: &str, role: egui_mineral::form::TextRole) -> egui::Response {
+        use crate::{
+            FluentExt as _,
+            spec::ColorToken::{ColorNeutralForeground1, ColorNeutralForeground3},
+            typography::TypeRamp,
+        };
+        let (ramp, token) = match role {
+            egui_mineral::form::TextRole::Note => (TypeRamp::Caption1, ColorNeutralForeground3),
+            _ => (TypeRamp::Body1, ColorNeutralForeground1),
+        };
+        let color = ui.tokens().color(token);
+        let mut job = egui::text::LayoutJob::single_section(text.to_owned(), ramp.format(ui.ctx(), color));
+        job.wrap.max_width = ui.available_width();
+        let galley = ui.painter().layout_job(job);
+        let (rect, r) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+        ui.painter().galley(rect.min, galley, color);
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+        r
+    }
 }
 
 impl egui_mineral::form::FormKitControls for Fluent {
@@ -202,6 +223,7 @@ impl FieldWidget<kind::Text, String> for Fluent {
         let single = o.rows == 1;
         let placeholder = placeholder(ui, f, o.placeholder.as_ref());
         let commit = spec.commits_on_submit();
+        let mut pending = false;
         let r = wrapped(ui, f, true, String::new, |ui, salt, text, cx| {
             if single {
                 let mut input = Input::new(salt, label, text)
@@ -218,7 +240,9 @@ impl FieldWidget<kind::Text, String> for Fluent {
                 if let Some(i) = &props.after {
                     input = input.icon_after(*i);
                 }
-                ui.mineral(input).into_response()
+                let r = ui.mineral(input);
+                pending = r.output().pending;
+                r.into_response()
             } else {
                 let mut area = Textarea::new(salt, label, text)
                     .rows(u8::try_from(o.rows).unwrap_or(u8::MAX))
@@ -228,9 +252,14 @@ impl FieldWidget<kind::Text, String> for Fluent {
                 if let Some(p) = placeholder {
                     area = area.placeholder(p);
                 }
-                ui.mineral(area).into_response()
+                let r = ui.mineral(area);
+                pending = r.output().pending;
+                r.into_response()
             }
         });
+        if pending {
+            f.pending();
+        }
         if r.changed() {
             f.changed();
         }
@@ -420,6 +449,7 @@ where
     let scrub = o.scrub;
     let placeholder = placeholder(ui, f, None);
     let (current, mixed) = (*f.value(), f.mixed());
+    let mut pending = false;
     let r = wrapped(
         ui,
         f,
@@ -429,20 +459,23 @@ where
             if mixed {
                 let mut blank = None;
                 let spin = SpinButton::optional(salt, label, range, &mut blank);
-                let r = ui
-                    .mineral(spin_dress(spin, cx, suffix, placeholder, scrub))
-                    .into_response();
+                let r = ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub));
+                pending = r.output().pending;
                 if let Some(v) = blank {
                     *n = v;
                 }
-                r
+                r.into_response()
             } else {
                 let spin = SpinButton::new(salt, label, range, n);
-                ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub))
-                    .into_response()
+                let r = ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub));
+                pending = r.output().pending;
+                r.into_response()
             }
         },
     );
+    if pending {
+        f.pending();
+    }
     pick(f, &r);
     r
 }
@@ -484,6 +517,7 @@ where
     let suffix = o.suffix.as_ref().map(|s| s.text(ui.i18n()));
     let scrub = o.scrub;
     let placeholder = placeholder(ui, f, None);
+    let mut pending = false;
     let r = wrapped(
         ui,
         f,
@@ -491,10 +525,14 @@ where
         || None,
         |ui, salt, n, cx| {
             let spin = SpinButton::optional(salt, label, range, n);
-            ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub))
-                .into_response()
+            let r = ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub));
+            pending = r.output().pending;
+            r.into_response()
         },
     );
+    if pending {
+        f.pending();
+    }
     pick(f, &r);
     r
 }

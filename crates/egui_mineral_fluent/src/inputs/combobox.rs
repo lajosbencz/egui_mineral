@@ -453,6 +453,7 @@ impl<K: ItemKey> MineralWidget for Combobox<'_, K> {
             submitted: textbox::submitted(&shown.response),
             blurred: shown.response.lost_focus(),
             edit: None,
+            pending: false,
         };
         WidgetResponse::new(shown.response, out).with_changed(changed)
     }

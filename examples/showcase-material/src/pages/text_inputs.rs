@@ -564,30 +564,31 @@ enum SignupAct {
 }
 
 egui_mineral_material::view! {
-    fn signup_form(u: Signup) {
-        Row { u.username { cell.stretch, icon_before: ICON_PERSON }, u.email { cell.stretch, icon_before: ICON_EMAIL } },
-        Row { u.password { cell.stretch, icon_before: ICON_LOCK }, u.confirm { cell.stretch } },
-        u.bio,
-        Row { u.role { cell.stretch }, u.topics { cell.stretch } },
-        Row { u.start { cell.stretch }, u.experience { cell.width: 160.0 } },
-        u.terms,
+    fn signup_form(bind u: Signup) -> SignupAct {
+        Row { u.username { cell.stretch, icon_before: ICON_PERSON, } u.email { cell.stretch, icon_before: ICON_EMAIL, } }
+        Row { u.password { cell.stretch, icon_before: ICON_LOCK, } u.confirm { cell.stretch } }
+        u.bio
+        Row { u.role { cell.stretch } u.topics { cell.stretch } }
+        Row { u.start { cell.stretch } u.experience { cell.width: 160.0 } }
+        u.terms
+        Note("Your profile is visible to your team only.")
         Row {
             cell.align: center,
-            FormError { cell.stretch },
-            PushButton("Invite") { key: "invite", variant: ButtonVariant::Text, on: SignupAct::Invite },
-            PushButton("Reset") { key: "reset", variant: ButtonVariant::Outlined, on: SignupAct::Reset },
-            Submit,
+            FormError { cell.stretch }
+            PushButton("Invite") { key: "invite", variant: ButtonVariant::Text, clicked => SignupAct::Invite, }
+            PushButton("Reset") { key: "reset", variant: ButtonVariant::Outlined, clicked => SignupAct::Reset, }
+            Submit
         }
     }
 
-    fn invite_form(i: Invite, open: &mut bool) {
+    fn invite_form(bind i: Invite, open: &mut bool) {
         FormDialog("Invite", open) {
             key: "dialog",
-            i.team,
+            i.team
             for g in i.guests [divider, remove, reorder, append: "Add guest"] {
-                Row { g.name { cell.stretch }, g.email { cell.stretch } }
+                Row { g.name { cell.stretch } g.email { cell.stretch } }
             }
-            Row { Spacer, Submit }
+            Row { Spacer Submit }
         }
     }
 }
@@ -613,14 +614,15 @@ fn form(ui: &mut MaterialUi<'_>, s: &mut State, shared: &mut Shared) {
                 ));
                 shared.toast("Signed up");
             }
-            match r.action.as_deref().and_then(|a| a.downcast_ref::<SignupAct>()) {
-                Some(SignupAct::Reset) => {
-                    s.form.reset();
-                    s.signup = Signup::default();
-                    s.form_done = None;
+            for act in r.inner {
+                match act {
+                    SignupAct::Reset => {
+                        s.form.reset();
+                        s.signup = Signup::default();
+                        s.form_done = None;
+                    }
+                    SignupAct::Invite => s.invite_open = true,
                 }
-                Some(SignupAct::Invite) => s.invite_open = true,
-                None => {}
             }
             ui.label(format!(
                 "dirty: {}, valid: {}, submits: {}",

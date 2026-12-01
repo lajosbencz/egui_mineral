@@ -186,29 +186,29 @@ egui_mineral::i18n::messages!(
 /// }
 ///
 /// egui_mineral_fluent::view! {
-///     fn member_row(m: Member) {
+///     fn member_row(bind m: Member) {
 ///         Row { m.name { cell.stretch } }
 ///     }
 ///
-///     pub fn team_form(t: Team) {
-///         Row { t.title { cell.stretch, icon_before: egui_mineral_fluent::icons::ICON_PEOPLE }, t.public },
-///         if !t.title.is_empty() {
-///             Section("Crew"),
-///         }
-///         for m in t.members [divider, remove, reorder, append: "Add member"] {
-///             member_row(m)
+///     pub fn team_form(bind t: Team) -> Act {
+///         Row { t.title { cell.stretch, icon_before: egui_mineral_fluent::icons::ICON_PEOPLE, } t.public }
+///         Section("Crew") {
+///             Note("Everyone listed can edit the team.")
+///             for m in t.members [divider, remove, reorder, append: "Add member"] {
+///                 member_row(m)
+///             }
 ///         }
 ///         Row {
-///             FormError { cell.stretch },
-///             PushButton("Cancel") { on: Act::Cancel },
-///             Submit,
+///             FormError { cell.stretch }
+///             PushButton("Cancel") { clicked => Act::Cancel, }
+///             Submit
 ///         }
 ///     }
 /// }
 ///
 /// fn team(ui: &mut FluentUi<'_>, state: &mut FormState, team: &mut Team) {
 ///     let r = Form::new("team", state, team).show_with(ui, team_form);
-///     if r.submitted || r.action.as_deref().and_then(|a| a.downcast_ref::<Act>()) == Some(&Act::Cancel) {
+///     if r.submitted || r.inner.contains(&Act::Cancel) {
 ///         // close
 ///     }
 /// }

@@ -544,6 +544,57 @@ fn form_grid_places_typed_form_fields_in_its_columns() {
 }
 
 #[test]
+fn form_grid_labels_a_row_once_and_tables_align_columns() {
+    use egui_mineral::form::{Form, FormState, LabelSlot, Row, Table, TextRole};
+    use egui_mineral_material::{extras::FormGrid, prelude::*};
+
+    #[derive(Default, Form)]
+    struct Export {
+        #[form(label = "Folder")]
+        folder: String,
+        #[form(label = "File")]
+        file: String,
+        x: String,
+        y: String,
+    }
+
+    let (mut state, mut value) = (FormState::default(), Export::default());
+    let p = crate::support::render_on(WIDE, |ui| {
+        Form::new("f", &mut state, &mut value)
+            .submit_control(false)
+            .show(ui, |f| {
+                f.within(FormGrid::new("g"), |f| {
+                    f.labelled("Output", |f| {
+                        f.within(Row::new("out").label_slot(LabelSlot::External), |f| {
+                            f.show(Export::KEYS.folder);
+                            f.show(Export::KEYS.file);
+                        });
+                    });
+                });
+                f.within(Table::new("t", ["Px", "Py"]), |f| {
+                    f.show(Export::KEYS.x);
+                    f.show(Export::KEYS.y);
+                });
+                f.text("Hint", TextRole::Note);
+            });
+    });
+    let (label, folder, file) = (p.text("Output"), p.rect("f-folder-field"), p.rect("f-file-field"));
+    assert!(label.right() < folder.left(), "one label in the grid column");
+    assert!((folder.top() - file.top()).abs() < 1.0, "the row's fields share a line");
+    assert_eq!(p.node("f-file-field").name, "File", "a field named only keeps its name");
+    let (px, x, py, y) = (p.text("Px"), p.rect("f-x-field"), p.text("Py"), p.rect("f-y-field"));
+    assert!(
+        px.bottom() <= x.top() && py.bottom() <= y.top(),
+        "headings above their cells"
+    );
+    assert!(
+        (px.left() - x.left()).abs() < 1.0 && (py.left() - y.left()).abs() < 1.0,
+        "columns align"
+    );
+    p.text("Hint");
+}
+
+#[test]
 fn status_bar_tone_and_grip() {
     const TINT: egui::Color32 = egui::Color32::from_rgb(10, 90, 200);
     let mut h = harness(egui::vec2(340.0, 100.0), (), |ui, ()| {

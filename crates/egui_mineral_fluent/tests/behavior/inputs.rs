@@ -940,7 +940,7 @@ struct Inspector {
     name: String,
     #[form(label = "Visible")]
     visible: bool,
-    #[form(label = "Glow", kind = Switch, enabled_if = Self::lit)]
+    #[form(label = "Glow", kind = Switch, enabled_if = self.lit())]
     glow: bool,
     #[form(label = "Note")]
     note: String,
@@ -958,6 +958,39 @@ type Live = (
     Vec<egui_mineral::form::FieldPath>,
     Vec<egui_mineral::form::FormEdit>,
 );
+
+#[test]
+fn form_reports_typed_text_pending_until_committed() {
+    use egui_mineral::form::{FieldPath, Form, FormEdit, FormState};
+    use egui_mineral_fluent::inputs::FormExt;
+
+    type App = (FormState, Inspector, Option<FieldPath>, Vec<FormEdit>, bool);
+    let mut h = harness(App::default(), |ui, (state, value, pending, edits, commit)| {
+        if std::mem::take(commit) {
+            egui_mineral::edit::commit_pending(ui.ctx());
+        }
+        let r = Form::new("f", state, value).submit_control(false).show(ui, |f| {
+            f.show(Inspector::KEYS.name);
+        });
+        *pending = r.pending;
+        edits.extend(r.edits);
+    });
+    h.run();
+    h.click("f-name-input");
+    h.event(Event::Text("ab".into()));
+    h.run();
+    assert_eq!(
+        h.state().value.2,
+        Some(Inspector::KEYS.name.into()),
+        "the draft is pending"
+    );
+    h.state_mut().value.4 = true;
+    h.run();
+    let (_, value, pending, edits, _) = &h.state().value;
+    assert_eq!(value.name, "ab", "commit_pending writes the draft in the next show");
+    assert_eq!(edits, &[FormEdit::Field(Inspector::KEYS.name.into())]);
+    assert_eq!(*pending, None);
+}
 
 #[test]
 fn form_applies_edits_live_with_mixed_disabled_and_sections() {
@@ -1111,9 +1144,9 @@ fn form_context_drives_show_if_and_enabled_if() {
     #[form(context = Role)]
     struct Account {
         name: String,
-        #[form(show_if = |_: &Account, r: &Role| r.admin)]
+        #[form(show_if = context.admin)]
         quota: String,
-        #[form(kind = Switch, enabled_if = |_: &Account, r: &Role| r.admin)]
+        #[form(kind = Switch, enabled_if = context.admin)]
         glow: bool,
     }
 
@@ -1140,10 +1173,10 @@ fn form_sections_head_the_first_field_shown() {
     #[derive(Default, egui_mineral::form::Form)]
     struct Settings {
         name: String,
-        #[form(section = "Advanced", show_if = |s: &Settings| !s.name.is_empty())]
+        #[form(section = "Advanced", show_if = !self.name.is_empty())]
         note: String,
         dpi: String,
-        #[form(section = "Danger", show_if = |s: &Settings| !s.name.is_empty())]
+        #[form(section = "Danger", show_if = !self.name.is_empty())]
         wipe: String,
     }
 

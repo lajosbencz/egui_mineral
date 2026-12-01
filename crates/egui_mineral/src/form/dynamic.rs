@@ -356,14 +356,16 @@ impl<K: DynWidgets> FormUi<'_, '_, '_, K, DynForm> {
         let (pass, ui) = (&mut *self.pass, &mut *self.ui);
         let t = &K::WIDGETS;
         let shown = match input {
-            DynInput::Text(c) => t.text.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
-            DynInput::Check(c) => t.check.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
-            DynInput::Switch(c) => t.switch.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
-            DynInput::Number(c) => t.number.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
-            DynInput::Slider(c) => t.slider.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
-            DynInput::Date(c) => t.date.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
-            DynInput::Pick(c) => t.pick.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
-            DynInput::MultiPick(c) => t.multi_pick.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, r)),
+            DynInput::Text(c) => t.text.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
+            DynInput::Check(c) => t.check.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
+            DynInput::Switch(c) => t.switch.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
+            DynInput::Number(c) => t.number.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
+            DynInput::Slider(c) => t.slider.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
+            DynInput::Date(c) => t.date.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
+            DynInput::Pick(c) => t.pick.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
+            DynInput::MultiPick(c) => t
+                .multi_pick
+                .map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
         };
         if shown.is_none() {
             crate::kit::sanitize::report(format_args!(

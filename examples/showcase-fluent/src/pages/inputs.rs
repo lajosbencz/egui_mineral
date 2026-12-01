@@ -420,31 +420,32 @@ enum SignupAct {
 }
 
 egui_mineral_fluent::view! {
-    fn signup_form(u: Signup) {
+    fn signup_form(bind u: Signup) -> SignupAct {
         FormGrid {
-            u.name { icon_before: ICON_PERSON },
-            u.email { icon_before: ICON_MAIL },
-            u.pet,
-            u.start,
+            u.name { icon_before: ICON_PERSON, }
+            u.email { icon_before: ICON_MAIL, }
+            u.pet
+            u.start
         }
-        u.terms,
+        u.terms
+        Note("Your profile is visible to your team only.")
         Row {
             cell.align: center,
-            FormError { cell.stretch },
-            PushButton("Invite") { key: "invite", appearance: ButtonAppearance::Subtle, on: SignupAct::Invite },
-            PushButton("Reset") { key: "reset", on: SignupAct::Reset },
-            Submit,
+            FormError { cell.stretch }
+            PushButton("Invite") { key: "invite", appearance: ButtonAppearance::Subtle, clicked => SignupAct::Invite, }
+            PushButton("Reset") { key: "reset", clicked => SignupAct::Reset, }
+            Submit
         }
     }
 
-    fn invite_form(i: Invite, open: &mut bool) {
+    fn invite_form(bind i: Invite, open: &mut bool) {
         FormDialog("Invite", open) {
             key: "dialog",
-            i.team,
+            i.team
             for g in i.guests [divider, remove, reorder, append: "Add guest"] {
                 g.name
             }
-            Row { Spacer, Submit }
+            Row { Spacer Submit }
         }
     }
 }
@@ -458,13 +459,14 @@ fn form(ui: &mut FluentUi<'_>, s: &mut State) {
             .submit_label("Sign up")
             .show_with(ui, signup_form);
         s.signups += usize::from(r.submitted);
-        match r.action.as_deref().and_then(|a| a.downcast_ref::<SignupAct>()) {
-            Some(SignupAct::Reset) => {
-                s.form.reset();
-                s.signup = Signup::default();
+        for act in r.inner {
+            match act {
+                SignupAct::Reset => {
+                    s.form.reset();
+                    s.signup = Signup::default();
+                }
+                SignupAct::Invite => s.invite_open = true,
             }
-            Some(SignupAct::Invite) => s.invite_open = true,
-            None => {}
         }
         ui.label(format!("Sign-ups: {}, dirty: {}", s.signups, s.form.is_dirty()));
         let invite = Form::new("invite", &mut s.invite_form, &mut s.invite).submit_label("Send");

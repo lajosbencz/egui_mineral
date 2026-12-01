@@ -43,35 +43,49 @@
 //! # Layout
 //!
 //! Layouts are Rust functions over a [`FormUi`]: [`FormUi::show`] places a field, [`FormUi::within`] a
-//! [`Container`] ([`Row`], [`Column`], kit form grids) sized per child by [`FormUi::cell`], [`FormUi::nested`],
-//! [`FormUi::variant`] and [`FormUi::list_with`] descend, [`FormUi::emit`] hands an action to the caller
-//! ([`FormResponse::action`]). A stylekit's `view!` writes the same calls as a template; each `fn` it declares is a
-//! plain `fn name(f: &mut FormUi<'_, '_, '_, Kit, T>, extra..)`, so templates and hand-written layouts call each
-//! other.
+//! [`Container`] ([`Row`], [`Column`], [`Table`], kit form grids) sized per child by [`FormUi::cell`],
+//! [`FormUi::labelled`] names a group in the label column, [`FormUi::nested`], [`FormUi::variant`] and
+//! [`FormUi::list_with`] descend. A layout returns its actions as `Vec<A>`, which the caller reads from
+//! [`FormResponse::inner`]. A stylekit's `view!` writes the same calls as a template; each `fn` it declares is a
+//! plain `fn name(f: &mut FormUi<'_, '_, '_, Kit, T>, extra..) -> Vec<A>`, so templates and hand-written layouts
+//! call each other. A layout over no value (`T = ()`) lays out buttons and text the same way, in a form through
+//! [`FormUi::unbound`] or on any `Ui` through [`layout`].
 //!
-//! - `fn name(bind: T, extra: Ty..) { .. }`: `bind` names the value: `&T` in expressions, `bind.field` the
-//!   field's key.
-//! - Items are comma separated, the comma optional after `}` or `;`; props (`name: expr`) and flags (`name`, which
-//!   sets `true`) come first in a block.
+//! - `fn name(bind p: T, extra: Ty.., prop: Ty = default..) -> A { .. }`: `p` names the value (`&T` in
+//!   expressions, `p.field` the field's key); without `bind` the layout is over no value. `-> A` makes the fn
+//!   return `Vec<A>`. Params with a default become the fields of a generated `<Name>Props` (owned types), taken
+//!   by `<name>_with(f, extra.., props)`; `name(f, extra..)` uses the defaults.
+//! - Children need no separator; a `,` ends an item that ends in an expression (`name: expr` props, events,
+//!   mapped calls). Props (`name: expr`) and flags (`name`, which sets `true`) come first in a block; braces after
+//!   a field or call hold its props when they start with one, else they are a Rust block.
 //! - `bind.field { props }`: the field with its [`FieldWidget::Props`] setters. A field placed twice gets the
 //!   occurrence in its widget salt ([`FieldCtx::salt`]).
+//! - `event => action` on a field, widget or container: pushes `action` when the response's `event()` holds
+//!   (`clicked`, `changed`, `lost_focus`..). `event => set p.field = expr` or `event => { set ..; set ..; }`
+//!   writes fields in order as user edits ([`FormUi::set`]).
 //! - `cell.stretch`, `cell.stretch: weight`, `cell.width: points`, `cell.align: top|center|bottom|start|end` on any
 //!   child: its [`Cell`].
-//! - `Row`, `Column` (prop `gap`), `Spacer`, `Section(title)`, `Divider`, `Submit`, `FormError`;
-//!   `Filtered(keep) { .. }` ([`FormUi::filtered`]), `Enabled(cond) { .. }` ([`FormUi::enabled`]).
+//! - `Row`, `Column` (props `gap`, `label_slot: Own|External`), `Row(label)` under a [`FormUi::labelled`] label,
+//!   `Buttons` (a [`Row`] aligned to the end), `Table(headings..)`, `Spacer`, `Section(title)` (a heading; with children, [`FormUi::section_with`]),
+//!   `Text(text)`, `Note(text)` ([`FormUi::text`]), `Divider`, `Submit`, `FormError`; `Filtered(keep) { .. }`
+//!   ([`FormUi::filtered`]), `Enabled(cond) { .. }` ([`FormUi::enabled`]).
 //! - `Name(args..) { props, children }`: `Name::new(salt, args..)` with props as builder calls, a [`Container`]
-//!   with children, else a widget; `on: action` emits on a click. `key: salt` replaces the default salt
-//!   `<fn-name>-<n>`.
-//! - `path(bind, args..)`, `path(bind.field, args..)`: a layout fn on the value or a nested field.
-//! - `..bind`: [`FormUi::rest`], the fields not placed yet.
+//!   with children, else a widget. `key: salt` replaces the default salt `<fn-name>-<n>`.
+//! - `path(p, args..)`, `path(p.field, args..)`: a layout fn on the value or a nested field, `path(args..)` one
+//!   over no value; its actions
+//!   join this layout's ([`IntoActions`]), `=> map` converts them (`=> Act::Child`). `path(..) { props }` calls
+//!   `path_with(.., PathProps { props, ..Default::default() })`.
+//! - `..p`: [`FormUi::rest`], the fields not placed yet.
 //! - `let`, `if`, `if let`, `match`, `for` as in Rust, their blocks holding items; expressions see `bind` and run
 //!   before the item borrows the form, so they yield owned values.
-//! - `match bind.field { .. }` on a nested enum field: an arm `Enum::Variant(x)` (or `A(x) | B(x)`) places the
+//! - `match p.field { .. }` on a nested enum field: an arm `Enum::Variant(x)` (or `A(x) | B(x)`) places the
 //!   fields of the active variant's value as `x.field`; guards see `x` as the value; other arms place items on
-//!   `bind`.
-//! - `for item in bind.list [options] { .. }`: [`FormUi::list_with`] with the [`ListControls`] options as builder
-//!   calls (`divider`, `remove`, `reorder`, `append: label`, `make: expr` for the appended item).
-//! - `{ .. }`: Rust statements with `f` as the [`FormUi`], e.g. `{ if cond { f.emit(Act::Go) } }`.
+//!   `p`.
+//! - `for x in p.list [options] { .. }`, `for (x, item) in ..`: [`FormUi::list_with`] with the [`ListControls`]
+//!   options as builder calls (`divider`, `remove`, `reorder`, `append: label`, `make: expr` for the appended
+//!   item); `item` is the [`ListItem`].
+//! - `{ .. }`: Rust statements with `f` as the [`FormUi`] and `actions` as the `Vec<A>`, e.g.
+//!   `{ if cond { actions.push(Act::Go) } }`.
 //!
 //! Forms that arrive as data at runtime (plugin or server forms) use [`DynForm`]: keyed [`DynCell`]s of the core
 //! kinds, driven by the same [`Form`](struct@Form), [`FormState`], validators and kit [`FieldWidget`]s. A kit lists
@@ -96,10 +110,10 @@ type FormRule<'a, T> = Box<dyn Fn(&T, &mut Validation<'_, T>) + 'a>;
 
 pub use dynamic::{DynCell, DynField, DynForm, DynInput, DynRender, DynTable, DynWidgets};
 pub use egui_mineral_model::form::*;
-pub use placement::{Cell, Column, Container, FormRow, LabelSlot, PlaceRender, Placement, Row};
+pub use placement::{Cell, Column, Container, FormRow, LabelSlot, PlaceRender, Placement, Row, Table};
 pub use ui::{
-    FieldCtx, FieldWidget, FormFields, FormKit, FormKitControls, FormUi, ListControl, ListControls, ListItem,
-    SubmitControl, keys_of, show_field,
+    FieldCtx, FieldWidget, FormFields, FormKit, FormKitControls, FormUi, IntoActions, ListControl, ListControls,
+    ListItem, SubmitControl, TextRole, keys_of, layout, rest, show_field,
 };
 
 /// Returned by [`Form::show_with`].
@@ -120,8 +134,10 @@ pub struct FormResponse<R = ()> {
     pub edits: Vec<FormEdit>,
     /// Response id of each field widget shown, in order; [`Self::field_id`] looks one up.
     pub widgets: Vec<(FieldId, egui::Id)>,
-    /// Last action [`FormUi::emit`] sent this pass: `r.action.as_deref().and_then(|a| a.downcast_ref::<Act>())`.
-    pub action: Option<Box<dyn std::any::Any>>,
+    /// Field holding typed text not yet written to the value ([`FieldSpec::commit_on_submit`]), e.g. to commit it
+    /// before an undo or a command: [`edit::commit_pending`](crate::edit::commit_pending) before the next show
+    /// writes it in that pass and reports it in [`Self::edits`].
+    pub pending: Option<FieldPath>,
 }
 
 impl<R> FormResponse<R> {
@@ -272,7 +288,7 @@ impl<'a, T: FormModel> Form<'a, T> {
                 edits,
                 submit,
                 control,
-                action,
+                pending,
                 ..
             } = pass;
             let changed = !edits.is_empty();
@@ -295,9 +311,9 @@ impl<'a, T: FormModel> Form<'a, T> {
             let first_invalid = (attempted && !submitted)
                 .then(|| report.first_invalid().cloned())
                 .flatten();
-            (inner, submitted, first_invalid, edits, widgets, action)
+            (inner, submitted, first_invalid, edits, widgets, pending)
         });
-        let (inner, submitted, first_invalid, edits, widgets, action) = scope.inner;
+        let (inner, submitted, first_invalid, edits, widgets, pending) = scope.inner;
         FormResponse {
             response: scope.response,
             inner,
@@ -305,7 +321,7 @@ impl<'a, T: FormModel> Form<'a, T> {
             first_invalid,
             edits,
             widgets,
-            action,
+            pending,
         }
     }
 }

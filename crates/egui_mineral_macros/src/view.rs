@@ -23,18 +23,35 @@ struct ViewFn {
     attrs: Vec<Attribute>,
     vis: Visibility,
     name: Ident,
-    bind: Ident,
-    ty: Type,
-    params: Vec<(Pat, Type)>,
+    // `bind p: T`; `None` for a layout over no value.
+    bind: Option<(Ident, Type)>,
+    params: Vec<Param>,
+    // `-> A`: the layout returns `Vec<A>`.
+    action: Option<Type>,
     body: Vec<Item>,
+}
+
+struct Param {
+    pat: Pat,
+    ty: Type,
+    // `= expr`: a named prop of `<Name>Props`.
+    default: Option<Expr>,
 }
 
 enum Item {
     Prop(Ident, Expr),
     Flag(Ident),
+    // `response_method => action` or `=> set ..`.
+    Event(Ident, Reaction),
     // `cell.option` or `cell.option: value`.
     Cell(Ident, Option<Expr>),
     Node(Node),
+}
+
+enum Reaction {
+    Action(Expr),
+    // `set bind.field = expr`, in order.
+    Set(Vec<(Ident, Expr)>),
 }
 
 enum Node {
@@ -49,11 +66,13 @@ enum Node {
         args: Vec<Expr>,
         items: Option<Vec<Item>>,
     },
-    // `path(bind, args..)`, `path(bind.field, args..)`.
+    // `path(bind, args..) { props } => map`, `path(bind.field, args..)`, `path(args..)`.
     Call {
         path: syn::Path,
-        field: Option<Ident>,
+        scope: Scope,
         args: Vec<Expr>,
+        props: Option<Vec<Item>>,
+        map: Option<Expr>,
     },
     If {
         // `let pat =` of an `if let`.
@@ -64,6 +83,8 @@ enum Node {
     },
     For {
         pat: Pat,
+        // `(x, item)` of a list: the `ListItem` handle.
+        handle: Option<Ident>,
         source: ForSource,
         body: Vec<Item>,
     },
@@ -137,6 +158,8 @@ enum Scope {
     Value,
     // `bind.field`.
     Field(Ident),
+    // Neither: a layout over no value.
+    Unbound,
 }
 
 fn scope_of(e: &Expr, bind: &Ident) -> Option<Scope> {
@@ -177,33 +200,93 @@ fn payload(pat: &Pat) -> Option<(Vec<Ident>, Ident)> {
     Some((keys, bound?))
 }
 
-// `path(bind, args..)` or `path(bind.field, args..)`.
-fn call(input: ParseStream<'_>, bind: &Ident) -> syn::Result<Node> {
+// `x` or `(x, item)` of a list loop.
+fn list_pattern(pat: &Pat) -> syn::Result<(Ident, Option<Ident>)> {
+    let one = |p: &Pat| match p {
+        Pat::Ident(i) if i.subpat.is_none() && i.by_ref.is_none() => Some(i.ident.clone()),
+        _ => None,
+    };
+    if let Some(x) = one(pat) {
+        return Ok((x, None));
+    }
+    if let Pat::Tuple(t) = pat
+        && let [x, h] = t.elems.iter().collect::<Vec<_>>()[..]
+        && let (Some(x), Some(h)) = (one(x), one(h))
+    {
+        return Ok((x, Some(h)));
+    }
+    Err(Error::new(pat.span(), "a list item binds `x` or `(x, item)`"))
+}
+
+// `path(bind, args..)`, `path(bind.field, args..)` or `path(args..)`.
+fn call(input: ParseStream<'_>, bind: &Ident) -> syn::Result<(syn::Path, Scope, Vec<Expr>)> {
     let path = input.call(syn::Path::parse_mod_style)?;
     let content;
     parenthesized!(content in input);
     let args: Vec<Expr> = Punctuated::<Expr, Token![,]>::parse_terminated(&content)?
         .into_iter()
         .collect();
-    let Some((first, rest)) = args.split_first() else {
-        return Err(Error::new(
-            path.span(),
-            format!("expected `{}({bind}, ..)`", quote!(#path)),
-        ));
-    };
-    let field = match scope_of(first, bind) {
-        Some(Scope::Value) => None,
-        Some(Scope::Field(f)) => Some(f),
-        None => {
-            let msg = format!("the first argument is `{bind}` or `{bind}.field`");
-            return Err(Error::new(first.span(), msg));
-        }
-    };
-    Ok(Node::Call {
-        path,
-        field,
-        args: rest.to_vec(),
+    let scoped = args
+        .split_first()
+        .and_then(|(first, rest)| Some((scope_of(first, bind)?, rest)));
+    Ok(match scoped {
+        Some((scope, rest)) => (path, scope, rest.to_vec()),
+        None => (path, Scope::Unbound, args),
     })
+}
+
+// Braces whose first item is a prop, flag, `cell.` option or event.
+fn starts_props(input: ParseStream<'_>) -> syn::Result<bool> {
+    let content;
+    braced!(content in input);
+    if content.is_empty() {
+        return Ok(true);
+    }
+    let i: Ident = content.parse()?;
+    Ok((i == "cell" && content.peek(Token![.]))
+        || (content.peek(Token![:]) && !content.peek(Token![::]))
+        || content.peek(Token![=>])
+        || content.peek(Token![,])
+        || content.is_empty())
+}
+
+// After `event =>`: an action, `set bind.field = expr`, or `{ set ..; set ..; }`; whether a `,` is optional next.
+fn reaction(input: ParseStream<'_>, bind: &Ident) -> syn::Result<(Reaction, bool)> {
+    let is_set = |i: ParseStream<'_>| i.fork().parse::<Ident>().is_ok_and(|s| s == "set");
+    if is_set(input) {
+        return Ok((Reaction::Set(vec![set(input, bind)?]), false));
+    }
+    if input.peek(token::Brace) {
+        let ahead = input.fork();
+        let content;
+        braced!(content in ahead);
+        if is_set(&content) {
+            let mut sets = Vec::new();
+            while !content.is_empty() {
+                sets.push(set(&content, bind)?);
+                if content.parse::<Option<Token![;]>>()?.is_none() && !content.is_empty() {
+                    return Err(content.error("expected `;` after a `set`"));
+                }
+            }
+            input.advance_to(&ahead);
+            return Ok((Reaction::Set(sets), true));
+        }
+    }
+    Ok((Reaction::Action(input.parse()?), false))
+}
+
+// `set bind.field = expr`.
+fn set(input: ParseStream<'_>, bind: &Ident) -> syn::Result<(Ident, Expr)> {
+    input.parse::<Ident>()?;
+    let owner: Ident = input.parse()?;
+    if owner != *bind {
+        let msg = format!("`set` takes a field of `{bind}`: `set {bind}.field = ..`");
+        return Err(Error::new(owner.span(), msg));
+    }
+    input.parse::<Token![.]>()?;
+    let field: Ident = input.parse()?;
+    input.parse::<Token![=]>()?;
+    Ok((field, input.parse()?))
 }
 
 impl Parser<'_> {
@@ -212,29 +295,63 @@ impl Parser<'_> {
         let vis = input.parse()?;
         input
             .parse::<Token![fn]>()
-            .map_err(|e| Error::new(e.span(), "expected `fn name(bind: Type, ..) { .. }`"))?;
+            .map_err(|e| Error::new(e.span(), "expected `fn name(bind p: Type, ..) { .. }`"))?;
         let name: Ident = input.parse()?;
         let args;
         parenthesized!(args in input);
-        let bind: Ident = args.parse()?;
-        args.parse::<Token![:]>()?;
-        let ty: Type = args.parse()?;
-        let mut params = Vec::new();
-        while args.parse::<Option<Token![,]>>()?.is_some() && !args.is_empty() {
-            let p = Pat::parse_single(&args)?;
+        // `bind p: T`; a param named `bind` is `bind: T`.
+        let bind = if args.fork().parse::<Ident>().is_ok_and(|b| b == "bind") && args.peek2(syn::Ident) {
+            args.parse::<Ident>()?;
+            let name: Ident = args.parse()?;
             args.parse::<Token![:]>()?;
-            params.push((p, args.parse()?));
+            let ty: Type = args.parse()?;
+            if !args.is_empty() {
+                args.parse::<Token![,]>()?;
+            }
+            Some((name, ty))
+        } else {
+            None
+        };
+        let mut params = Vec::new();
+        while !args.is_empty() {
+            let pat = Pat::parse_single(&args)?;
+            args.parse::<Token![:]>()?;
+            let ty = args.parse()?;
+            let default = if args.parse::<Option<Token![=]>>()?.is_some() {
+                Some(args.parse()?)
+            } else {
+                None
+            };
+            params.push(Param { pat, ty, default });
+            if !args.is_empty() {
+                args.parse::<Token![,]>()?;
+            }
         }
-        let body = self.block(input, &bind)?;
+        let action = if input.parse::<Option<Token![->]>>()?.is_some() {
+            Some(input.parse()?)
+        } else {
+            None
+        };
+        let value = bind.as_ref().map_or_else(unbound, |(b, _)| b.clone());
+        let body = self.block(input, &value)?;
         Ok(ViewFn {
             attrs,
             vis,
             name,
             bind,
-            ty,
             params,
+            action,
             body,
         })
+    }
+
+    // `{ props }` after a field or call, told by its first item (`name: v`, `name =>`, `name,`, `cell.`); other
+    // braces are the next item, a Rust block.
+    fn prop_block(&mut self, input: ParseStream<'_>, bind: &Ident) -> Option<Vec<Item>> {
+        if !input.peek(token::Brace) || !starts_props(&input.fork()).unwrap_or(false) {
+            return None;
+        }
+        self.block(input, bind).ok()
     }
 
     fn block(&mut self, input: ParseStream<'_>, bind: &Ident) -> syn::Result<Vec<Item>> {
@@ -243,7 +360,8 @@ impl Parser<'_> {
         Ok(self.items(&content, bind))
     }
 
-    // Items separated by commas, optional after a `}` or `;`; a broken item is recorded and skipped.
+    // Items, a `,` after each optional except after an expression (a prop, event or mapped call); a broken item is
+    // recorded and skipped.
     fn items(&mut self, input: ParseStream<'_>, bind: &Ident) -> Vec<Item> {
         let mut out = Vec::new();
         while !input.is_empty() {
@@ -267,14 +385,14 @@ impl Parser<'_> {
             if input.peek(Token![,]) {
                 let _: Option<Token![,]> = input.parse().ok().flatten();
             } else if !ended {
-                self.errors.push(input.error("expected `,`"));
+                self.errors.push(input.error("expected `,` after an expression"));
                 skip_item(input);
             }
         }
         out
     }
 
-    // The item and whether it ended with a `}` or `;`.
+    // The item and whether the next one may follow without a `,`.
     fn item(&mut self, input: ParseStream<'_>, bind: &Ident) -> syn::Result<(Item, bool)> {
         if input.peek(Token![if]) {
             return Ok((Item::Node(self.if_node(input, bind)?), true));
@@ -300,7 +418,7 @@ impl Parser<'_> {
             if owner != *bind {
                 return Err(Error::new(owner.span(), format!("expected `..{bind}`")));
             }
-            return Ok((Item::Node(Node::Rest), false));
+            return Ok((Item::Node(Node::Rest), true));
         }
         let ident: Ident = input
             .fork()
@@ -310,36 +428,52 @@ impl Parser<'_> {
             input.parse::<Ident>()?;
             input.parse::<Token![.]>()?;
             let option: Ident = input.parse()?;
-            let value = if input.parse::<Option<Token![:]>>()?.is_some() {
+            let value: Option<Expr> = if input.parse::<Option<Token![:]>>()?.is_some() {
                 Some(input.parse()?)
             } else {
                 None
             };
-            return Ok((Item::Cell(option, value), false));
+            let ended = value.is_none();
+            return Ok((Item::Cell(option, value), ended));
         }
         if ident == *bind && input.peek2(Token![.]) {
             input.parse::<Ident>()?;
             input.parse::<Token![.]>()?;
             let field: Ident = input.parse()?;
-            let (items, braced) = if input.peek(token::Brace) {
-                (self.block(input, bind)?, true)
-            } else {
-                (Vec::new(), false)
-            };
-            return Ok((Item::Node(Node::Field { field, items }), braced));
+            let items = self.prop_block(input, bind).unwrap_or_default();
+            return Ok((Item::Node(Node::Field { field, items }), true));
         }
         if upper(&ident) {
             return self.element(input, bind);
         }
         if input.peek2(token::Paren) || input.peek2(Token![::]) {
-            return Ok((Item::Node(call(input, bind)?), false));
+            let (path, scope, args) = call(input, bind)?;
+            let props = self.prop_block(input, bind);
+            let map: Option<Expr> = if input.parse::<Option<Token![=>]>>()?.is_some() {
+                Some(input.parse()?)
+            } else {
+                None
+            };
+            let ended = map.is_none();
+            let node = Node::Call {
+                path,
+                scope,
+                args,
+                props,
+                map,
+            };
+            return Ok((Item::Node(node), ended));
         }
         input.parse::<Ident>()?;
         if input.peek(Token![:]) && !input.peek(Token![::]) {
             input.parse::<Token![:]>()?;
             return Ok((Item::Prop(ident, input.parse()?), false));
         }
-        Ok((Item::Flag(ident), false))
+        if input.parse::<Option<Token![=>]>>()?.is_some() {
+            let (reaction, ended) = reaction(input, bind)?;
+            return Ok((Item::Event(ident, reaction), ended));
+        }
+        Ok((Item::Flag(ident), true))
     }
 
     // `Name(args..) { items }`, each part optional.
@@ -354,12 +488,12 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
-        let (items, braced) = if input.peek(token::Brace) {
-            (Some(self.block(input, bind)?), true)
+        let items = if input.peek(token::Brace) {
+            Some(self.block(input, bind)?)
         } else {
-            (None, false)
+            None
         };
-        Ok((Item::Node(Node::Element { name, args, items }), braced))
+        Ok((Item::Node(Node::Element { name, args, items }), true))
     }
 
     fn if_node(&mut self, input: ParseStream<'_>, bind: &Ident) -> syn::Result<Node> {
@@ -413,9 +547,7 @@ impl Parser<'_> {
                 } else {
                     Vec::new()
                 };
-                if let Some(Item::Node(_) | Item::Cell(..)) =
-                    opts.iter().find(|o| !matches!(o, Item::Prop(..) | Item::Flag(_)))
-                {
+                if opts.iter().any(|o| !matches!(o, Item::Prop(..) | Item::Flag(_))) {
                     return Err(Error::new(field.span(), "list options are props and flags"));
                 }
                 ForSource::List { field, opts }
@@ -423,13 +555,20 @@ impl Parser<'_> {
         } else {
             ForSource::Expr(Box::new(Expr::parse_without_eager_brace(input)?))
         };
-        // A list item binds the item's fields.
-        let body = match (&source, &pat) {
-            (ForSource::List { .. }, Pat::Ident(i)) => self.block(input, &i.ident)?,
-            (ForSource::List { .. }, p) => return Err(Error::new(p.span(), "a list item binds one name")),
-            (ForSource::Expr(_), _) => self.block(input, bind)?,
+        // A list item binds the item's fields, and optionally its `ListItem` handle.
+        let (body, pat, handle) = match &source {
+            ForSource::List { .. } => {
+                let (item, handle) = list_pattern(&pat)?;
+                (self.block(input, &item)?, pat, handle)
+            }
+            ForSource::Expr(_) => (self.block(input, bind)?, pat, None),
         };
-        Ok(Node::For { pat, source, body })
+        Ok(Node::For {
+            pat,
+            handle,
+            source,
+            body,
+        })
     }
 
     fn match_node(&mut self, input: ParseStream<'_>, bind: &Ident) -> syn::Result<Node> {
@@ -472,8 +611,11 @@ impl Parser<'_> {
 
 struct Gen<'a> {
     core: &'a syn::Path,
-    // Hygienic name of the generated form ui.
+    // Hygienic names of the generated form ui and action list.
     f: Ident,
+    acts: Ident,
+    // The layout declares `-> A`.
+    action: bool,
     prefix: String,
     count: usize,
     errors: Vec<Error>,
@@ -531,9 +673,9 @@ impl Gen<'_> {
         for item in items {
             let r = match item {
                 Item::Node(n) => self.node(bind, n),
-                Item::Prop(i, _) | Item::Flag(i) | Item::Cell(i, _) => Err(Error::new(
+                Item::Prop(i, _) | Item::Flag(i) | Item::Cell(i, _) | Item::Event(i, _) => Err(Error::new(
                     i.span(),
-                    "props, flags and `cell.` options come inside an element or field",
+                    "props, flags, events and `cell.` options come inside an element or field",
                 )),
             };
             match r {
@@ -550,7 +692,13 @@ impl Gen<'_> {
             Node::Field { field, items } => self.field(bind, field, items),
             Node::Rest => Ok(quote!(#f.rest();)),
             Node::Element { name, args, items } => self.element(bind, name, args, items.as_deref()),
-            Node::Call { path, field, args } => Ok(self.call(bind, path, field.as_ref(), args)),
+            Node::Call {
+                path,
+                scope,
+                args,
+                props,
+                map,
+            } => self.call(bind, path, scope, args, props.as_deref(), map.as_ref()),
             Node::If {
                 pat,
                 cond,
@@ -566,12 +714,15 @@ impl Gen<'_> {
                 });
                 Ok(quote!(#head { #then } #otherwise))
             }
-            Node::For { pat, source, body } => match source {
+            Node::For {
+                pat,
+                handle,
+                source,
+                body,
+            } => match source {
                 ForSource::List { field, opts } => {
-                    let Pat::Ident(item) = pat else {
-                        return Err(Error::new(pat.span(), "a list item binds one name"));
-                    };
-                    self.list(bind, &item.ident, field, opts, body)
+                    let (item, _) = list_pattern(pat)?;
+                    self.list(bind, &item, handle.as_ref(), field, opts, body)
                 }
                 ForSource::Expr(e) => {
                     let e = self.val(bind, e);
@@ -606,12 +757,16 @@ impl Gen<'_> {
                 Ok(quote_spanned!(local.span()=> let #pat = #e;))
             }
             Node::Rust(block) => {
-                let user_f = Ident::new("f", block.brace_token.span.open());
+                let open = block.brace_token.span.open();
+                let (user_f, user_acts, acts) = (Ident::new("f", open), Ident::new("actions", open), &self.acts);
+                let stmts = &block.stmts;
                 Ok(quote! {
                     {
                         #[allow(unused_variables)]
                         let #user_f = &mut *#f;
-                        #block
+                        #[allow(unused_variables)]
+                        let #user_acts = &mut #acts;
+                        #(#stmts)*
                     }
                 })
             }
@@ -672,36 +827,81 @@ impl Gen<'_> {
                 Item::Prop(i, _) if skip.iter().any(|s| i == s) => {}
                 Item::Prop(i, e) => {
                     let v = format_ident!("__prop{}", n, span = Span::mixed_site());
-                    let val = self.val(bind, e);
+                    let val = match e {
+                        // `label_slot: External`.
+                        Expr::Path(p)
+                            if i == "label_slot"
+                                && p.path.get_ident().is_some_and(|s| s == "Own" || s == "External") =>
+                        {
+                            let core = self.core;
+                            quote_spanned!(e.span()=> #core::form::LabelSlot::#p)
+                        }
+                        _ => self.val(bind, e),
+                    };
                     lets.push(quote!(let #v = #val;));
                     calls.push(quote_spanned!(i.span()=> .#i(#v)));
                 }
                 Item::Flag(i) => calls.push(quote_spanned!(i.span()=> .#i(true))),
-                Item::Cell(..) | Item::Node(_) => {}
+                Item::Cell(..) | Item::Node(_) | Item::Event(..) => {}
             }
         }
         (lets, calls)
     }
 
+    // Actions of `event => action` items, pushed when `__r.event()` holds.
+    fn events(&self, bind: &Ident, items: &[Item]) -> syn::Result<TokenStream2> {
+        let (acts, resp) = (&self.acts, response());
+        let mut out = Vec::new();
+        for item in items {
+            let Item::Event(event, reaction) = item else { continue };
+            let body = match reaction {
+                Reaction::Action(action) => {
+                    if !self.action {
+                        return Err(Error::new(
+                            event.span(),
+                            "events need actions: declare `-> Action` on the layout fn",
+                        ));
+                    }
+                    let v = self.val(bind, action);
+                    quote!(#acts.push(#v);)
+                }
+                Reaction::Set(sets) => {
+                    let (core, f) = (self.core, &self.f);
+                    let sets = sets.iter().map(|(field, e)| {
+                        let v = self.val(bind, e);
+                        let key = quote_spanned!(field.span()=> #core::form::keys_of(&*#f).#field);
+                        quote!({ let __v = #v; let __key = #key; #f.set(__key, __v); })
+                    });
+                    quote!(#(#sets)*)
+                }
+            };
+            out.push(quote_spanned!(event.span()=> if #resp.#event() { #body }));
+        }
+        Ok(quote!(#(#out)*))
+    }
+
     fn field(&self, bind: &Ident, field: &Ident, items: &[Item]) -> syn::Result<TokenStream2> {
-        let (core, f) = (self.core, &self.f);
+        let (core, f, resp) = (self.core, &self.f, response());
         if items.iter().any(|i| matches!(i, Item::Node(_))) {
             return Err(Error::new(field.span(), "fields have no children"));
         }
         let cell = self.cell(bind, items)?;
         let (lets, calls) = self.props(bind, items, &[]);
+        let events = self.events(bind, items)?;
         let key = quote_spanned!(field.span()=> #core::form::keys_of(&*#f).#field);
         let show = if calls.is_empty() {
-            quote!(#f.show(__key);)
+            quote!(#f.show(__key))
         } else {
-            quote!(#f.show_with(__key, |__p| __p #(#calls)*);)
+            quote!(#f.show_with(__key, |__p| __p #(#calls)*))
         };
         Ok(quote! {
             {
                 let __key = #key;
                 #(#lets)*
                 #cell
-                #show
+                #[allow(unused_variables)]
+                let #resp = #show;
+                #events
             }
         })
     }
@@ -715,18 +915,16 @@ impl Gen<'_> {
         args: &[Expr],
         items: Option<&[Item]>,
     ) -> syn::Result<TokenStream2> {
-        let f = &self.f.clone();
+        let (f, resp) = (&self.f.clone(), response());
         let items = items.unwrap_or_default();
         let cell = self.cell(bind, items)?;
         let key = items.iter().find_map(|i| match i {
             Item::Prop(k, e) if k == "key" => Some(e),
             _ => None,
         });
-        let on = items.iter().find_map(|i| match i {
-            Item::Prop(k, e) if k == "on" => Some(e),
-            _ => None,
-        });
-        let (mut lets, calls) = self.props(bind, items, &["key", "on"]);
+        let events = self.events(bind, items)?;
+        let has_events = items.iter().any(|i| matches!(i, Item::Event(..)));
+        let (mut lets, calls) = self.props(bind, items, &["key"]);
         let children: Vec<&Node> = items
             .iter()
             .filter_map(|i| match i {
@@ -759,30 +957,33 @@ impl Gen<'_> {
             }
         }
         let body = quote!(#(#body)*);
-        let shown = match self.builtin(name, &salt, &calls, &arg_vars, &body)? {
+        let builtin = Builtin {
+            name,
+            salt: &salt,
+            calls: &calls,
+            args: &arg_vars,
+            body: &body,
+            parent: !children.is_empty(),
+        };
+        let shown = match self.builtin(&builtin)? {
+            Some(_) if has_events => {
+                return Err(Error::new(name.span(), "events go on fields, widgets and containers"));
+            }
             Some(t) => t,
-            _ if children.is_empty() => {
-                let clicked = on.map(|on| {
-                    let on = self.val(bind, on);
-                    quote!(if __r.clicked() { let __act = #on; #f.emit(__act); })
+            _ if children.is_empty() => quote! {
+                let __salt = #salt;
+                #[allow(unused_variables)]
+                let #resp = #f.content(|__ui, _| {
+                    __ui.mineral(#name::new(__salt #(, #arg_vars)*) #(#calls)*).into_response()
                 });
-                quote! {
-                    let __salt = #salt;
-                    let __r = #f.content(|__ui, _| {
-                        __ui.mineral(#name::new(__salt #(, #arg_vars)*) #(#calls)*).into_response()
-                    });
-                    #clicked
-                }
-            }
-            _ => {
-                if let Some(on) = on {
-                    return Err(Error::new(on.span(), "`on` goes on a widget, not a container"));
-                }
-                quote! {
-                    let __salt = #salt;
-                    #f.within(#name::new(__salt #(, #arg_vars)*) #(#calls)*, |#f| { #body });
-                }
-            }
+                #events
+            },
+            _ => quote! {
+                let __salt = #salt;
+                #[allow(unused_variables)]
+                let #resp = #f.within(#name::new(__salt #(, #arg_vars)*) #(#calls)*, |#f| { #body });
+                #events
+            },
         };
         Ok(quote! {
             {
@@ -794,38 +995,75 @@ impl Gen<'_> {
         })
     }
 
-    // Elements of the core: `Row`, `Column`, `Spacer`, `Section`, `Filtered`, `Enabled`, `Divider`, `Submit`,
-    // `FormError`.
-    fn builtin(
-        &self,
-        name: &Ident,
-        salt: &TokenStream2,
-        calls: &[TokenStream2],
-        args: &[Ident],
-        body: &TokenStream2,
-    ) -> syn::Result<Option<TokenStream2>> {
+    // Elements of the core: `Row`, `Column`, `Table`, `Spacer`, `Section`, `Text`, `Note`, `Filtered`, `Enabled`,
+    // `Divider`, `Submit`, `FormError`.
+    fn builtin(&self, b: &Builtin<'_>) -> syn::Result<Option<TokenStream2>> {
         let (core, f) = (self.core, &self.f);
+        let Builtin {
+            name,
+            salt,
+            calls,
+            args,
+            body,
+            parent,
+        } = *b;
+        let one = |what: &str| -> syn::Result<&Ident> {
+            match args {
+                [a] => Ok(a),
+                _ => Err(Error::new(name.span(), format!("`{name}({what})` takes one argument"))),
+            }
+        };
         Ok(Some(match name.to_string().as_str() {
-            "Row" => quote!(#f.within(#core::form::Row::new(#salt.id_salt()) #(#calls)*, |#f| { #body });),
-            "Column" => quote!(#f.within(#core::form::Column::new() #(#calls)*, |#f| { #body });),
-            "Spacer" => quote!(#f.spacer();),
-            "Section" => quote!(#f.section(#salt, #(#args),*);),
-            "Filtered" => {
-                let [keep] = args else {
-                    return Err(Error::new(
-                        name.span(),
-                        "`Filtered(keep)` takes one `FnMut(&str) -> bool`",
-                    ));
+            "Row" | "Column" => {
+                let container = if name == "Row" {
+                    quote!(#core::form::Row::new(#salt.id_salt()))
+                } else {
+                    quote!(#core::form::Column::new())
                 };
+                let within = quote!(#f.within(#container #(#calls)*, |#f| { #body }););
+                match args {
+                    [] => within,
+                    [label] => quote!(#f.labelled(#label, |#f| { #within });),
+                    _ => {
+                        return Err(Error::new(
+                            name.span(),
+                            format!("`{name}(label)` takes at most a label"),
+                        ));
+                    }
+                }
+            }
+            "Buttons" => {
+                quote!(#f.within(#core::form::Row::new(#salt.id_salt()) #(#calls)*, |#f| { #f.spacer(); #body });)
+            }
+            "Table" => {
+                quote!(#f.within(#core::form::Table::new(#salt.id_salt(), [#(#args),*]) #(#calls)*, |#f| { #body });)
+            }
+            "Spacer" => quote!(#f.spacer();),
+            "Section" => {
+                let title = one("title")?;
+                if parent {
+                    quote!(#f.section_with(#salt, #title, |#f| { #body });)
+                } else {
+                    quote!(#f.section(#salt, #title);)
+                }
+            }
+            "Text" => {
+                let text = one("text")?;
+                quote!(#f.text(#text, #core::form::TextRole::Body);)
+            }
+            "Note" => {
+                let text = one("text")?;
+                quote!(#f.text(#text, #core::form::TextRole::Note);)
+            }
+            "Filtered" => {
+                let keep = one("keep")?;
                 quote! {
                     let mut __keep = #keep;
                     #f.filtered(&mut __keep, |#f| { #body });
                 }
             }
             "Enabled" => {
-                let [enabled] = args else {
-                    return Err(Error::new(name.span(), "`Enabled(cond)` takes one `bool`"));
-                };
+                let enabled = one("enabled")?;
                 quote!(#f.enabled(#enabled, |#f| { #body });)
             }
             "Divider" => quote!(#f.divider();),
@@ -835,9 +1073,19 @@ impl Gen<'_> {
         }))
     }
 
-    fn call(&self, bind: &Ident, path: &syn::Path, field: Option<&Ident>, args: &[Expr]) -> TokenStream2 {
-        let (core, f) = (self.core, &self.f);
-        let (vars, lets): (Vec<_>, Vec<_>) = args
+    // `path(f, args..)`; with props `path_with(f, args.., PathProps { props, ..Default::default() })`. The result
+    // goes to this layout's actions, through `map` when given.
+    fn call(
+        &self,
+        bind: &Ident,
+        path: &syn::Path,
+        scope: &Scope,
+        args: &[Expr],
+        props: Option<&[Item]>,
+        map: Option<&Expr>,
+    ) -> syn::Result<TokenStream2> {
+        let (core, f, acts) = (self.core, &self.f, &self.acts);
+        let (mut vars, mut lets): (Vec<_>, Vec<_>) = args
             .iter()
             .enumerate()
             .map(|(n, a)| {
@@ -846,26 +1094,66 @@ impl Gen<'_> {
                 (v.clone(), quote!(let #v = #a;))
             })
             .unzip();
-        let call = quote_spanned!(path.span()=> #path(#f #(, #vars)*));
-        match field {
-            None => quote!({ #(#lets)* #call; }),
-            Some(field) => {
+        let mut target = path.clone();
+        if let Some(props) = props {
+            let Some(last) = target.segments.last_mut() else {
+                return Err(Error::new(path.span(), "expected a fn path"));
+            };
+            let props_ty = format_ident!(
+                "{}Props",
+                crate::messages::pascal(&last.ident.to_string()),
+                span = last.ident.span()
+            );
+            last.ident = format_ident!("{}_with", last.ident, span = last.ident.span());
+            let mut ty_path = path.clone();
+            if let Some(l) = ty_path.segments.last_mut() {
+                l.ident = props_ty;
+            }
+            let mut fields = Vec::new();
+            for item in props {
+                match item {
+                    Item::Prop(i, e) => {
+                        let v = self.val(bind, e);
+                        fields.push(quote_spanned!(i.span()=> #i: #v));
+                    }
+                    Item::Flag(i) => fields.push(quote_spanned!(i.span()=> #i: true)),
+                    Item::Cell(i, _) | Item::Event(i, _) => {
+                        return Err(Error::new(i.span(), "a call takes props and flags"));
+                    }
+                    Item::Node(_) => return Err(Error::new(path.span(), "a call has no children")),
+                }
+            }
+            let v = Ident::new("__props", Span::mixed_site());
+            lets.push(quote!(let #v = #ty_path { #(#fields,)* ..::core::default::Default::default() };));
+            vars.push(v);
+        }
+        let call = quote_spanned!(path.span()=> #target(#f #(, #vars)*));
+        let forward = if let Some(m) = map {
+            quote_spanned!(m.span()=> #acts.extend(::core::iter::IntoIterator::into_iter(#call).map(#m));)
+        } else {
+            quote_spanned!(path.span()=> #core::form::IntoActions::into_actions(#call, &mut #acts);)
+        };
+        Ok(match scope {
+            Scope::Value => quote!({ #(#lets)* #forward }),
+            Scope::Unbound => quote!({ #(#lets)* #f.unbound(|#f| { #forward }); }),
+            Scope::Field(field) => {
                 let key = quote_spanned!(field.span()=> #core::form::keys_of(&*#f).#field);
                 quote! {
                     {
                         #(#lets)*
                         let __key = #key;
-                        #f.nested(__key, |#f| { #call; });
+                        #f.nested(__key, |#f| { #forward });
                     }
                 }
             }
-        }
+        })
     }
 
     fn list(
         &mut self,
         bind: &Ident,
         item: &Ident,
+        handle: Option<&Ident>,
         field: &Ident,
         opts: &[Item],
         body: &[Item],
@@ -882,7 +1170,7 @@ impl Gen<'_> {
                     calls.push(quote_spanned!(i.span()=> .#i(#v)));
                 }
                 Item::Flag(i) => calls.push(quote_spanned!(i.span()=> .#i(true))),
-                Item::Cell(..) | Item::Node(_) => {}
+                Item::Cell(..) | Item::Node(_) | Item::Event(..) => {}
             }
         }
         match (append, make) {
@@ -895,14 +1183,37 @@ impl Gen<'_> {
         }
         let inner = self.nodes(item, body);
         let key = quote_spanned!(field.span()=> #core::form::keys_of(&*#f).#field);
+        let handle = handle.map_or_else(|| quote!(_), |h| quote!(#h));
         Ok(quote! {
             {
                 let __key = #key;
                 let __controls = #core::form::ListControls::new() #(#calls)*;
-                #f.list_with(__key, __controls, |#f, _| { #inner });
+                #f.list_with(__key, __controls, |#f, #handle| { #inner });
             }
         })
     }
+}
+
+// Hygienic stand-in for the value of a layout without `bind`.
+fn unbound() -> Ident {
+    Ident::new("__value", Span::mixed_site())
+}
+
+// Hygienic name of a placed child's response, read by its events.
+fn response() -> Ident {
+    Ident::new("__r", Span::mixed_site())
+}
+
+// A built-in element's parts.
+#[derive(Clone, Copy)]
+struct Builtin<'a> {
+    name: &'a Ident,
+    salt: &'a TokenStream2,
+    calls: &'a [TokenStream2],
+    args: &'a [Ident],
+    body: &'a TokenStream2,
+    // Written with `{ .. }`.
+    parent: bool,
 }
 
 fn align(core: &syn::Path, e: &Expr) -> syn::Result<TokenStream2> {
@@ -927,47 +1238,167 @@ fn align(core: &syn::Path, e: &Expr) -> syn::Result<TokenStream2> {
 }
 
 pub(crate) fn expand(input: &Input) -> TokenStream2 {
-    let (kit, core) = (&input.kit, &input.core);
     let mut out = Vec::new();
     let mut errors: Vec<TokenStream2> = input.errors.iter().map(Error::to_compile_error).collect();
     for c in &input.fns {
-        let ViewFn {
-            attrs,
-            vis,
-            name,
-            bind,
-            ty,
-            params,
-            body,
-        } = c;
-        let mut g = Gen {
-            core,
-            f: Ident::new("__f", Span::mixed_site()),
-            prefix: name.to_string().replace('_', "-"),
-            count: 0,
-            errors: Vec::new(),
-        };
-        let body = g.nodes(bind, body);
-        errors.extend(g.errors.iter().map(Error::to_compile_error));
-        let f = &g.f;
-        let (pnames, ptys): (Vec<_>, Vec<_>) = params.iter().map(|(n, t)| (n, t)).unzip();
-        let doc = (!attrs.iter().any(|a| a.path().is_ident("doc"))).then(|| {
-            let doc = format!("Form layout `{name}` of [`{}`], from `view!`.", quote!(#ty));
-            quote!(#[doc = #doc])
-        });
-        out.push(quote! {
-            #(#attrs)*
-            #doc
-            #[allow(unused_variables, clippy::needless_pass_by_ref_mut)]
-            #vis fn #name(
-                #f: &mut #core::form::FormUi<'_, '_, '_, #kit, #ty>,
-                #(#pnames: #ptys,)*
-            ) {
-                #body
-            }
-        });
+        match layout_fn(input, c, &mut errors) {
+            Ok(t) => out.push(t),
+            Err(e) => errors.push(e.to_compile_error()),
+        }
     }
     quote!(#(#errors)* #(#out)*)
+}
+
+// The layout fn; with `= default` params also `<name>_with` taking them as `<Name>Props`.
+fn layout_fn(input: &Input, c: &ViewFn, errors: &mut Vec<TokenStream2>) -> syn::Result<TokenStream2> {
+    let (kit, core) = (&input.kit, &input.core);
+    let ViewFn {
+        attrs,
+        name,
+        bind,
+        action,
+        body,
+        ..
+    } = c;
+    let mut g = Gen {
+        core,
+        f: Ident::new("__f", Span::mixed_site()),
+        acts: Ident::new("__actions", Span::mixed_site()),
+        action: action.is_some(),
+        prefix: name.to_string().replace('_', "-"),
+        count: 0,
+        errors: Vec::new(),
+    };
+    let value = bind.as_ref().map_or_else(unbound, |(b, _)| b.clone());
+    let body = g.nodes(&value, body);
+    errors.extend(g.errors.iter().map(Error::to_compile_error));
+    let (f, acts) = (&g.f, &g.acts);
+    let (ret, act_ty, tail) = match action {
+        Some(a) => (quote!(-> ::std::vec::Vec<#a>), quote!(#a), quote!(#acts)),
+        None => (quote!(), quote!(::core::convert::Infallible), quote!()),
+    };
+    let ty = bind.as_ref().map_or_else(|| quote!(()), |(_, t)| quote!(#t));
+    let doc = (!attrs.iter().any(|a| a.path().is_ident("doc"))).then(|| {
+        let doc = match bind {
+            Some((_, t)) => format!("Form layout `{name}` of [`{}`], from `view!`.", quote!(#t)),
+            None => format!("Layout `{name}`, from `view!`."),
+        };
+        quote!(#[doc = #doc])
+    });
+    let layout = |head: TokenStream2, unpack: TokenStream2| {
+        quote! {
+            #[allow(
+                unused_variables,
+                unused_mut,
+                clippy::needless_pass_by_ref_mut,
+                clippy::needless_update,
+                clippy::unit_arg
+            )]
+            #head {
+                #unpack
+                let mut #acts: ::std::vec::Vec<#act_ty> = ::std::vec::Vec::new();
+                #body
+                #tail
+            }
+        }
+    };
+    let sig = Sig {
+        fu: quote!(#f: &mut #core::form::FormUi<'_, '_, '_, #kit, #ty>),
+        ret,
+        doc,
+    };
+    with_props(c, &sig, layout)
+}
+
+// Head parts shared by a layout fn and its `_with` form.
+struct Sig {
+    fu: TokenStream2,
+    ret: TokenStream2,
+    doc: Option<TokenStream2>,
+}
+
+// The layout fn from `layout(head, unpack)`; params with a default go to `<Name>Props` for `<name>_with`.
+fn with_props(
+    c: &ViewFn,
+    sig: &Sig,
+    layout: impl Fn(TokenStream2, TokenStream2) -> TokenStream2,
+) -> syn::Result<TokenStream2> {
+    let ViewFn {
+        attrs,
+        vis,
+        name,
+        params,
+        ..
+    } = c;
+    let Sig { fu, ret, doc } = sig;
+    let (required, named): (Vec<&Param>, Vec<&Param>) = params.iter().partition(|p| p.default.is_none());
+    let (rpats, rtys): (Vec<_>, Vec<_>) = required.iter().map(|p| (&p.pat, &p.ty)).unzip();
+    if named.is_empty() {
+        let f = layout(quote!(#vis fn #name(#fu, #(#rpats: #rtys,)*) #ret), quote!());
+        return Ok(quote!(#(#attrs)* #doc #f));
+    }
+    let props = format_ident!(
+        "{}Props",
+        crate::messages::pascal(&name.to_string()),
+        span = name.span()
+    );
+    let with = format_ident!("{}_with", name, span = name.span());
+    let mut fields = Vec::new();
+    let mut defaults = Vec::new();
+    let mut idents = Vec::new();
+    for p in &named {
+        let Pat::Ident(i) = &p.pat else {
+            return Err(Error::new(p.pat.span(), "a prop with a default binds one name"));
+        };
+        if borrows(&p.ty) {
+            return Err(Error::new(p.ty.span(), "a prop with a default takes an owned type"));
+        }
+        let (i, t) = (&i.ident, &p.ty);
+        let d = p.default.as_ref();
+        fields.push(quote!(#[allow(missing_docs)] #vis #i: #t));
+        defaults.push(quote!(#i: #d));
+        idents.push(i);
+    }
+    let args: Vec<Ident> = (0..rtys.len())
+        .map(|n| format_ident!("__arg{}", n, span = Span::mixed_site()))
+        .collect();
+    let f = Ident::new("__f", Span::mixed_site());
+    let props_doc = format!("Props of [`{name}_with`]: its params with a default.");
+    let short = format!("[`{name}_with`] with default props.");
+    let main = layout(
+        quote!(#vis fn #with(#fu, #(#rpats: #rtys,)* __props: #props) #ret),
+        quote!(let #props { #(#idents),* } = __props;),
+    );
+    Ok(quote! {
+        #[doc = #props_doc]
+        #vis struct #props { #(#fields,)* }
+
+        impl ::core::default::Default for #props {
+            fn default() -> Self {
+                Self { #(#defaults,)* }
+            }
+        }
+
+        #(#attrs)* #doc #main
+
+        #[doc = #short]
+        #[allow(clippy::needless_pass_by_ref_mut)]
+        #vis fn #name(#fu, #(#args: #rtys,)*) #ret {
+            #with(#f, #(#args,)* ::core::default::Default::default())
+        }
+    })
+}
+
+// `ty` holds a reference or a lifetime.
+fn borrows(ty: &Type) -> bool {
+    fn walk(t: TokenStream2) -> bool {
+        t.into_iter().any(|t| match t {
+            TokenTree::Punct(p) => p.as_char() == '&' || p.as_char() == '\'',
+            TokenTree::Group(g) => walk(g.stream()),
+            _ => false,
+        })
+    }
+    walk(quote!(#ty))
 }
 
 #[cfg(test)]
@@ -987,27 +1418,72 @@ mod tests {
     #[test]
     fn props_need_an_element_and_list_options_need_add() {
         assert_eq!(
-            error("fn a(p: T) { stretch }"),
-            "props, flags and `cell.` options come inside an element or field"
+            error("fn a(bind p: T) { stretch }"),
+            "props, flags, events and `cell.` options come inside an element or field"
         );
         assert_eq!(
-            error("fn a(p: T) { for i in p.l [make: 1] { i.x } }"),
+            error("fn a(bind p: T) { for i in p.l [make: 1] { i.x } }"),
             "`make` needs `append: label`"
         );
-        assert_eq!(error("fn a(p: T) { p.x { cell.width } }"), "`cell.width` takes a value");
+        assert_eq!(
+            error("fn a(bind p: T) { p.x { cell.width } }"),
+            "`cell.width` takes a value"
+        );
     }
 
     #[test]
     fn a_broken_item_leaves_the_others_expanded() {
-        let input: Input = syn::parse_str("kit = k::K; core = c; fn a(p: T) { Row(,), p.x }").expect("parses");
+        let input: Input = syn::parse_str("kit = k::K; core = c; fn a(bind p: T) { Row(,), p.x }").expect("parses");
         let out = expand(&input).to_string();
         assert!(out.contains("compile_error"));
         assert!(out.contains(". x") && out.contains("fn a"));
     }
 
     #[test]
-    fn calls_take_the_scope_first() {
-        assert_eq!(error("fn a(p: T) { b(1) }"), "the first argument is `p` or `p.field`");
-        assert_eq!(error("fn a(p: T) { b(p), c(p.x, 2) }"), "");
+    fn events_need_actions_and_expressions_end_with_commas() {
+        assert_eq!(
+            error("fn a(bind p: T) { B { clicked => 1 } }"),
+            "events need actions: declare `-> Action` on the layout fn"
+        );
+        assert_eq!(error("fn a(bind p: T) -> u8 { B { clicked => 1 } p.x p.y }"), "");
+        assert_eq!(
+            error("fn a(bind p: T) { B { gap: 1 p.x } }"),
+            "expected `,` after an expression"
+        );
+        assert_eq!(
+            error("fn a(bind p: T, o: &u8 = &1) {}"),
+            "a prop with a default takes an owned type"
+        );
+        assert_eq!(
+            error("fn a(bind p: T) { for (i, h, x) in p.l { i.x } }"),
+            "a list item binds `x` or `(x, item)`"
+        );
+    }
+
+    #[test]
+    fn calls_scope_by_their_first_argument() {
+        let out = |src: &str| {
+            let input: Input = syn::parse_str(&format!("kit = k::K; core = c; {src}")).expect("parses");
+            expand(&input).to_string()
+        };
+        assert!(
+            out("fn a(bind p: T) { b(1) }").contains("unbound"),
+            "no scope: a layout over no value"
+        );
+        assert!(out("fn a(bind p: T) { c(p.x, 2) }").contains("nested"));
+        assert!(out("fn a(n: u8) { Text(\"x\") }").contains("FormUi < '_ , '_ , '_ , k :: K , () >"));
+    }
+
+    #[test]
+    fn sets_name_fields_of_the_bound_value() {
+        assert_eq!(error("fn a(bind p: T) { p.x { clicked => set p.x = 1, } }"), "");
+        assert_eq!(
+            error("fn a(bind p: T) { p.x { clicked => { set p.x = 1; set p.y = 2; } } }"),
+            ""
+        );
+        assert_eq!(
+            error("fn a(bind p: T) { p.x { clicked => set q.x = 1, } }"),
+            "`set` takes a field of `p`: `set p.field = ..`"
+        );
     }
 }
