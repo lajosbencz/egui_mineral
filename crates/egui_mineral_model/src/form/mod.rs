@@ -36,7 +36,7 @@ mod visit;
 ///
 /// On a field:
 /// - `label = expr`, `supporting = expr`: literal or message id ([`Label`]); the default label is the humanized
-///   field name.
+///   field name. `message = "id"`, `supporting_message = "id"`: the same as a [`Label::Message`].
 /// - `required`: blank fails ([`Blank`] types only); `check = expr`: a [`Validator`], repeatable, run in order.
 /// - `on = Change | Blur | Submit`: [`ValidateOn`].
 /// - `kind = Name`: widget kind, a [`kind`] marker by its name (`kind = Slider`) or an app's [`FieldKind`]
@@ -50,7 +50,8 @@ mod visit;
 /// - `section = expr`: a section heading titled `expr` ([`Label`]) opens at the field ([`VisitSection`]); a UI
 ///   shows it before the first field of the section shown, up to the next heading.
 /// - any other `name` or `name = expr`: the [`FieldSpec`] option method of the kind, `.name(true)` or
-///   `.name(expr)` (`masked`, `rows = 3`, `choices = ROLES`, `range = 0.0..=50.0`); `self` is the form value.
+///   `.name(expr)` (`masked`, `rows = 3`, `choices = ROLES`, `range = 0.0..=50.0`, an app kind's
+///   `with_options = StepOptions { .. }`); `self` is the form value.
 ///   `label` and `supporting` take expressions the same way.
 ///
 /// An id pattern takes known placeholders only:

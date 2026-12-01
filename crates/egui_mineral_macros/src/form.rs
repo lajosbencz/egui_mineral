@@ -118,6 +118,9 @@ enum Shape {
 struct FieldAttrs {
     label: Option<Expr>,
     supporting: Option<Expr>,
+    // `message = "id"`, `supporting_message = "id"`: `Label::Message` shorthands.
+    message: Option<LitStr>,
+    supporting_message: Option<LitStr>,
     required: bool,
     checks: Vec<Expr>,
     on: Option<Ident>,
@@ -173,6 +176,8 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
     let mut out = FieldAttrs {
         label: None,
         supporting: None,
+        message: None,
+        supporting_message: None,
         required: false,
         checks: Vec::new(),
         on: None,
@@ -194,6 +199,8 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
             match name.to_string().as_str() {
                 "label" => out.label = Some(meta.value()?.parse()?),
                 "supporting" => out.supporting = Some(meta.value()?.parse()?),
+                "message" => out.message = Some(meta.value()?.parse()?),
+                "supporting_message" => out.supporting_message = Some(meta.value()?.parse()?),
                 "required" => out.required = true,
                 "check" => out.checks.push(meta.value()?.parse()?),
                 "on" => {
@@ -224,7 +231,14 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
             Ok(())
         })?;
     }
-    if out.skip && (out.show_if.is_some() || out.enabled_if.is_some() || out.label.is_some() || out.section.is_some()) {
+    if out.label.is_some() && out.message.is_some() || out.supporting.is_some() && out.supporting_message.is_some() {
+        return Err(Error::new(
+            span,
+            "`label` and `message` (`supporting` and `supporting_message`) both name the text; use one",
+        ));
+    }
+    let labelled = out.label.is_some() || out.message.is_some();
+    if out.skip && (out.show_if.is_some() || out.enabled_if.is_some() || labelled || out.section.is_some()) {
         return Err(Error::new(
             span,
             "`skip` fields are not shown or checked; drop their other attributes",
@@ -337,6 +351,10 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
     });
     let id_of = |p: &IdPattern| LitStr::new(&p.id(&cx.type_name, raw), ident.span());
     let label = match (&a.label, cx.ids, &message) {
+        _ if a.message.is_some() => {
+            let id = &a.message;
+            quote!(#form::Label::Message(#id))
+        }
         (Some(l), ..) => quote!(#form::Label::from(#l)),
         (None, Some(p), _) => {
             let id = id_of(p);
@@ -349,6 +367,10 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         }
     };
     let supporting = match (&a.supporting, cx.help_ids, &message) {
+        _ if a.supporting_message.is_some() => {
+            let id = &a.supporting_message;
+            quote!(.supporting(#form::Label::Message(#id)))
+        }
         (Some(s), ..) => quote!(.supporting(#s)),
         (None, Some(p), _) => {
             let id = id_of(p);

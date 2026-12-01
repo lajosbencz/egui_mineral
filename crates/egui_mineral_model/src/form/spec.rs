@@ -88,6 +88,12 @@ impl<V: FieldInput, Kd: FieldKind<V>> FieldSpec<V, Kd> {
         &self.options
     }
 
+    /// Replaces the kind's options, e.g. an app kind's own `Options` type.
+    pub fn with_options(mut self, options: Kd::Options) -> Self {
+        self.options = options;
+        self
+    }
+
     /// Helper text shown with the field.
     pub fn supporting(mut self, supporting: impl Into<Label>) -> Self {
         self.supporting = Some(supporting.into());

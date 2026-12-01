@@ -254,3 +254,30 @@ fn spec_expressions_read_the_form_context() {
         "a context of another type disables the field"
     );
 }
+
+#[derive(Debug)]
+enum Steps {}
+
+#[derive(Debug, Default, PartialEq)]
+struct StepOptions {
+    count: u8,
+}
+
+impl FieldKind<u8> for Steps {
+    type Options = StepOptions;
+}
+
+#[derive(Default, Form)]
+struct Wizard {
+    #[form(message = "wizard-step", supporting_message = "wizard-step-help")]
+    #[form(kind = Steps, with_options = StepOptions { count: 4 })]
+    step: u8,
+}
+
+#[test]
+fn message_labels_and_app_kind_options() {
+    let spec = Wizard::KEYS.step.spec(&Wizard::default(), &());
+    assert_eq!(spec.label(), &Label::Message("wizard-step"));
+    assert_eq!(spec.supporting_label(), Some(&Label::Message("wizard-step-help")));
+    assert_eq!(spec.options(), &StepOptions { count: 4 });
+}
