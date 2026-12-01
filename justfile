@@ -204,6 +204,12 @@ versions-check:
         [.packages[] | select(.publish == null) | .version | split(".") | if .[0] == "0" then .[0:2] else .[0:1] end | join(".")]
         | unique | length == 1' >/dev/null \
         || { echo "published crates differ in breaking version: run just align-breaking"; exit 1; }
+    # A versioned dev-dependency on a sibling stays in the published manifest and must exist on crates.io first.
+    versioned=$(cargo metadata --no-deps --format-version 1 | jq -r '
+        [.packages[] | select(.publish == null) | .name] as $published
+        | .packages[] | select(.publish == null) | .name as $c | .dependencies[]
+        | select(.kind == "dev" and (.name | IN($published[])) and .req != "*") | "\($c) -> \(.name)"')
+    [ -z "$versioned" ] || { echo "dev-dependencies on published crates take a path only (no version):"; echo "$versioned"; exit 1; }
     channel=$(sed -nE 's/^channel *= *"([0-9]+\.[0-9]+)(\.[0-9]+)?"/\1/p' rust-toolchain.toml)
     msrv=$(sed -nE '/^\[workspace\.package\]/,/^\[/s/^rust-version *= *"([0-9]+\.[0-9]+)(\.[0-9]+)?"/\1/p' Cargo.toml)
     [ -n "$channel" ] && [ "$channel" = "$msrv" ] \

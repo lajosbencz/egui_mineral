@@ -58,7 +58,7 @@ parking_lot.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true
-egui_mineral_material = { workspace = true, default-features = false }
+egui_mineral_material = { path = "../egui_mineral_material", default-features = false }
 futures-executor.workspace = true
 
 [[test]]

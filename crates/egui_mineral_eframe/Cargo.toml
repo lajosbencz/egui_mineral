@@ -42,8 +42,8 @@ egui_mineral.workspace = true
 eframe.workspace = true
 
 [dev-dependencies]
-# README quickstart doctest.
-egui_mineral_material = { workspace = true, features = ["bundled-icons"] }
+# README quickstart doctest. Path only: `cargo package` drops it, so publishing does not wait on the kit.
+egui_mineral_material = { path = "../egui_mineral_material", features = ["bundled-icons"] }
 
 [lints]
 workspace = true
