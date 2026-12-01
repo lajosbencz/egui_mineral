@@ -77,15 +77,32 @@ impl egui_mineral::form::FormKit for Material {
 
     // Body and labels as the form grid's labels, notes as supporting text.
     fn text(ui: &mut MineralUi<'_, Self>, text: &str, role: egui_mineral::form::TextRole) -> egui::Response {
-        use egui_mineral::form::TextRole;
-        let (scale, color) = match role {
-            TextRole::Note => (m::SUPPORTING_FONT, ui.tokens().role(m::SUPPORTING_COLOR)),
-            TextRole::Heading => (crate::spec::TypeScale::TitleSmall, ui.tokens().color.on_surface),
-            _ => (crate::spec::TypeScale::BodyLarge, ui.tokens().color.on_surface),
-        };
+        let (scale, color) = text_style(ui, role);
         let r = parts::type_label(ui, text, scale, color, 0);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
         r
+    }
+
+    fn text_size(
+        ui: &MineralUi<'_, Self>,
+        text: &str,
+        role: egui_mineral::form::TextRole,
+        wrap_width: f32,
+    ) -> egui::Vec2 {
+        let (scale, color) = text_style(ui, role);
+        parts::type_wrapped(ui.painter(), text, scale, color, wrap_width, 0).size()
+    }
+}
+
+fn text_style(
+    ui: &MineralUi<'_, Material>,
+    role: egui_mineral::form::TextRole,
+) -> (crate::spec::TypeScale, egui::Color32) {
+    use egui_mineral::form::TextRole;
+    match role {
+        TextRole::Note => (m::SUPPORTING_FONT, ui.tokens().role(m::SUPPORTING_COLOR)),
+        TextRole::Heading => (crate::spec::TypeScale::TitleSmall, ui.tokens().color.on_surface),
+        _ => (crate::spec::TypeScale::BodyLarge, ui.tokens().color.on_surface),
     }
 }
 
@@ -103,26 +120,39 @@ impl egui_mineral::form::FormKitControls for Material {
     }
 
     // Text button for adding, standard icon buttons for item changes.
-    fn list_control(ui: &mut MineralUi<'_, Self>, salt: KeyedSalt, control: ListControl<'_>) -> egui::Response {
+    type Glyph = egui_mineral::icon::Icon;
+
+    // Add: a text button; the others icon buttons whose tooltip defaults to their label.
+    fn list_control(
+        ui: &mut MineralUi<'_, Self>,
+        salt: KeyedSalt,
+        control: ListControl<'_, Self::Glyph>,
+    ) -> egui::Response {
         use crate::icons::{ICON_ADD, ICON_ARROW_DOWNWARD, ICON_ARROW_UPWARD, ICON_DELETE};
-        let i18n = ui.i18n();
-        let (icon, label) = match control.action {
-            ListAction::Add => (ICON_ADD.into(), String::new()),
-            ListAction::MoveUp => (ICON_ARROW_UPWARD.into(), crate::tr(i18n, msg::LIST_MOVE_UP)),
-            ListAction::MoveDown => (ICON_ARROW_DOWNWARD.into(), crate::tr(i18n, msg::LIST_MOVE_DOWN)),
-            _ => (ICON_DELETE.into(), crate::tr(i18n, msg::LIST_REMOVE)),
-        };
-        let icon: egui_mineral::icon::Icon = control.glyph.unwrap_or(icon);
-        let label = control.label.map_or(label, str::to_owned);
+        let icon = control.glyph.unwrap_or_else(|| {
+            match control.action {
+                ListAction::Add => ICON_ADD,
+                ListAction::MoveUp => ICON_ARROW_UPWARD,
+                ListAction::MoveDown => ICON_ARROW_DOWNWARD,
+                _ => ICON_DELETE,
+            }
+            .into()
+        });
         if control.action == ListAction::Add {
-            let button = PushButton::new(salt, label)
+            let button = PushButton::new(salt, control.label)
                 .variant(crate::actions::ButtonVariant::Text)
                 .icon(icon)
                 .disabled(!control.enabled);
-            return ui.mineral(button).into_response();
+            let r = ui.mineral(button).into_response();
+            return match control.tooltip {
+                Some(t) => r.on_hover_text(t),
+                None => r,
+            };
         }
-        ui.mineral(crate::actions::IconButton::new(salt, icon, label).disabled(!control.enabled))
+        let button = crate::actions::IconButton::new(salt, icon, control.label).disabled(!control.enabled);
+        ui.mineral(button)
             .into_response()
+            .on_hover_text(control.tooltip.unwrap_or(control.label))
     }
 }
 

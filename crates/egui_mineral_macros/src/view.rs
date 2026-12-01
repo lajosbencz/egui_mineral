@@ -41,6 +41,8 @@ struct Param {
 enum Item {
     Prop(Ident, Expr),
     Flag(Ident),
+    // `.method(args..)`: a builder call with any number of arguments.
+    Method(Ident, Vec<Expr>),
     // `response_method => action` or `=> set ..`.
     Event(Ident, Reaction),
     // `cell.option` or `cell.option: value`.
@@ -85,6 +87,8 @@ enum Node {
         pat: Pat,
         // `(x, item)` of a list: the `ListItem` handle.
         handle: Option<Ident>,
+        // `=> rows` of a list: binds its row rects.
+        rows: Option<Ident>,
         source: ForSource,
         body: Vec<Item>,
     },
@@ -240,6 +244,9 @@ fn starts_props(input: ParseStream<'_>) -> syn::Result<bool> {
     let content;
     braced!(content in input);
     if content.is_empty() {
+        return Ok(true);
+    }
+    if content.peek(Token![.]) && !content.peek(Token![..]) {
         return Ok(true);
     }
     let i: Ident = content.parse()?;
@@ -420,10 +427,18 @@ impl Parser<'_> {
             }
             return Ok((Item::Node(Node::Rest), true));
         }
+        if input.peek(Token![.]) {
+            input.parse::<Token![.]>()?;
+            let method: Ident = input.parse()?;
+            let content;
+            parenthesized!(content in input);
+            let args = Punctuated::<Expr, Token![,]>::parse_terminated(&content)?;
+            return Ok((Item::Method(method, args.into_iter().collect()), true));
+        }
         let ident: Ident = input
             .fork()
             .parse()
-            .map_err(|_| input.error("expected a field, element, call, prop or flag"))?;
+            .map_err(|_| input.error("expected a field, element, call, prop, flag or `.method(..)`"))?;
         if ident == "cell" && input.peek2(Token![.]) {
             input.parse::<Ident>()?;
             input.parse::<Token![.]>()?;
@@ -547,13 +562,23 @@ impl Parser<'_> {
                 } else {
                     Vec::new()
                 };
-                if opts.iter().any(|o| !matches!(o, Item::Prop(..) | Item::Flag(_))) {
-                    return Err(Error::new(field.span(), "list options are props and flags"));
+                if opts
+                    .iter()
+                    .any(|o| !matches!(o, Item::Prop(..) | Item::Flag(_) | Item::Method(..)))
+                {
+                    return Err(Error::new(
+                        field.span(),
+                        "list options are props, flags and `.method(..)`s",
+                    ));
                 }
                 ForSource::List { field, opts }
             }
         } else {
             ForSource::Expr(Box::new(Expr::parse_without_eager_brace(input)?))
+        };
+        let rows = match &source {
+            ForSource::List { .. } if input.parse::<Option<Token![=>]>>()?.is_some() => Some(input.parse::<Ident>()?),
+            _ => None,
         };
         // A list item binds the item's fields, and optionally its `ListItem` handle.
         let (body, pat, handle) = match &source {
@@ -566,6 +591,7 @@ impl Parser<'_> {
         Ok(Node::For {
             pat,
             handle,
+            rows,
             source,
             body,
         })
@@ -673,10 +699,12 @@ impl Gen<'_> {
         for item in items {
             let r = match item {
                 Item::Node(n) => self.node(bind, n),
-                Item::Prop(i, _) | Item::Flag(i) | Item::Cell(i, _) | Item::Event(i, _) => Err(Error::new(
-                    i.span(),
-                    "props, flags, events and `cell.` options come inside an element or field",
-                )),
+                Item::Prop(i, _) | Item::Flag(i) | Item::Method(i, _) | Item::Cell(i, _) | Item::Event(i, _) => {
+                    Err(Error::new(
+                        i.span(),
+                        "props, flags, `.method(..)`s, events and `cell.` options come inside an element or field",
+                    ))
+                }
             };
             match r {
                 Ok(t) => out.push(t),
@@ -717,12 +745,16 @@ impl Gen<'_> {
             Node::For {
                 pat,
                 handle,
+                rows,
                 source,
                 body,
             } => match source {
                 ForSource::List { field, opts } => {
                     let (item, _) = list_pattern(pat)?;
-                    self.list(bind, &item, handle.as_ref(), field, opts, body)
+                    let list = self.list(bind, &item, handle.as_ref(), field, opts, body)?;
+                    Ok(rows
+                        .as_ref()
+                        .map_or_else(|| quote!(#list;), |rows| quote!(let #rows = #list;)))
                 }
                 ForSource::Expr(e) => {
                     let e = self.val(bind, e);
@@ -842,6 +874,16 @@ impl Gen<'_> {
                     calls.push(quote_spanned!(i.span()=> .#i(#v)));
                 }
                 Item::Flag(i) => calls.push(quote_spanned!(i.span()=> .#i(true))),
+                Item::Method(i, args) => {
+                    let vars: Vec<_> = (0..args.len())
+                        .map(|a| format_ident!("__prop{}_{}", n, a, span = Span::mixed_site()))
+                        .collect();
+                    for (v, e) in vars.iter().zip(args) {
+                        let val = self.val(bind, e);
+                        lets.push(quote!(let #v = #val;));
+                    }
+                    calls.push(quote_spanned!(i.span()=> .#i(#(#vars),*)));
+                }
                 Item::Cell(..) | Item::Node(_) | Item::Event(..) => {}
             }
         }
@@ -1117,7 +1159,7 @@ impl Gen<'_> {
                         fields.push(quote_spanned!(i.span()=> #i: #v));
                     }
                     Item::Flag(i) => fields.push(quote_spanned!(i.span()=> #i: true)),
-                    Item::Cell(i, _) | Item::Event(i, _) => {
+                    Item::Cell(i, _) | Item::Event(i, _) | Item::Method(i, _) => {
                         return Err(Error::new(i.span(), "a call takes props and flags"));
                     }
                     Item::Node(_) => return Err(Error::new(path.span(), "a call has no children")),
@@ -1170,6 +1212,10 @@ impl Gen<'_> {
                     calls.push(quote_spanned!(i.span()=> .#i(#v)));
                 }
                 Item::Flag(i) => calls.push(quote_spanned!(i.span()=> .#i(true))),
+                Item::Method(i, args) => {
+                    let args = args.iter().map(|e| self.val(bind, e));
+                    calls.push(quote_spanned!(i.span()=> .#i(#(#args),*)));
+                }
                 Item::Cell(..) | Item::Node(_) | Item::Event(..) => {}
             }
         }
@@ -1188,7 +1234,7 @@ impl Gen<'_> {
             {
                 let __key = #key;
                 let __controls = #core::form::ListControls::new() #(#calls)*;
-                #f.list_with(__key, __controls, |#f, #handle| { #inner });
+                #f.list_with(__key, __controls, |#f, #handle| { #inner })
             }
         })
     }
@@ -1419,7 +1465,11 @@ mod tests {
     fn props_need_an_element_and_list_options_need_add() {
         assert_eq!(
             error("fn a(bind p: T) { stretch }"),
-            "props, flags, events and `cell.` options come inside an element or field"
+            "props, flags, `.method(..)`s, events and `cell.` options come inside an element or field"
+        );
+        assert_eq!(
+            error("fn a(bind p: T) { .label(1, 2) }"),
+            "props, flags, `.method(..)`s, events and `cell.` options come inside an element or field"
         );
         assert_eq!(
             error("fn a(bind p: T) { for i in p.l [make: 1] { i.x } }"),

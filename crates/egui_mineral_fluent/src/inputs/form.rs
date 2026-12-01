@@ -77,25 +77,43 @@ impl egui_mineral::form::FormKit for Fluent {
 
     // Body1 for text and labels, Caption1 in the secondary foreground for notes.
     fn text(ui: &mut MineralUi<'_, Self>, text: &str, role: egui_mineral::form::TextRole) -> egui::Response {
-        use crate::{
-            FluentExt as _,
-            spec::ColorToken::{ColorNeutralForeground1, ColorNeutralForeground3},
-            typography::TypeRamp,
-        };
-        let (ramp, token) = match role {
-            egui_mineral::form::TextRole::Note => (TypeRamp::Caption1, ColorNeutralForeground3),
-            egui_mineral::form::TextRole::Heading => (TypeRamp::Body1Strong, ColorNeutralForeground1),
-            _ => (TypeRamp::Body1, ColorNeutralForeground1),
-        };
-        let color = ui.tokens().color(token);
-        let mut job = egui::text::LayoutJob::single_section(text.to_owned(), ramp.format(ui.ctx(), color));
-        job.wrap.max_width = ui.available_width();
-        let galley = ui.painter().layout_job(job);
+        let (galley, color) = text_galley(ui, text, role, ui.available_width());
         let (rect, r) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
         ui.painter().galley(rect.min, galley, color);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
         r
     }
+
+    fn text_size(
+        ui: &MineralUi<'_, Self>,
+        text: &str,
+        role: egui_mineral::form::TextRole,
+        wrap_width: f32,
+    ) -> egui::Vec2 {
+        text_galley(ui, text, role, wrap_width).0.size()
+    }
+}
+
+fn text_galley(
+    ui: &MineralUi<'_, Fluent>,
+    text: &str,
+    role: egui_mineral::form::TextRole,
+    wrap_width: f32,
+) -> (std::sync::Arc<egui::Galley>, egui::Color32) {
+    use crate::{
+        FluentExt as _,
+        spec::ColorToken::{ColorNeutralForeground1, ColorNeutralForeground3},
+        typography::TypeRamp,
+    };
+    let (ramp, token) = match role {
+        egui_mineral::form::TextRole::Note => (TypeRamp::Caption1, ColorNeutralForeground3),
+        egui_mineral::form::TextRole::Heading => (TypeRamp::Body1Strong, ColorNeutralForeground1),
+        _ => (TypeRamp::Body1, ColorNeutralForeground1),
+    };
+    let color = ui.tokens().color(token);
+    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), ramp.format(ui.ctx(), color));
+    job.wrap.max_width = wrap_width;
+    (ui.painter().layout_job(job), color)
 }
 
 impl egui_mineral::form::FormKitControls for Fluent {
@@ -116,25 +134,36 @@ impl egui_mineral::form::FormKitControls for Fluent {
     }
 
     // Subtle buttons: labelled for adding, icon-only for item changes.
-    fn list_control(ui: &mut MineralUi<'_, Self>, salt: KeyedSalt, control: ListControl<'_>) -> egui::Response {
+    type Glyph = egui_mineral::icon::Icon;
+
+    // Subtle buttons: Add shows its label, the others are icon-only with the label as tooltip by default.
+    fn list_control(
+        ui: &mut MineralUi<'_, Self>,
+        salt: KeyedSalt,
+        control: ListControl<'_, Self::Glyph>,
+    ) -> egui::Response {
         use crate::icons::{ICON_ADD, ICON_ARROW_DOWN, ICON_ARROW_UP, ICON_DELETE};
-        let i18n = ui.i18n();
-        let (icon, label, visible) = match control.action {
-            ListAction::Add => (ICON_ADD, String::new(), true),
-            ListAction::MoveUp => (ICON_ARROW_UP, crate::tr(i18n, msg::LIST_MOVE_UP), false),
-            ListAction::MoveDown => (ICON_ARROW_DOWN, crate::tr(i18n, msg::LIST_MOVE_DOWN), false),
-            _ => (ICON_DELETE, crate::tr(i18n, msg::LIST_REMOVE), false),
+        let (icon, visible) = match control.action {
+            ListAction::Add => (ICON_ADD, true),
+            ListAction::MoveUp => (ICON_ARROW_UP, false),
+            ListAction::MoveDown => (ICON_ARROW_DOWN, false),
+            _ => (ICON_DELETE, false),
         };
-        let icon: egui_mineral::icon::Icon = control.glyph.unwrap_or_else(|| icon.into());
-        let label = control.label.map_or(label, str::to_owned);
-        ui.mineral(
-            PushButton::new(salt, label)
-                .appearance(ButtonAppearance::Subtle)
-                .icon(icon)
-                .label_visible(visible)
-                .disabled(!control.enabled),
-        )
-        .into_response()
+        let icon = control.glyph.unwrap_or_else(|| icon.into());
+        let r = ui
+            .mineral(
+                PushButton::new(salt, control.label)
+                    .appearance(ButtonAppearance::Subtle)
+                    .icon(icon)
+                    .label_visible(visible)
+                    .disabled(!control.enabled),
+            )
+            .into_response();
+        match (control.tooltip, visible) {
+            (Some(t), _) => r.on_hover_text(t),
+            (None, false) => r.on_hover_text(control.label),
+            (None, true) => r,
+        }
     }
 }
 

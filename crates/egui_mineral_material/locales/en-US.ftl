@@ -173,6 +173,7 @@ mineral-range-between = Enter a number between { $min } and { $max }
 mineral-range-min = Enter a number of at least { $min }
 mineral-range-max = Enter a number of at most { $max }
 mineral-submit = Submit
+mineral-list-add = Add
 mineral-list-remove = Remove
 mineral-list-move-up = Move up
 mineral-list-move-down = Move down

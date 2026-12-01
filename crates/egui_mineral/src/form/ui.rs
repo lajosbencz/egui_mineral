@@ -1,7 +1,5 @@
 use std::any::Any;
 
-use crate::icon::Icon;
-
 use super::{
     Cell, Column, Container, FieldId, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState, FormEdit,
     FormKeys, FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey, Placement,
@@ -225,6 +223,18 @@ pub trait FormKit: Sized {
             TextRole::Body | TextRole::Label => ui.label(text),
         }
     }
+
+    /// Size of [`Self::text`] wrapped at `wrap_width` (infinite: one line), e.g. for a [`LabelGrid`](super::LabelGrid)
+    /// column; default egui's body text.
+    fn text_size(ui: &MineralUi<'_, Self>, text: &str, role: TextRole, wrap_width: f32) -> egui::Vec2 {
+        let text = match role {
+            TextRole::Heading => egui::RichText::new(text).strong(),
+            _ => egui::RichText::new(text),
+        };
+        egui::WidgetText::from(text)
+            .into_galley(ui, Some(egui::TextWrapMode::Wrap), wrap_width, egui::TextStyle::Body)
+            .size()
+    }
 }
 
 /// Style of a line of form text ([`FormKit::text`]).
@@ -306,8 +316,15 @@ pub trait FormKitControls: FormKit {
     /// Line between list items or form parts ([`FormUi::divider`]).
     fn divider(ui: &mut MineralUi<'_, Self>) -> egui::Response;
 
+    /// Glyph of a [`ListControl`], e.g. a font [`Icon`](crate::icon::Icon) or a painted one.
+    type Glyph: Clone;
+
     /// Button of `control` keyed `salt` ([`FormUi::list_control`]); a click applies it.
-    fn list_control(ui: &mut MineralUi<'_, Self>, salt: KeyedSalt, control: ListControl<'_>) -> egui::Response;
+    fn list_control(
+        ui: &mut MineralUi<'_, Self>,
+        salt: KeyedSalt,
+        control: ListControl<'_, Self::Glyph>,
+    ) -> egui::Response;
 }
 
 /// List change a list control applies.
@@ -324,40 +341,57 @@ pub enum ListAction {
     MoveDown,
 }
 
-/// Button of a [`ListAction`] for [`FormKitControls::list_control`]; unset parts are the kit's.
+impl ListAction {
+    /// Default label, from the core catalog.
+    pub fn label(self, i18n: &crate::i18n::I18n) -> String {
+        use crate::i18n::msg;
+        i18n.tr(match self {
+            Self::Add => msg::LIST_ADD,
+            Self::Remove => msg::LIST_REMOVE,
+            Self::MoveUp => msg::LIST_MOVE_UP,
+            Self::MoveDown => msg::LIST_MOVE_DOWN,
+        })
+    }
+}
+
+/// Button of a [`ListAction`] for [`FormKitControls::list_control`]; `G` is the kit's
+/// [`Glyph`](FormKitControls::Glyph).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[must_use]
-pub struct ListControl<'a> {
+pub struct ListControl<'a, G> {
     /// Change the button applies.
     pub action: ListAction,
-    /// Text of a text button ([`ListAction::Add`]), tooltip and accessible name of an icon button.
-    pub label: Option<&'a str>,
-    /// Glyph of the button.
-    pub glyph: Option<Icon>,
+    /// Accessible name; the text of a button that shows text.
+    pub label: &'a str,
+    /// Hover text; `None` leaves it to the kit, e.g. the label of an icon-only button.
+    pub tooltip: Option<&'a str>,
+    /// Glyph instead of the kit's.
+    pub glyph: Option<G>,
     /// `false` greys the button out and keeps its place, e.g. moving the first item up.
     pub enabled: bool,
 }
 
-impl<'a> ListControl<'a> {
-    /// Enabled, kit label and glyph.
-    pub const fn new(action: ListAction) -> Self {
+impl<'a, G> ListControl<'a, G> {
+    /// Enabled, kit tooltip and glyph.
+    pub const fn new(action: ListAction, label: &'a str) -> Self {
         Self {
             action,
-            label: None,
+            label,
+            tooltip: None,
             glyph: None,
             enabled: true,
         }
     }
 
-    /// See [`Self::label`](field@Self::label).
-    pub const fn label(mut self, label: &'a str) -> Self {
-        self.label = Some(label);
+    /// See [`Self::tooltip`](field@Self::tooltip).
+    pub const fn tooltip(mut self, tooltip: &'a str) -> Self {
+        self.tooltip = Some(tooltip);
         self
     }
 
     /// See [`Self::glyph`](field@Self::glyph).
-    pub fn glyph(mut self, glyph: impl Into<Icon>) -> Self {
+    pub fn glyph(mut self, glyph: impl Into<G>) -> Self {
         self.glyph = Some(glyph.into());
         self
     }
@@ -369,38 +403,94 @@ impl<'a> ListControl<'a> {
     }
 }
 
-/// Controls [`FormUi::list_with`] adds around list items.
+// Overrides of one action's button.
+struct Look<L, G> {
+    label: Option<L>,
+    tooltip: Option<L>,
+    glyph: Option<G>,
+}
+
+impl<L, G> Default for Look<L, G> {
+    fn default() -> Self {
+        Self {
+            label: None,
+            tooltip: None,
+            glyph: None,
+        }
+    }
+}
+
+// One `T` per list action.
+#[derive(Default)]
+struct PerAction<T> {
+    add: T,
+    remove: T,
+    move_up: T,
+    move_down: T,
+}
+
+impl<T> PerAction<T> {
+    fn get(&self, action: ListAction) -> &T {
+        match action {
+            ListAction::Add => &self.add,
+            ListAction::Remove => &self.remove,
+            ListAction::MoveUp => &self.move_up,
+            ListAction::MoveDown => &self.move_down,
+        }
+    }
+
+    fn get_mut(&mut self, action: ListAction) -> &mut T {
+        match action {
+            ListAction::Add => &mut self.add,
+            ListAction::Remove => &mut self.remove,
+            ListAction::MoveUp => &mut self.move_up,
+            ListAction::MoveDown => &mut self.move_down,
+        }
+    }
+
+    fn map<R>(self, mut f: impl FnMut(ListAction, T) -> R) -> PerAction<R> {
+        PerAction {
+            add: f(ListAction::Add, self.add),
+            remove: f(ListAction::Remove, self.remove),
+            move_up: f(ListAction::MoveUp, self.move_up),
+            move_down: f(ListAction::MoveDown, self.move_down),
+        }
+    }
+}
+
+/// Controls [`FormUi::list_with`] adds around list items; `G` is the kit's [`Glyph`](FormKitControls::Glyph).
 #[must_use]
-pub struct ListControls<'a, U> {
+pub struct ListControls<'a, U, G> {
     divider: bool,
     remove: bool,
     reorder: bool,
+    cells: bool,
     add: Option<(Label, Box<dyn FnMut() -> U + 'a>)>,
-    // Per action: label and glyph replacing the kit's.
-    looks: Vec<(ListAction, Option<Label>, Option<Icon>)>,
+    looks: PerAction<Look<Label, G>>,
 }
 
-crate::kit::opaque_debug!(ListControls<'_, U>);
+crate::kit::opaque_debug!(ListControls<'_, U, G>);
 
-impl<U> Default for ListControls<'_, U> {
+impl<U, G> Default for ListControls<'_, U, G> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<'a, U> ListControls<'a, U> {
+impl<'a, U, G> ListControls<'a, U, G> {
     /// No controls: items only.
     pub fn new() -> Self {
         Self {
             divider: false,
             remove: false,
             reorder: false,
+            cells: false,
             add: None,
-            looks: Vec::new(),
+            looks: PerAction::default(),
         }
     }
 
-    /// Kit divider between items.
+    /// Kit divider between items, spanning a [`Table`](super::Table) row.
     pub fn divider(mut self, divider: bool) -> Self {
         self.divider = divider;
         self
@@ -418,35 +508,40 @@ impl<'a, U> ListControls<'a, U> {
         self
     }
 
-    /// Tooltip and accessible name of `action`'s icon button instead of the kit's; [`Self::append`] labels the add
-    /// button.
+    /// Item children and controls as sibling children of the current placement, e.g. cells of a
+    /// [`Table`](super::Table) row; default `false`, one [`Row`](super::Row) per item.
+    pub fn cells(mut self, cells: bool) -> Self {
+        self.cells = cells;
+        self
+    }
+
+    /// Accessible name of `action`'s button, its text where it shows text; [`ListAction::Add`] defaults to the
+    /// [`Self::append`] label, the others to [`ListAction::label`].
     pub fn label(mut self, action: ListAction, label: impl Into<Label>) -> Self {
-        let label = Some(label.into());
-        match self.looks.iter_mut().find(|l| l.0 == action) {
-            Some(look) => look.1 = label,
-            None => self.looks.push((action, label, None)),
-        }
+        self.looks.get_mut(action).label = Some(label.into());
+        self
+    }
+
+    /// Hover text of `action`'s button instead of the kit's.
+    pub fn tooltip(mut self, action: ListAction, tooltip: impl Into<Label>) -> Self {
+        self.looks.get_mut(action).tooltip = Some(tooltip.into());
         self
     }
 
     /// Glyph of `action`'s button instead of the kit's.
-    pub fn glyph(mut self, action: ListAction, glyph: impl Into<Icon>) -> Self {
-        let glyph = Some(glyph.into());
-        match self.looks.iter_mut().find(|l| l.0 == action) {
-            Some(look) => look.2 = glyph,
-            None => self.looks.push((action, None, glyph)),
-        }
+    pub fn glyph(mut self, action: ListAction, glyph: impl Into<G>) -> Self {
+        self.looks.get_mut(action).glyph = Some(glyph.into());
         self
     }
 
-    /// Add button labeled `label` after the items, appending what `make` returns.
+    /// Add button after the items, labeled `label`, appending what `make` returns.
     pub fn append_with(mut self, label: impl Into<Label>, make: impl FnMut() -> U + 'a) -> Self {
         self.add = Some((label.into(), Box::new(make)));
         self
     }
 }
 
-impl<'a, U: Default + 'a> ListControls<'a, U> {
+impl<'a, U: Default + 'a, G> ListControls<'a, U, G> {
     /// Add button labeled `label` after the items, appending `U::default()`.
     pub fn append(self, label: impl Into<Label>) -> Self {
         self.append_with(label, U::default)
@@ -545,6 +640,7 @@ struct Collected<K> {
     control: Option<bool>,
     heading: Option<Heading<K>>,
     pending: Option<FieldPath>,
+    placed_rect: Option<egui::Rect>,
 }
 
 // Section heading placed before the next field shown.
@@ -662,6 +758,7 @@ impl<'a, K> Pass<'a, K> {
             control: self.control,
             heading: self.heading,
             pending: self.pending,
+            placed_rect: self.placed_rect,
         }
     }
 
@@ -674,6 +771,9 @@ impl<'a, K> Pass<'a, K> {
         self.submit |= c.submit;
         if let Some(clicked) = c.control {
             self.control = Some(self.control.unwrap_or(false) | clicked);
+        }
+        if let Some(r) = c.placed_rect {
+            self.placed_rect = Some(self.placed_rect.map_or(r, |p| p.union(r)));
         }
     }
 
@@ -800,6 +900,7 @@ impl<'a, K> Pass<'a, K> {
         if ctx.pending {
             self.pending = Some(path.clone());
         }
+        self.note(&response);
         response
     }
 }
@@ -1092,12 +1193,14 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         rows
     }
 
-    /// [`Self::list`] with the kit's `controls` ([`FormKitControls::list_control`], [`FormKitControls::divider`]); item controls go
-    /// after the item's content in a [`Row`](super::Row). Returns [`Self::list`]'s row rects.
+    /// [`Self::list`] with the kit's `controls` ([`FormKitControls::list_control`], [`FormKitControls::divider`]): item
+    /// controls follow the item's content in a [`Row`](super::Row), or as sibling children with
+    /// [`ListControls::cells`]; the add button, keyed `<list>-add`, follows the items. Returns [`Self::list`]'s row
+    /// rects.
     pub fn list_with<U: FormModel>(
         &mut self,
         key: ListKey<T, U>,
-        controls: ListControls<'_, U>,
+        controls: ListControls<'_, U, K::Glyph>,
         mut add: impl FnMut(&mut FormUi<'_, '_, '_, K, U>, &mut ListItem),
     ) -> Vec<egui::Rect>
     where
@@ -1107,58 +1210,66 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             divider,
             remove,
             reorder,
+            cells,
             add: append,
             looks,
         } = controls;
         let i18n = self.ui.i18n();
-        let looks: Vec<(ListAction, Option<String>, Option<Icon>)> = looks
-            .into_iter()
-            .map(|(action, label, glyph)| (action, label.map(|l| l.text(i18n)), glyph))
-            .collect();
         let append = append.map(|(label, make)| (label.text(i18n), make));
+        // Per action: label, tooltip, glyph.
+        let looks = looks.map(|action, look| {
+            let label = match (look.label, &append) {
+                (Some(l), _) => l.text(i18n),
+                (None, Some((l, _))) if action == ListAction::Add => l.clone(),
+                _ => action.label(i18n),
+            };
+            (label, look.tooltip.map(|t| t.text(i18n)), look.glyph)
+        });
         let control = |action: ListAction| {
-            let mut control = ListControl::new(action);
-            if let Some((_, label, glyph)) = looks.iter().find(|l| l.0 == action) {
-                control.label = label.as_deref();
-                control.glyph = *glyph;
-            }
+            let (label, tooltip, glyph) = looks.get(action);
+            let mut control = ListControl::new(action, label);
+            control.tooltip = tooltip.as_deref();
+            control.glyph.clone_from(glyph);
             control
+        };
+        let controls = |f: &mut FormUi<'_, '_, '_, K, U>, item: &mut ListItem| {
+            if reorder {
+                // Edge moves grey out instead of leaving, so every row keeps its cells.
+                let first = item.index() == 0;
+                let up = control(ListAction::MoveUp).enabled(!first);
+                if f.list_control("move-up", up).clicked() && !first {
+                    item.move_to(item.index().saturating_sub(1));
+                }
+                let last = item.index().saturating_add(1) >= item.count();
+                let down = control(ListAction::MoveDown).enabled(!last);
+                if f.list_control("move-down", down).clicked() && !last {
+                    item.move_to(item.index().saturating_add(1));
+                }
+            }
+            if remove && f.list_control("remove", control(ListAction::Remove)).clicked() {
+                item.remove();
+            }
         };
         let rows = self.list(key, |f, item| {
             if divider && item.index() > 0 {
+                f.cell(Cell::new().span(usize::MAX));
                 f.divider();
             }
-            if !remove && !reorder {
+            if cells || (!remove && !reorder) {
                 add(f, item);
+                controls(f, item);
                 return;
             }
             let row = f.salt("item").id_salt();
             f.within(Row::new(row), |f| {
                 f.cell(Cell::new().stretch(1.0));
                 f.within(Column::new(), |f| add(f, item));
-                if reorder {
-                    // Edge moves grey out instead of leaving, so every row keeps its cells.
-                    let first = item.index() == 0;
-                    let up = control(ListAction::MoveUp).enabled(!first);
-                    if f.list_control("move-up", up).clicked() && !first {
-                        item.move_to(item.index().saturating_sub(1));
-                    }
-                    let last = item.index().saturating_add(1) >= item.count();
-                    let down = control(ListAction::MoveDown).enabled(!last);
-                    if f.list_control("move-down", down).clicked() && !last {
-                        item.move_to(item.index().saturating_add(1));
-                    }
-                }
-                if remove && f.list_control("remove", control(ListAction::Remove)).clicked() {
-                    item.remove();
-                }
+                controls(f, item);
             });
         });
-        if let Some((label, mut make)) = append {
+        if let Some((_, mut make)) = append {
             let part = format!("{}-add", key.name());
-            let mut add_control = control(ListAction::Add);
-            add_control.label = Some(&label);
-            if self.list_control(part, add_control).clicked() {
+            if self.list_control(part, control(ListAction::Add)).clicked() {
                 self.insert(key, usize::MAX, make());
             }
         }
@@ -1303,7 +1414,11 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
 
     /// Kit's button of `control` keyed [`Self::salt`]`(part)`; the caller applies it on a click, e.g. through
     /// [`ListItem::remove`] or [`Self::insert`].
-    pub fn list_control(&mut self, part: impl KeySalt + egui::AsIdSalt, control: ListControl<'_>) -> egui::Response
+    pub fn list_control(
+        &mut self,
+        part: impl KeySalt + egui::AsIdSalt,
+        control: ListControl<'_, K::Glyph>,
+    ) -> egui::Response
     where
         K: FormKitControls,
     {

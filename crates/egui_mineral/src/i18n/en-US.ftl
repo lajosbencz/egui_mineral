@@ -4,3 +4,7 @@
 mineral-window-close = Close window
 mineral-mnemonic-suffix = { $label } ({ $key })
 mineral-form-mixed = Mixed
+mineral-list-add = Add
+mineral-list-remove = Remove
+mineral-list-move-up = Move up
+mineral-list-move-down = Move down

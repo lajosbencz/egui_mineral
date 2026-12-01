@@ -273,7 +273,7 @@ pub mod prelude {
         dnd::Reorder,
         edit::EditEvent,
         expand::Expansion,
-        form::{Form, FormState},
+        form::{Form, FormState, KeyName as _},
         i18n::I18nError,
         icon::Icon,
         layout::{Axis, Edge, Fraction},

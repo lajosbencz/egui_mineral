@@ -56,8 +56,9 @@
 //!   return `Vec<A>`. Params with a default become the fields of a generated `<Name>Props` (owned types), taken
 //!   by `<name>_with(f, extra.., props)`; `name(f, extra..)` uses the defaults.
 //! - Children need no separator; a `,` ends an item that ends in an expression (`name: expr` props, events,
-//!   mapped calls). Props (`name: expr`) and flags (`name`, which sets `true`) come first in a block; braces after
-//!   a field or call hold its props when they start with one, else they are a Rust block.
+//!   mapped calls). Props (`name: expr`), flags (`name`, which sets `true`) and builder calls of any arity
+//!   (`.name(a, b)`) come first in a block; braces after a field or call hold its props when they start with one,
+//!   else they are a Rust block.
 //! - `bind.field { props }`: the field with its [`FieldWidget::Props`] setters. A field placed twice gets the
 //!   occurrence in its widget salt ([`FieldCtx::salt`]).
 //! - `event => action` on a field, widget or container: pushes `action` when the response's `event()` holds
@@ -82,8 +83,9 @@
 //!   fields of the active variant's value as `x.field`; guards see `x` as the value; other arms place items on
 //!   `p`.
 //! - `for x in p.list [options] { .. }`, `for (x, item) in ..`: [`FormUi::list_with`] with the [`ListControls`]
-//!   options as builder calls (`divider`, `remove`, `reorder`, `append: label`, `make: expr` for the appended
-//!   item); `item` is the [`ListItem`].
+//!   options as builder calls (`divider`, `remove`, `reorder`, `cells`, `append: label`, `make: expr` for the
+//!   appended item, `.label(ListAction::Add, "..")`); `item` is the [`ListItem`]. `for .. in p.list [..] => rows`
+//!   binds the row rects for the items after it.
 //! - `{ .. }`: Rust statements with `f` as the [`FormUi`] and `actions` as the `Vec<A>`, e.g.
 //!   `{ if cond { actions.push(Act::Go) } }`.
 //!
@@ -92,6 +94,7 @@
 //! the kinds it renders in [`DynWidgets::WIDGETS`]; [`DynForm::unsupported`] finds the fields it cannot show.
 
 mod dynamic;
+mod label_grid;
 mod placement;
 #[cfg(test)]
 mod tests;
@@ -110,6 +113,7 @@ type FormRule<'a, T> = Box<dyn Fn(&T, &mut Validation<'_, T>) + 'a>;
 
 pub use dynamic::{DynCell, DynField, DynForm, DynInput, DynRender, DynTable, DynWidgets};
 pub use egui_mineral_model::form::*;
+pub use label_grid::{LabelGrid, LabelRows};
 pub use placement::{Cell, Column, Container, FormRow, LabelSlot, PlaceRender, Placement, Row, Table};
 pub use ui::{
     FieldCtx, FieldWidget, FormFields, FormKit, FormKitControls, FormUi, IntoActions, ListAction, ListControl,

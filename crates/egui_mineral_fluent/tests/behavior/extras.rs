@@ -507,3 +507,46 @@ fn status_bar_tone_and_grip() {
         "the bar takes the tone"
     );
 }
+
+#[test]
+fn core_label_grid_places_form_fields_beside_their_labels() {
+    use egui_kittest::kittest::Queryable as _;
+    use egui_mineral::form::{Form, FormState, LabelGrid};
+    use egui_mineral_fluent::inputs::FormExt;
+
+    #[derive(Default, Form)]
+    struct Account {
+        #[form(required)]
+        name: String,
+        #[form(label = "Accept")]
+        terms: bool,
+    }
+
+    let mut h = harness(
+        (FormState::default(), Account::default()),
+        |ui, (state, value): &mut (FormState, Account)| {
+            Form::new("f", state, value).show(ui, |f| {
+                f.within(LabelGrid::new("g").stack_below(StackBelow::Never), |f| {
+                    f.rest();
+                });
+            });
+        },
+    );
+    h.run();
+    h.run();
+    let (input, check) = (h.rect("f-name-input"), h.rect("f-terms-checkbox"));
+    let gap = h.ctx.global_style().spacing.item_spacing.x;
+    assert!(
+        input.left() >= 8.0 + gap - 0.5,
+        "control column after the label column: {input:?}"
+    );
+    assert!((input.left() - check.left()).abs() < 1.0, "one control column");
+    assert!(
+        h.query_all_by_label("Name*").any(|n| input.contains_rect(n.rect())),
+        "the grid label names the input"
+    );
+    assert!(
+        h.tree().find_key("f-name-field-label").is_none(),
+        "the field hides its own label"
+    );
+}

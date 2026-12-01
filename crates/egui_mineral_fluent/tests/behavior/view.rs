@@ -326,3 +326,59 @@ fn view_enabled_greys_out_its_children() {
     h.run();
     assert!(!h.node("chk-note-input").state.disabled);
 }
+
+egui_mineral_fluent::view! {
+    fn crew_table(bind t: Team, rects: &mut Vec<egui::Rect>) {
+        Table("Name", "Up", "Down", "Remove") {
+            for m in t.members [
+                cells,
+                reorder,
+                remove,
+                .label(egui_mineral::form::ListAction::Remove, "Drop"),
+                .tooltip(egui_mineral::form::ListAction::Remove, "Drop the member"),
+            ] => rows {
+                m.name
+            }
+            { rects.clone_from(&rows); }
+        }
+    }
+}
+
+#[test]
+fn view_list_controls_as_table_cells_report_row_rects() {
+    let mut h = harness(
+        (FormState::default(), Team::default(), Vec::new()),
+        |ui, (state, value, rects)| {
+            let _: egui_mineral::form::FormResponse<()> = Form::new("team", state, value)
+                .submit_control(false)
+                .show_with(ui, |f| crew_table(f, rects));
+        },
+    );
+    h.state_mut().value.1.members = vec![Member { name: "Ann".into() }, Member { name: "Bob".into() }];
+    h.run();
+    h.run();
+    let (name, up, down, drop) = (
+        h.rect("team-members-0-name-input"),
+        h.rect("team-members-0-move-up-button"),
+        h.rect("team-members-0-move-down-button"),
+        h.rect("team-members-0-remove-button"),
+    );
+    assert!(
+        name.right() <= up.left() && up.right() <= down.left() && down.right() <= drop.left(),
+        "one cell each: {name:?} {up:?} {down:?} {drop:?}"
+    );
+    let second = h.rect("team-members-1-remove-button");
+    assert!((drop.left() - second.left()).abs() < 0.5, "controls keep their columns");
+    assert!(second.top() > drop.bottom(), "one table row per item");
+    assert_eq!(
+        h.node("team-members-0-remove-button").name,
+        "Drop",
+        "a two-argument builder"
+    );
+    let rects = h.state().value.2.clone();
+    assert_eq!(rects.len(), 2, "`=> rows` binds the row rects");
+    assert!(
+        rects[0].intersects(name) && rects[0].contains_rect(drop) && rects[1].top() >= rects[0].bottom(),
+        "the field and its controls: {rects:?} {name:?}"
+    );
+}

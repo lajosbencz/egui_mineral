@@ -547,9 +547,19 @@ impl FormKit for TestKit {
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
     }
 
-    // No fonts in the test context.
-    fn text(ui: &mut MineralUi<'_, Self>, _: &str, _: TextRole) -> egui::Response {
-        ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
+    // No fonts in the test context: 6x10 per char, one line.
+    fn text(ui: &mut MineralUi<'_, Self>, text: &str, role: TextRole) -> egui::Response {
+        let size = Self::text_size(ui, text, role, f32::INFINITY);
+        ui.allocate_response(size, egui::Sense::hover())
+    }
+
+    #[expect(clippy::cast_precision_loss, reason = "test labels are short")]
+    fn text_size(_: &MineralUi<'_, Self>, text: &str, _: TextRole, _: f32) -> egui::Vec2 {
+        if text.is_empty() {
+            egui::Vec2::ZERO
+        } else {
+            egui::vec2(6.0 * text.chars().count() as f32, 10.0)
+        }
     }
 }
 
@@ -562,27 +572,47 @@ impl FormKitControls for TestKit {
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
     }
 
-    fn list_control(ui: &mut MineralUi<'_, Self>, salt: KeyedSalt, control: ListControl<'_>) -> egui::Response {
+    // A painted glyph, not a font icon.
+    type Glyph = char;
+
+    fn list_control(ui: &mut MineralUi<'_, Self>, salt: KeyedSalt, control: ListControl<'_, char>) -> egui::Response {
         CONTROLS.with_borrow_mut(|c| {
-            c.push((salt.key().to_owned(), control.label.map(str::to_owned), control.enabled));
+            c.push(Drawn {
+                key: salt.key().to_owned(),
+                label: control.label.to_owned(),
+                tooltip: control.tooltip.map(str::to_owned),
+                glyph: control.glyph,
+                enabled: control.enabled,
+            });
         });
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::click())
     }
 }
 
+// A list control the kit drew.
+#[derive(Clone, Debug)]
+struct Drawn {
+    key: String,
+    label: String,
+    tooltip: Option<String>,
+    glyph: Option<char>,
+    enabled: bool,
+}
+
 thread_local! {
-    // List controls the kit drew: salt key, label, enabled.
-    static CONTROLS: RefCell<Vec<(String, Option<String>, bool)>> = const { RefCell::new(Vec::new()) };
+    static CONTROLS: RefCell<Vec<Drawn>> = const { RefCell::new(Vec::new()) };
 }
 
 #[test]
-fn list_controls_take_list_labels_and_grey_out_edge_moves() {
+fn list_controls_take_list_looks_and_grey_out_edge_moves() {
     let mut h = harness(
         |ui, (state, value): &mut (FormState, Order)| {
             Form::new("o", state, value).show_with(ui, |f| {
                 let controls = ListControls::new()
                     .reorder(true)
                     .label(ListAction::MoveUp, "Raise")
+                    .tooltip(ListAction::Add, "Adds an item")
+                    .glyph(ListAction::MoveDown, 'v')
                     .append_with("More", || Item { qty: 0 });
                 f.list_with(Order::KEYS.items, controls, |f, _| f.rest());
             });
@@ -598,14 +628,31 @@ fn list_controls_take_list_labels_and_grey_out_edge_moves() {
     CONTROLS.with_borrow_mut(Vec::clear);
     h.run();
     let drawn = CONTROLS.with_borrow(Clone::clone);
-    let find = |key: &str| drawn.iter().rev().find(|c| c.0 == key).cloned();
+    let find = |key: &str| drawn.iter().rev().find(|c| c.key == key).cloned();
+    let Some(up) = find("o-items-0-move-up") else {
+        panic!("{drawn:?}")
+    };
     assert_eq!(
-        find("o-items-0-move-up"),
-        Some(("o-items-0-move-up".into(), Some("Raise".into()), false))
+        (up.label.as_str(), up.enabled),
+        ("Raise", false),
+        "label override, greyed at the top"
     );
-    assert_eq!(find("o-items-0-move-down").map(|c| (c.1, c.2)), Some((None, true)));
-    assert_eq!(find("o-items-1-move-down").map(|c| c.2), Some(false));
-    assert_eq!(find("o-items-add").and_then(|c| c.1), Some("More".into()));
+    let Some(down) = find("o-items-0-move-down") else {
+        panic!("{drawn:?}")
+    };
+    assert_eq!(
+        (down.label.as_str(), down.glyph, down.tooltip, down.enabled),
+        ("Move down", Some('v'), None, true),
+        "core label, the kit's glyph type"
+    );
+    assert_eq!(find("o-items-1-move-down").map(|c| c.enabled), Some(false));
+    let Some(add) = find("o-items-add") else {
+        panic!("{drawn:?}")
+    };
+    assert_eq!(
+        (add.label.as_str(), add.tooltip.as_deref()),
+        ("More", Some("Adds an item"))
+    );
 }
 
 #[derive(Default, Form)]
@@ -1336,8 +1383,8 @@ fn a_table_spans_cells_and_spaces_its_rows() {
         "a full-width span is a row: {r:?}"
     );
     assert!((r[5].width() - (r[2].right() - r[0].left())).abs() < 0.5, "{r:?}");
-    // Headings take no height under TestKit: the heading gap alone sits above the first row.
-    assert!((r[0].top() - r[6].top() - 9.0).abs() < 0.5, "heading gap: {r:?}");
+    // TestKit headings are 10 high.
+    assert!((r[0].top() - r[6].top() - 10.0 - 9.0).abs() < 0.5, "heading gap: {r:?}");
     assert!(
         (r[6].bottom() - r[5].bottom()).abs() < 0.5,
         "no gap after the last row: {r:?}"
@@ -1587,4 +1634,82 @@ fn a_list_reports_each_rows_rect() {
     assert!(rows[0].height() >= 15.0, "both children of the item: {rows:?}");
     assert!(rows[1].top() >= rows[0].bottom(), "in order: {rows:?}");
     assert!(rows[1].height() >= 25.0, "{rows:?}");
+}
+
+#[test]
+fn a_label_grid_aligns_controls_beside_its_widest_label_and_stacks() {
+    // (stack below, control rects)
+    type Grid = (f32, Vec<egui::Rect>);
+    let mut h = harness(
+        |ui, (stack, seen): &mut Grid| {
+            seen.clear();
+            let mut rows = LabelGrid::new("g")
+                .stack_below(crate::layout::StackBelow::Width(*stack))
+                .label_gap(4.0)
+                .row_gap(3.0)
+                .begin(ui);
+            for (label, required) in [("ab", false), ("abcd", true)] {
+                let row = FormRow::Field {
+                    label,
+                    required,
+                    inline: false,
+                };
+                let r = rows.lay(ui, row, |ui, slot| {
+                    assert_eq!(slot, LabelSlot::External);
+                    ui.allocate_response(egui::vec2(50.0, 20.0), egui::Sense::click())
+                });
+                seen.push(r.rect);
+            }
+            rows.end(ui.ctx());
+        },
+        (0.0, Vec::new()),
+    );
+    h.run();
+    h.run();
+    let r = h.state().value.1.clone();
+    // Panel margin 8.
+    let left = r[0].left() - 8.0 - 30.0 - 4.0;
+    assert_eq!(r[0].left(), r[1].left(), "one control column: {r:?}");
+    assert!(left.abs() < 0.5, "column of the widest label, `abcd*`: {r:?}");
+    assert!((r[1].top() - r[0].bottom() - 3.0).abs() < 0.5, "row gap: {r:?}");
+
+    h.state_mut().value.0 = f32::INFINITY;
+    h.run();
+    let r = h.state().value.1.clone();
+    assert!((r[0].left() - 8.0).abs() < 0.5, "stacked controls start the row: {r:?}");
+    let spacing = h.ctx.global_style().spacing.item_spacing.y;
+    assert!(
+        (r[1].top() - r[0].bottom() - 3.0 - 10.0 - spacing).abs() < 0.5,
+        "the label sits above: {r:?}"
+    );
+}
+
+#[test]
+fn a_list_reports_rows_of_fields_inside_filtered_and_tables() {
+    let mut h = harness(
+        |ui, (state, value, rows): &mut (FormState, Order, Vec<egui::Rect>)| {
+            Form::new("o", state, value).show_with(ui, |f| {
+                f.filtered(&mut |_| true, |f| {
+                    f.within(Table::new("t", ["Qty"]), |f| {
+                        *rows = f.list(Order::KEYS.items, |f, _| f.rest());
+                    });
+                });
+            });
+        },
+        (
+            FormState::default(),
+            Order {
+                main_item: Item { qty: 1 },
+                items: vec![Item { qty: 1 }, Item { qty: 2 }],
+            },
+            Vec::new(),
+        ),
+    );
+    h.run();
+    h.run();
+    let rows = h.state().value.2.clone();
+    assert!(
+        rows.len() == 2 && rows.iter().all(|r| *r != egui::Rect::NOTHING) && rows[1].top() > rows[0].top(),
+        "fields count toward their row: {rows:?}"
+    );
 }

@@ -649,3 +649,35 @@ fn status_bar_tone_and_grip() {
         .any(|s| matches!(&s.shape, Shape::Rect(r) if r.fill == TINT));
     assert!(filled, "the bar takes the tone");
 }
+
+#[test]
+fn core_label_grid_places_form_fields_beside_their_labels() {
+    use egui_mineral::form::{Form, FormState, LabelGrid};
+    use egui_mineral::layout::StackBelow;
+    use egui_mineral_material::prelude::*;
+
+    #[derive(Default, Form)]
+    struct Account {
+        #[form(required)]
+        name: String,
+        #[form(label = "Accept")]
+        terms: bool,
+    }
+
+    let (mut state, mut value) = (FormState::default(), Account::default());
+    let p = crate::support::render_on(WIDE, |ui| {
+        Form::new("f", &mut state, &mut value).show(ui, |f| {
+            f.within(LabelGrid::new("g").stack_below(StackBelow::Never), |f| {
+                f.rest();
+            });
+        });
+    });
+    let (label, field, check) = (p.text("Name*"), p.rect("f-name-field"), p.rect("f-terms-checkbox"));
+    assert!(label.right() < field.left(), "label beside the field");
+    assert!(
+        p.text("Accept").right() < check.left(),
+        "the column carries the checkbox label"
+    );
+    assert!((field.left() - check.left()).abs() < 1.0, "one control column");
+    assert_eq!(p.node("f-name-field").name, "Name*", "the field keeps its name");
+}
