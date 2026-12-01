@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [0.22.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_eframe-v0.21.0...egui_mineral_eframe-v0.22.0) - 2026-12-01
+
+### Other
+
+- README quickstart is a derived form on egui_mineral_eframe, compiled as a doctest; kit::text example
 ## [0.21.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_eframe-v0.20.0...egui_mineral_eframe-v0.21.0) - 2026-12-01
 
 ### Other
