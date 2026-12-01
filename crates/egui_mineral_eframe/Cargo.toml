@@ -18,11 +18,23 @@ targets = ["x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"]
 
 [features]
 default = ["glow", "wayland", "x11"]
-# eframe renderers; eframe needs at least one.
+# Each eframe feature passes through under its own name; eframe needs a renderer (`glow`, `wgpu`) and, on Linux,
+# winit a windowing backend (`wayland`, `x11`).
+accesskit = ["eframe/accesskit"]
+android-game-activity = ["eframe/android-game-activity"]
+android-native-activity = ["eframe/android-native-activity"]
+clipboard = ["eframe/clipboard"]
+default_fonts = ["eframe/default_fonts"]
+experimental = ["eframe/experimental"]
 glow = ["eframe/glow"]
-wgpu = ["eframe/wgpu"]
-# eframe Linux windowing; winit needs at least one there.
+inspection = ["eframe/inspection"]
+links = ["eframe/links"]
+persistence = ["eframe/persistence"]
+system_fonts = ["eframe/system_fonts"]
 wayland = ["eframe/wayland"]
+web_screen_reader = ["eframe/web_screen_reader"]
+wgpu = ["eframe/wgpu"]
+wgpu_no_default_features = ["eframe/wgpu_no_default_features"]
 x11 = ["eframe/x11"]
 
 [dependencies]

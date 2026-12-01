@@ -29,9 +29,9 @@
 //! # }
 //! ```
 //!
-//! Features forward to eframe: renderers `glow` (default) and `wgpu`, at least one required; Linux windowing
-//! `wayland` and `x11` (both default), at least one required there. Other eframe features (accesskit,
-//! persistence, ..) are enabled on the app's own `eframe` dependency.
+//! Every eframe feature forwards under its own name (`android-native-activity`, `persistence`, `accesskit`, ..).
+//! eframe needs a renderer, `glow` (default) or `wgpu`, and on Linux a windowing backend, `wayland` or `x11` (both
+//! default).
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // docs/rules.md rule 10; tests may panic.

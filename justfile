@@ -97,9 +97,9 @@ clippy:
         cargo hack clippy -p "$c" --each-feature --exclude-features {{ forwarded_features }} --all-targets -- -D warnings; \
         cargo hack clippy -p "$c" --each-feature --exclude-features {{ forwarded_features }} --target wasm32-unknown-unknown -- -D warnings; \
     done
-    # eframe needs a renderer, and winit a Linux windowing backend
-    cargo hack clippy -p egui_mineral_eframe --feature-powerset --at-least-one-of glow,wgpu --at-least-one-of wayland,x11 --all-targets -- -D warnings
-    cargo hack clippy -p egui_mineral_eframe --feature-powerset --at-least-one-of glow,wgpu --target wasm32-unknown-unknown -- -D warnings
+    # eframe needs a renderer, and winit a Linux windowing backend; the other eframe pass-throughs add no code
+    cargo hack clippy -p egui_mineral_eframe --feature-powerset --include-features glow,wgpu,wayland,x11 --at-least-one-of glow,wgpu --at-least-one-of wayland,x11 --all-targets -- -D warnings
+    cargo hack clippy -p egui_mineral_eframe --feature-powerset --include-features glow,wgpu,wayland,x11 --at-least-one-of glow,wgpu --target wasm32-unknown-unknown -- -D warnings
     # Native only: Tokio networking
     cargo clippy -p egui_mineral_mcp --all-targets -- -D warnings
     cargo clippy --workspace --all-targets --all-features -- -D warnings
