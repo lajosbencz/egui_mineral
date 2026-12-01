@@ -1603,7 +1603,7 @@ dependencies = [
 
 [[package]]
 name = "egui_mineral_eframe"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "eframe",
  "egui_mineral",
@@ -1623,7 +1623,7 @@ dependencies = [
 
 [[package]]
 name = "egui_mineral_macros"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "fluent-syntax",
  "proc-macro-crate",
@@ -1653,7 +1653,7 @@ dependencies = [
 
 [[package]]
 name = "egui_mineral_mcp"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "axum",
  "egui",
@@ -1667,7 +1667,7 @@ dependencies = [
 
 [[package]]
 name = "egui_mineral_model"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "ahash",
  "egui_mineral_macros",
