@@ -13,3 +13,19 @@ pr_labels = ["release"]
 
 [changelog]
 protect_breaking_commits = true
+# release-plz default plus the commit body and one `Migration:` line per `BREAKING CHANGE:` footer.
+body = '''
+## [{{ version }}]{%- if release_link -%}({{ release_link }}){% endif %} - {{ timestamp | date(format="%Y-%m-%d") }}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | upper_first }}
+
+{% for commit in commits -%}
+- {% if commit.scope %}*({{ commit.scope }})* {% endif %}{% if commit.breaking %}[**breaking**] {% endif %}{{ commit.message }}{%- if commit.links %} ({% for link in commit.links %}[{{ link.text }}]({{ link.href }}) {% endfor -%}){% endif %}
+{%- if commit.body %}
+{{ "  " }}{{ commit.body | replace(from="\n", to=" ") }}
+{%- endif %}
+{%- for footer in commit.footers | filter(attribute="breaking", value=true) %}
+{{ "  " }}- Migration: {{ footer.value }}
+{%- endfor %}
+{% endfor -%}
+{% endfor %}'''

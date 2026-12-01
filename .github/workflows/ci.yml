@@ -88,6 +88,11 @@ jobs:
           cache-key: test
           tools: cargo-nextest
       - run: just icu-datagen
+      # icu4x-datagen's downloads of the CLDR, ICU export and Unicode sources; saved only by a passing job.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/icu4x-source-cache
+          key: icu4x-sources-${{ hashFiles('Cargo.lock') }}
       - run: just check-test
 
   # `just check-docs` locally: rustdoc and the docs.rs build, READMEs, versions, fmt, unstable guard;
