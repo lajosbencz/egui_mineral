@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [0.22.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_fluent-v0.21.0...egui_mineral_fluent-v0.22.0) - 2026-12-01
+
+Changed: `form`. Everything else is unchanged.
+
+### Added
+
+- *(form)* [**breaking**] LabelGrid for any kit; list controls as table cells with kit glyphs, tooltips and core labels; view! method props and list rows
+  Adds form::LabelGrid and LabelRows (Material FormGrid builds on them), FormKit::text_size, ListControls::cells and tooltip, ListAction::label, core list messages, KeyName in the prelude, view! `.method(a, b)` props and `for .. in p.list [..] => rows`. List row rects now cover the fields placed in them, also inside filtered.
+  - Migration: FormKitControls declares `type Glyph` (Material and Fluent: `Icon`) and list_control takes `ListControl<'_, Self::Glyph>`; ListControls is generic over the glyph, inferred from list_with.
+  - Migration: ListControl::label is `&str`, defaulting to the core messages (ListAction::label), and ListControl gains `tooltip`; kits drop their own list labels and attach the tooltip.
+  - Migration: mineral-list-add, -remove, -move-up and -move-down are core messages; catalogs with `complete` define mineral-list-add.
+  - Migration: Material FormGrid gaps are exact (8dp rows, 24dp before and 12dp after sections) instead of adding egui's item spacing.
 ## [0.21.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_fluent-v0.20.0...egui_mineral_fluent-v0.21.0) - 2026-12-01
 
 ### Added
