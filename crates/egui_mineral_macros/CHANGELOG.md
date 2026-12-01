@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [0.23.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_macros-v0.22.0...egui_mineral_macros-v0.23.0) - 2026-12-01
+
+Changed: `form`. Everything else is unchanged.
+
+### Added
+
+- *(form)* [**breaking**] tables head columns with their first row's field labels and end rows per list item; view! list rows assign to a place
+  Adds Table::headings and columns, Placement::end_row and FormUi::end_row; FormUi::list ends a row per item. view! `for .. in p.list [..] => *place` assigns the row rects.
+  - Migration: Table::new takes only the id salt; pass headings with `.headings([..])` or let the first row's field labels head the columns.
+  - Migration: a Table without `headings` or `columns` ends rows only at FormUi::end_row or a list item; use `.columns(n)` for a fixed count.
+  - Migration: view! `Table(headings..)` is `Table { headings: [..] }`, or `Table` with headings from the cells.
 ## [0.22.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_macros-v0.21.0...egui_mineral_macros-v0.22.0) - 2026-12-01
 
 Changed: `form`. Everything else is unchanged.
