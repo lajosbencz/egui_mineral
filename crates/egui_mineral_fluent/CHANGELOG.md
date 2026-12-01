@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [0.21.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_fluent-v0.20.0...egui_mineral_fluent-v0.21.0) - 2026-12-01
+
+### Added
+
+- *(form)* [**breaking**] table headings, gaps and column spans; list row rects; list controls per list
+  Adds TextRole::Heading, Table::row_gap and heading_gap, Cell::span, ListAction, ListControls::label and glyph; keyed lists keep identity when re-sorted.
+  - Migration: ListControl is a struct of `action: ListAction`, `label`, `glyph` and `enabled`; kits match `control.action` in FormKitControls::list_control and grey out a control when `!control.enabled`.
+  - Migration: list_with shows move up on the first item and move down on the last greyed out instead of leaving them out; agent keys of those buttons now exist on every item.
+  - Migration: FormUi::list and list_with return the rect of each item (`Vec<egui::Rect>`); callers using them as a tail expression of a `()` closure add `;`.
+- *(i18n)* core and model messages fall back to their English source text; messages! complete flag
+  Adds I18n::add_fallback and a CATALOG for exported message schemas; a catalog lacking an inherited message builds unless `complete` and shows the source text with a one-time warning.
 
 ## [0.20.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_fluent-v0.19.0...egui_mineral_fluent-v0.20.0) - 2026-12-01
 
