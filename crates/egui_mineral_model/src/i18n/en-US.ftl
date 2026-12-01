@@ -1,5 +1,5 @@
-# Ids and arguments of the messages the model resolves (validators, form errors); never registered as a catalog.
-# Stylekits ship the text: `messages!("locales/en-US.ftl", inherit = [egui_mineral::core_messages, egui_mineral::model_messages])`.
+# Source text of the messages the model resolves (validators, form errors): the id and argument schema of `model_messages`,
+# and the runtime fallback for catalogs that lack a message (`I18n::add_fallback`).
 
 mineral-required = This field is required
 mineral-min-length = Use at least { $min } characters

@@ -26,6 +26,8 @@ pub(crate) struct Input {
     root: Option<syn::Path>,
     export: Option<Ident>,
     inherit: Vec<syn::Path>,
+    // Missing inherited messages fail the build.
+    complete: bool,
 }
 
 impl Parse for Input {
@@ -63,6 +65,7 @@ impl Parse for Input {
             root: None,
             export: None,
             inherit: Vec::new(),
+            complete: false,
         };
         while !input.is_empty() {
             input.parse::<Token![,]>()?;
@@ -70,6 +73,10 @@ impl Parse for Input {
                 break;
             }
             let key = input.call(Ident::parse_any)?;
+            if key == "complete" {
+                parsed.complete = true;
+                continue;
+            }
             input.parse::<Token![=]>()?;
             match key.to_string().as_str() {
                 "prefix" => parsed.prefix = Some(input.parse()?),
@@ -86,7 +93,7 @@ impl Parse for Input {
                 _ => {
                     return Err(Error::new(
                         key.span(),
-                        "expected `prefix`, `crate`, `export` or `inherit`",
+                        "expected `prefix`, `crate`, `export`, `inherit` or `complete`",
                     ));
                 }
             }
@@ -227,10 +234,11 @@ fn forward(input: &Input, inherit: &syn::Path) -> TokenStream2 {
     let root = input.root.iter();
     let export = input.export.iter();
     let all = &input.inherit;
+    let complete = input.complete.then(|| quote!(, complete));
     quote! {
         #inherit! {
             #(#groups)* #(#attrs)* #vis mod #module = #path #(, prefix = #prefix)* #(, crate = #root)*
-            #(, export = #export)*, inherit = [#(#all),*]
+            #(, export = #export)*, inherit = [#(#all),*] #complete
         }
     }
 }
@@ -264,12 +272,15 @@ impl Scope<'_> {
             .ok_or_else(|| self.error(format!("`{id}` has no value")))
     }
 
-    fn check_inherited(&self, catalog: &Catalog<'_>, inherited: &[&Inherited]) -> syn::Result<()> {
+    // Messages missing from a catalog fall back to their source text at runtime, unless `complete`.
+    fn check_inherited(&self, catalog: &Catalog<'_>, inherited: &[&Inherited], complete: bool) -> syn::Result<()> {
         for Inherited { id, args } in inherited {
-            let (id, message) = catalog
-                .messages
-                .get_key_value(id.as_str())
-                .ok_or_else(|| self.error(format!("inherited message `{id}` is missing")))?;
+            let Some((id, message)) = catalog.messages.get_key_value(id.as_str()) else {
+                if complete {
+                    return Err(self.error(format!("inherited message `{id}` is missing (`complete`)")));
+                }
+                continue;
+            };
             let found = catalog.variables(id, self.value(id, message)?);
             if let Some(unknown) = found.iter().find(|v| !args.iter().any(|a| a == *v)) {
                 return Err(self.error(format!(
@@ -317,15 +328,16 @@ impl Scope<'_> {
         let tracked = quote!(::core::include_str!(
             ::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/", #relative)
         ));
+        let tag = self.tag()?;
+        let catalog = quote! {
+            /// Catalog the messages come from, tagged by its file name.
+            #vis const CATALOG: #i18n::Catalog = #i18n::__private::catalog(#tag, #tracked);
+        };
         let Some(export) = export else {
-            let tag = self.tag()?;
-            return Ok(quote! {
-                /// Catalog the messages come from, tagged by its file name.
-                #vis const CATALOG: #i18n::Catalog = #i18n::__private::catalog(#tag, #tracked);
-            });
+            return Ok(catalog);
         };
         Ok(quote! {
-            const _: &str = #tracked;
+            #catalog
 
             /// Message ids a catalog must cover: `messages!(mod msg = "locales/en-US.ftl", inherit = <this macro>)`.
             #[macro_export]
@@ -393,7 +405,7 @@ pub(crate) fn expand(input: &Input) -> syn::Result<TokenStream2> {
         }
     }
     let inherited: Vec<&Inherited> = input.groups.iter().flatten().collect();
-    scope.check_inherited(&catalog, &inherited)?;
+    scope.check_inherited(&catalog, &inherited, input.complete)?;
 
     let prefix = input.prefix.as_ref().map_or_else(String::new, LitStr::value);
     let mut items = Vec::new();

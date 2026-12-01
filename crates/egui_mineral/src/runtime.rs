@@ -453,6 +453,7 @@ impl<K: Stylekit> Runtime<K> {
         for catalog in kit.catalogs() {
             i18n.add_resource(catalog)?;
         }
+        i18n.add_fallback(&crate::i18n::msg::CATALOG)?;
         let mut policies = kit.policies(ctx).sanitized();
         policies.wheel = policies.wheel.map(WheelScroll::resolved);
         let passes = Arc::new(Passes {
@@ -744,6 +745,17 @@ mod tests {
 
     fn styled(ctx: &Context) -> Arc<Runtime<StyledKit>> {
         Runtime::new(ctx, StyledKit).expect("runtime")
+    }
+
+    #[test]
+    fn a_kit_without_catalogs_shows_the_library_text() {
+        let rt = styled(&ctx());
+        assert_eq!(rt.i18n().tr(crate::i18n::msg::FORM_MIXED), "Mixed", "core text");
+        assert_eq!(
+            rt.i18n().tr(egui_mineral_model::i18n::msg::REQUIRED),
+            "This field is required",
+            "model text"
+        );
     }
 
     fn themes_sent(out: &egui::FullOutput) -> Vec<egui::SystemTheme> {

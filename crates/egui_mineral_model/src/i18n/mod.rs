@@ -96,10 +96,11 @@ pub use egui_mineral_macros::locale;
 /// - `prefix = "mineral-"`: every id must start with the prefix, which the item names drop.
 /// - `crate = path`: the crate that hosts `i18n` when it is reached through a re-export, e.g.
 ///   `egui_mineral_material::egui_mineral`.
-/// - `inherit = path`: the catalog must also define the messages of the `export` macro at `path` (a stylekit
-///   passes `egui_mineral::core_messages`), using no argument they lack; no items are emitted for them.
-/// - `export = name`: emits the macro `name` at the crate root for `inherit` instead of `CATALOG`; the file is an
-///   argument schema whose text another crate ships.
+/// - `inherit = path`: the catalog may define the messages of the `export` macro at `path` (a stylekit passes
+///   `egui_mineral::core_messages`), using no argument they lack; no items are emitted for them. One it lacks
+///   shows the exporting crate's source text, registered with [`I18n::add_fallback`].
+/// - `complete`: with `inherit`, a missing inherited message fails the build.
+/// - `export = name`: also emits the macro `name` at the crate root for `inherit`.
 ///
 /// ```
 /// use egui_mineral_model::i18n::{AsciiFormat, I18n};
@@ -306,7 +307,7 @@ pub mod __private {
 }
 
 messages!(
-    pub mod msg = "src/i18n/model.ftl",
+    pub mod msg = "src/i18n/en-US.ftl",
     prefix = "mineral-",
     crate = crate,
     export = model_messages
@@ -513,6 +514,10 @@ struct State {
     format: Arc<dyn LocaleFormat>,
     sources: Vec<Catalog>,
     defaults: Option<Arc<FluentLocalizer>>,
+    fallback_sources: Vec<Catalog>,
+    fallback: Option<Arc<FluentLocalizer>>,
+    // Ids served by `fallback`, warned about once.
+    fell_back: HashSet<String>,
     plain: HashMap<String, Arc<str>>,
     missing: HashSet<String>,
     generation: u64,
@@ -523,6 +528,7 @@ impl State {
         self.defaults = defaults;
         self.plain.clear();
         self.missing.clear();
+        self.fell_back.clear();
         self.generation = self.generation.wrapping_add(1);
     }
 }
@@ -568,7 +574,8 @@ fn negotiate(sources: &[Catalog], locale: &Locale) -> Result<Option<Arc<FluentLo
 /// Active locale, formatter and message catalogs; `egui_mineral`'s runtime owns one and repaints on change.
 ///
 /// Message lookup: app [`Localizer`], then library catalogs negotiated for the active locale
-/// (the first registered catalog's locale last), then the id itself with a warning.
+/// (the first registered catalog's locale last), then fallback catalogs ([`Self::add_fallback`], the model's own
+/// messages by default) with a warning per message, then the id itself with a warning.
 pub struct I18n {
     on_change: Option<Box<dyn Fn() + Send + Sync>>,
     state: Mutex<State>,
@@ -616,6 +623,9 @@ impl I18n {
             format: Arc::new(format),
             sources: catalogs.to_vec(),
             defaults,
+            fallback_sources: vec![msg::CATALOG],
+            fallback: Some(Arc::new(FluentLocalizer::new([&msg::CATALOG])?)),
+            fell_back: HashSet::new(),
             plain: HashMap::new(),
             missing: HashSet::new(),
             generation: 0,
@@ -736,6 +746,29 @@ impl I18n {
         Ok(())
     }
 
+    /// Registers the source catalog of a library's messages, consulted after every negotiated catalog, so a message
+    /// an app or kit catalog lacks shows its source text instead of its id; duplicates are ignored.
+    ///
+    /// # Errors
+    /// As [`FluentLocalizer::new`] for the catalog.
+    pub fn add_fallback(&self, catalog: &Catalog) -> Result<(), I18nError> {
+        let mut sources = self.with(|s| s.fallback_sources.clone());
+        if sources.contains(catalog) {
+            return Ok(());
+        }
+        sources.push(catalog.clone());
+        let fallback = Arc::new(FluentLocalizer::new(&sources)?);
+        self.with(|s| {
+            if !s.fallback_sources.contains(catalog) {
+                s.fallback_sources.push(catalog.clone());
+                s.fallback = Some(Arc::clone(&fallback));
+                s.set_defaults(s.defaults.clone());
+            }
+        });
+        self.changed();
+        Ok(())
+    }
+
     /// Changes whenever the locale, format or catalogs change; keys caches of localized output.
     pub fn revision(&self) -> u64 {
         self.with(|s| s.generation)
@@ -783,16 +816,26 @@ impl I18n {
             }
             match s.plain.get(id).filter(|_| args.is_empty()) {
                 Some(m) => ControlFlow::Break(Some(Arc::clone(m))),
-                None => ControlFlow::Continue((s.app.clone(), s.defaults.clone(), s.generation)),
+                None => ControlFlow::Continue((s.app.clone(), s.defaults.clone(), s.fallback.clone(), s.generation)),
             }
         });
-        let (app, defaults, generation) = match snapshot {
+        let (app, defaults, fallback, generation) = match snapshot {
             ControlFlow::Continue(snapshot) => snapshot,
             ControlFlow::Break(cached) => return cached.map(|m| m.to_string()),
         };
-        let found = app
+        let mut found = app
             .and_then(|a| a.message(id, args))
             .or_else(|| defaults.and_then(|d| d.message(id, args)));
+        if found.is_none() {
+            found = fallback.and_then(|f| f.message(id, args));
+            if found.is_some() && required {
+                self.with(|s| {
+                    if s.fell_back.insert(id.to_owned()) {
+                        tracing::warn!(target: "egui_mineral", id, "message missing from the catalogs, showing its source text");
+                    }
+                });
+            }
+        }
         // Messages with arguments are not cached: only a miss or a plain message takes the lock again.
         if found.is_none() || args.is_empty() {
             let plain = found.as_deref().map(Arc::<str>::from);

@@ -200,7 +200,7 @@ impl RowCursor {
 }
 
 messages!(
-    pub(crate) mod msg = "src/i18n/core.ftl",
+    pub(crate) mod msg = "src/i18n/en-US.ftl",
     prefix = "mineral-",
     crate = crate,
     export = core_messages
