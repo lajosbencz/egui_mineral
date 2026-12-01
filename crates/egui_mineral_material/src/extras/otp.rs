@@ -3,7 +3,7 @@ use crate::MaterialExt;
 use crate::MaterialUiExt as _;
 use crate::adaptive::Density;
 use egui::{
-    Color32, Event, Frame, Margin, Rect, Stroke, StrokeKind, TextEdit, UiBuilder, pos2,
+    Color32, Event, Rect, Stroke, StrokeKind, TextFormat, pos2,
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
     vec2,
@@ -13,6 +13,7 @@ use egui_mineral::semantic::AgentKey;
 use egui_mineral::semantic::KeyedSalt;
 use egui_mineral::widget::{Availability, MineralUi};
 use egui_mineral::{
+    kit::text::BareEdit,
     layout::{Constraints, Measure},
     mask::{CellMask, Charset},
     semantic::{Role, SemanticNode},
@@ -292,25 +293,11 @@ impl MineralWidget for OtpField<'_> {
             self.prepare_edit(ctx, edit_id);
         }
 
-        let te = {
-            let ui = &mut ui.new_child(UiBuilder::new().id_salt("edit").max_rect(rect));
-            {
-                let v = ui.visuals_mut();
-                v.selection.bg_fill = Color32::TRANSPARENT;
-                v.selection.stroke = Stroke::NONE;
-                v.text_cursor.stroke = Stroke::NONE;
-            }
-            ui.add_sized(
-                rect.size(),
-                TextEdit::singleline(self.value)
-                    .id(edit_id)
-                    .frame(Frame::NONE)
-                    .margin(Margin::ZERO)
-                    .text_color(Color32::TRANSPARENT)
-                    .char_limit(self.len)
-                    .interactive(!self.disabled),
-            )
-        };
+        // The cells paint text, caret and selection; the edit only takes input.
+        let format = TextFormat::simple(egui::TextStyle::Body.resolve(ui.style()), Color32::TRANSPARENT);
+        let te = BareEdit::new(edit_id, rect, format, Color32::TRANSPARENT).show(ui, self.value, |e| {
+            e.min_size(rect.size()).char_limit(self.len).interactive(!self.disabled)
+        });
         *self.value = self.mask().sanitize(self.value);
         let n = self.value.chars().count();
         if !self.disabled {

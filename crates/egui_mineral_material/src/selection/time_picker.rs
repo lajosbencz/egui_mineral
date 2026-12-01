@@ -4,8 +4,8 @@ use crate::MaterialUiExt as _;
 use crate::Rt;
 use crate::msg;
 use egui::{
-    Align2, Color32, Context, CornerRadius, Frame, Id, Margin, Pos2, Rangef, Rect, Sense, Stroke, StrokeKind, TextEdit,
-    Ui, UiBuilder, Vec2, pos2, vec2,
+    Align2, Color32, Context, CornerRadius, Id, Pos2, Rangef, Rect, Sense, Stroke, StrokeKind, TextFormat, Ui,
+    UiBuilder, Vec2, pos2, vec2,
 };
 use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::input::PanMode;
@@ -21,6 +21,7 @@ use egui_mineral::{
     date::{Time, from_12h, to_12h},
     i18n::{DayPeriod, Direction, HourCycle, LocaleFormat, PeriodPosition},
     kit,
+    kit::text::BareEdit,
     layout::Axis,
     range::{RangeModel, Track},
     semantic::{self, NumericRange, Role, SemanticNode, StableId},
@@ -679,22 +680,16 @@ impl Resolved {
             selected: st.field == field,
         };
         let content = self.paint_field_container(ui, rect, &view, t);
-        let te = {
-            let ui = &mut ui.new_child(UiBuilder::new().id_salt(field.slug()).max_rect(rect));
-            ui.visuals_mut().text_cursor.stroke.color = t.role(ct::FIELD_CURSOR_COLOR);
-            ui.add_sized(
-                rect.size(),
-                TextEdit::singleline(field_buf(st, field))
-                    .id(edit_id)
-                    .frame(Frame::NONE)
-                    .margin(Margin::ZERO)
-                    .font(ti::TIME_FIELD_LABEL_TEXT_FONT.font(&ctx))
-                    .text_color(content)
+        let format = TextFormat::simple(ti::TIME_FIELD_LABEL_TEXT_FONT.font(&ctx), content);
+        let selection = ui.visuals().selection.bg_fill;
+        let te = BareEdit::new(edit_id, rect, format, selection)
+            .caret(t.role(ct::FIELD_CURSOR_COLOR))
+            .show(&mut rt.ui(ui), field_buf(st, field), |e| {
+                e.min_size(rect.size())
                     .align(Align2::CENTER_CENTER)
                     .char_limit(2)
-                    .interactive(!self.disabled),
-            )
-        };
+                    .interactive(!self.disabled)
+            });
         if te.gained_focus() {
             st.field = field;
         }
