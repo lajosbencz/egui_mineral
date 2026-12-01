@@ -1283,3 +1283,57 @@ fn form_context_reaches_spec_expressions() {
     h.run();
     assert_eq!(h.node("f-width-input").name, "Width (in)");
 }
+
+#[derive(Default, egui_mineral::form::Form)]
+struct Stops {
+    #[form(list, key = Stop::id)]
+    stops: Vec<Stop>,
+}
+
+#[derive(Default, egui_mineral::form::Form)]
+struct Stop {
+    #[form(skip)]
+    id: u32,
+    name: String,
+}
+
+impl Stop {
+    fn id(&self) -> u32 {
+        self.id
+    }
+}
+
+#[test]
+fn a_keyed_list_sorted_on_every_edit_keeps_focus_on_the_edited_item() {
+    use egui_mineral::form::{Form, FormState};
+    use egui_mineral_fluent::inputs::FormExt;
+
+    let stop = |id, name: &str| Stop { id, name: name.into() };
+    let start = Stops {
+        stops: vec![stop(1, "aaa"), stop(2, "bb"), stop(3, "c")],
+    };
+    let mut h = harness((FormState::default(), start), |ui, (state, value)| {
+        let _: egui_mineral::form::FormResponse = Form::new("s", state, value).submit_control(false).show(ui, |f| {
+            f.list(Stops::KEYS.stops, |f, _| f.rest());
+        });
+        // Longest name first: typing moves the edited item.
+        value
+            .stops
+            .sort_by(|a, b| b.name.len().cmp(&a.name.len()).then(a.name.cmp(&b.name)));
+    });
+    h.run();
+    h.click("s-stops-2-name-input");
+    h.event(Event::Text("xyz".into()));
+    h.run();
+    let names = |h: &crate::support::Harness<'_, (FormState, Stops)>| -> Vec<(u32, String)> {
+        h.state().value.1.stops.iter().map(|s| (s.id, s.name.clone())).collect()
+    };
+    assert_eq!(names(&h)[0], (3, "cxyz".into()), "the edited item moved first");
+    h.event(Event::Text("w".into()));
+    h.run();
+    assert_eq!(
+        names(&h),
+        [(3, "cxyzw".into()), (1, "aaa".into()), (2, "bb".into())],
+        "typing follows the item, not its old position"
+    );
+}

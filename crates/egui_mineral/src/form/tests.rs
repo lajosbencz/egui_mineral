@@ -562,9 +562,50 @@ impl FormKitControls for TestKit {
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
     }
 
-    fn list_control(ui: &mut MineralUi<'_, Self>, _: KeyedSalt, _: ListControl<'_>) -> egui::Response {
+    fn list_control(ui: &mut MineralUi<'_, Self>, salt: KeyedSalt, control: ListControl<'_>) -> egui::Response {
+        CONTROLS.with_borrow_mut(|c| {
+            c.push((salt.key().to_owned(), control.label.map(str::to_owned), control.enabled));
+        });
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::click())
     }
+}
+
+thread_local! {
+    // List controls the kit drew: salt key, label, enabled.
+    static CONTROLS: RefCell<Vec<(String, Option<String>, bool)>> = const { RefCell::new(Vec::new()) };
+}
+
+#[test]
+fn list_controls_take_list_labels_and_grey_out_edge_moves() {
+    let mut h = harness(
+        |ui, (state, value): &mut (FormState, Order)| {
+            Form::new("o", state, value).show_with(ui, |f| {
+                let controls = ListControls::new()
+                    .reorder(true)
+                    .label(ListAction::MoveUp, "Raise")
+                    .append_with("More", || Item { qty: 0 });
+                f.list_with(Order::KEYS.items, controls, |f, _| f.rest());
+            });
+        },
+        (
+            FormState::default(),
+            Order {
+                main_item: Item { qty: 1 },
+                items: vec![Item { qty: 1 }, Item { qty: 2 }],
+            },
+        ),
+    );
+    CONTROLS.with_borrow_mut(Vec::clear);
+    h.run();
+    let drawn = CONTROLS.with_borrow(Clone::clone);
+    let find = |key: &str| drawn.iter().rev().find(|c| c.0 == key).cloned();
+    assert_eq!(
+        find("o-items-0-move-up"),
+        Some(("o-items-0-move-up".into(), Some("Raise".into()), false))
+    );
+    assert_eq!(find("o-items-0-move-down").map(|c| (c.1, c.2)), Some((None, true)));
+    assert_eq!(find("o-items-1-move-down").map(|c| c.2), Some(false));
+    assert_eq!(find("o-items-add").and_then(|c| c.1), Some("More".into()));
 }
 
 #[derive(Default, Form)]
@@ -1244,6 +1285,66 @@ fn a_table_fills_rows_in_column_order() {
 }
 
 #[test]
+fn a_table_spans_cells_and_spaces_its_rows() {
+    let rects = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let seen = rects.clone();
+    let mut h = harness(
+        move |ui, (state, value): &mut (FormState, Order)| {
+            let seen = seen.clone();
+            Form::new("o", state, value).show_with(ui, |f| {
+                let table = Table::new("t", ["A", "B", "C"]).gap(4.0).row_gap(3.0).heading_gap(9.0);
+                let seen_cells = seen.clone();
+                let t = f.within(table, |f| {
+                    let seen = seen_cells;
+                    let cell = |f: &mut FormUi<'_, '_, '_, TestKit, Order>, span: usize, w: f32| {
+                        f.cell(Cell::new().span(span));
+                        let r = f.content(|ui, _| ui.allocate_response(egui::vec2(w, 8.0), egui::Sense::hover()));
+                        seen.borrow_mut().push(r.rect);
+                    };
+                    cell(f, 1, 10.0);
+                    cell(f, 1, 20.0);
+                    cell(f, 1, 30.0);
+                    cell(f, 1, 10.0);
+                    cell(f, 2, 5.0);
+                    cell(f, 3, 5.0);
+                });
+                seen.borrow_mut().push(t.rect);
+            });
+        },
+        (
+            FormState::default(),
+            Order {
+                main_item: Item { qty: 1 },
+                items: Vec::new(),
+            },
+        ),
+    );
+    h.run();
+    rects.borrow_mut().clear();
+    h.run();
+    let r = rects.borrow().clone();
+    assert_eq!(r.len(), 7);
+    assert_eq!(r[3].top(), r[4].top(), "the span fills its row: {r:?}");
+    assert_eq!(r[4].left(), r[1].left(), "the span starts at its column: {r:?}");
+    assert!(
+        (r[4].right() - r[2].right()).abs() < 0.5,
+        "the span reaches the last column: {r:?}"
+    );
+    assert!((r[3].top() - r[0].bottom() - 3.0).abs() < 0.5, "row gap: {r:?}");
+    assert!(
+        (r[5].top() - r[3].bottom() - 3.0).abs() < 0.5,
+        "a full-width span is a row: {r:?}"
+    );
+    assert!((r[5].width() - (r[2].right() - r[0].left())).abs() < 0.5, "{r:?}");
+    // Headings take no height under TestKit: the heading gap alone sits above the first row.
+    assert!((r[0].top() - r[6].top() - 9.0).abs() < 0.5, "heading gap: {r:?}");
+    assert!(
+        (r[6].bottom() - r[5].bottom()).abs() < 0.5,
+        "no gap after the last row: {r:?}"
+    );
+}
+
+#[test]
 fn a_field_with_typed_text_is_pending() {
     let mut h = harness(
         |ui, (state, value, pending): &mut (FormState, Order, Option<FieldPath>)| {
@@ -1457,4 +1558,33 @@ fn a_layout_without_a_form_runs_on_a_plain_ui() {
     h.step();
     TAPS.with_borrow_mut(Vec::clear);
     assert_eq!(h.state().value, [Act::Named]);
+}
+
+#[test]
+fn a_list_reports_each_rows_rect() {
+    let mut h = harness(
+        |ui, (state, value, rows): &mut (FormState, Order, Vec<egui::Rect>)| {
+            Form::new("o", state, value).show_with(ui, |f| {
+                *rows = f.list(Order::KEYS.items, |f, item| {
+                    let h = if item.index() == 0 { 10.0 } else { 20.0 };
+                    f.content(|ui, _| ui.allocate_response(egui::vec2(30.0, h), egui::Sense::hover()));
+                    f.content(|ui, _| ui.allocate_response(egui::vec2(30.0, 5.0), egui::Sense::hover()));
+                });
+            });
+        },
+        (
+            FormState::default(),
+            Order {
+                main_item: Item { qty: 1 },
+                items: vec![Item { qty: 1 }, Item { qty: 2 }],
+            },
+            Vec::new(),
+        ),
+    );
+    h.run();
+    let rows = h.state().value.2.clone();
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].height() >= 15.0, "both children of the item: {rows:?}");
+    assert!(rows[1].top() >= rows[0].bottom(), "in order: {rows:?}");
+    assert!(rows[1].height() >= 25.0, "{rows:?}");
 }

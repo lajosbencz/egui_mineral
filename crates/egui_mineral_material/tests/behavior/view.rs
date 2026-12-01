@@ -79,9 +79,19 @@ fn view_list_controls_add_reorder_and_remove_items() {
     add(&mut h, "Bob");
     assert_eq!(names(&h), ["Ann", "Bob"]);
     assert!(
-        h.tree().find_key("team-members-0-move-up-button").is_none(),
-        "the first item has no move up"
+        h.node("team-members-0-move-up-button").state.disabled,
+        "the first item's move up greys out and keeps its place"
     );
+    assert!(h.node("team-members-1-move-down-button").state.disabled);
+    assert!(!h.node("team-members-1-move-up-button").state.disabled);
+    let (up, down) = (
+        h.rect("team-members-0-move-up-button"),
+        h.rect("team-members-1-move-up-button"),
+    );
+    assert!((up.left() - down.left()).abs() < 0.5, "rows keep their cells");
+    h.click("team-members-0-move-up-button");
+    h.run();
+    assert_eq!(names(&h), ["Ann", "Bob"], "a greyed out move does nothing");
     h.click("team-members-0-move-down-button");
     h.run();
     assert_eq!(names(&h), ["Bob", "Ann"]);

@@ -112,8 +112,8 @@ pub use dynamic::{DynCell, DynField, DynForm, DynInput, DynRender, DynTable, Dyn
 pub use egui_mineral_model::form::*;
 pub use placement::{Cell, Column, Container, FormRow, LabelSlot, PlaceRender, Placement, Row, Table};
 pub use ui::{
-    FieldCtx, FieldWidget, FormFields, FormKit, FormKitControls, FormUi, IntoActions, ListControl, ListControls,
-    ListItem, SubmitControl, TextRole, keys_of, layout, rest, show_field,
+    FieldCtx, FieldWidget, FormFields, FormKit, FormKitControls, FormUi, IntoActions, ListAction, ListControl,
+    ListControls, ListItem, SubmitControl, TextRole, keys_of, layout, rest, show_field,
 };
 
 /// Returned by [`Form::show_with`].

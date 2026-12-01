@@ -1,7 +1,7 @@
 use egui_mineral::date::Date;
 use egui_mineral::form::{
     FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi, Label, LabelSlot,
-    ListControl, NumberOptions, SubmitControl, kind,
+    ListAction, ListControl, NumberOptions, SubmitControl, kind,
 };
 use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::range::{Numeric, ScrubRate};
@@ -84,6 +84,7 @@ impl egui_mineral::form::FormKit for Fluent {
         };
         let (ramp, token) = match role {
             egui_mineral::form::TextRole::Note => (TypeRamp::Caption1, ColorNeutralForeground3),
+            egui_mineral::form::TextRole::Heading => (TypeRamp::Body1Strong, ColorNeutralForeground1),
             _ => (TypeRamp::Body1, ColorNeutralForeground1),
         };
         let color = ui.tokens().color(token);
@@ -118,17 +119,20 @@ impl egui_mineral::form::FormKitControls for Fluent {
     fn list_control(ui: &mut MineralUi<'_, Self>, salt: KeyedSalt, control: ListControl<'_>) -> egui::Response {
         use crate::icons::{ICON_ADD, ICON_ARROW_DOWN, ICON_ARROW_UP, ICON_DELETE};
         let i18n = ui.i18n();
-        let (icon, label, visible) = match control {
-            ListControl::Add(label) => (ICON_ADD, label.to_owned(), true),
-            ListControl::MoveUp => (ICON_ARROW_UP, crate::tr(i18n, msg::LIST_MOVE_UP), false),
-            ListControl::MoveDown => (ICON_ARROW_DOWN, crate::tr(i18n, msg::LIST_MOVE_DOWN), false),
+        let (icon, label, visible) = match control.action {
+            ListAction::Add => (ICON_ADD, String::new(), true),
+            ListAction::MoveUp => (ICON_ARROW_UP, crate::tr(i18n, msg::LIST_MOVE_UP), false),
+            ListAction::MoveDown => (ICON_ARROW_DOWN, crate::tr(i18n, msg::LIST_MOVE_DOWN), false),
             _ => (ICON_DELETE, crate::tr(i18n, msg::LIST_REMOVE), false),
         };
+        let icon: egui_mineral::icon::Icon = control.glyph.unwrap_or_else(|| icon.into());
+        let label = control.label.map_or(label, str::to_owned);
         ui.mineral(
             PushButton::new(salt, label)
                 .appearance(ButtonAppearance::Subtle)
                 .icon(icon)
-                .label_visible(visible),
+                .label_visible(visible)
+                .disabled(!control.enabled),
         )
         .into_response()
     }
