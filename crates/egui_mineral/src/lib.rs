@@ -78,6 +78,7 @@
 //! | `spawn-tokio` | | Native only: [`spawn`] `TokioSpawner`, a [`Spawner`](bus::Spawner) and `bus::BlockingSpawner` over the app's Tokio runtime handle |
 //! | `spawn-wasm` | | wasm32 only: [`spawn`] `WasmSpawner`, a [`Spawner`](bus::Spawner) over `wasm_bindgen_futures::spawn_local` |
 //! | `web-save-stream` | | Chromium streams [`FileWriter`](platform::FileWriter) to disk; other browsers buffer |
+//! | `view` | | `view!` form layout templates, re-exported by the stylekits as `view!` |
 //! | `unstable-hotpatch` | | Native only: Dioxus `subsecond` hot-patching of [`Runtime::pass`](runtime::Runtime::pass); the `dx` CLI must match `subsecond` 0.7.10; enable it from the command line only (`dx serve --hotpatch --features egui_mineral/unstable-hotpatch`), never in a manifest, since feature unification would ship it; touch the app's `main.rs` before each `dx serve` (see `docs/blockers.md`) |
 //!
 //! # App state
@@ -99,6 +100,7 @@ extern crate self as egui_mineral;
 /// [`layout::flex`].
 pub use egui;
 pub use egui::accesskit;
+#[cfg(any(feature = "view", test))]
 #[doc(hidden)]
 pub use egui_mineral_macros::view as __view;
 pub use egui_mineral_model::{agent_key, agent_kind, model_messages};

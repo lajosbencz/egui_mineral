@@ -19,7 +19,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 targets = ["x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"]
 
 [features]
-default = ["icu", "persist-fs", "persist-toml", "bundled-icons", "extras"]
+default = ["icu", "persist-fs", "persist-toml", "bundled-icons", "extras", "view"]
 # Material Symbols Rounded fonts (filled and outlined, 3 MB); without it use `Material::from_icon_fonts`.
 bundled-icons = ["dep:egui_material_icons"]
 # `egui_mineral/icu`: ICU4X locale formatting.
@@ -52,6 +52,9 @@ unstable-catalog = []
 unstable-spec = []
 # TOML theme files and live reload; native targets only.
 theme-file = ["dep:toml", "dep:notify-debouncer-mini"]
+
+# `view!` form layout templates.
+view = ["egui_mineral/view"]
 
 [dependencies]
 egui_mineral.workspace = true

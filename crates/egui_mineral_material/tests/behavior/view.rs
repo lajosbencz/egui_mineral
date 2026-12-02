@@ -403,3 +403,80 @@ fn view_list_controls_as_table_cells_report_row_rects() {
         "the field and its controls: {rects:?} {name:?}"
     );
 }
+
+struct Shift {
+    night: bool,
+}
+
+#[derive(Default, Form)]
+#[form(context = Shift)]
+struct Crew {
+    #[form(nested)]
+    lead: Member,
+    #[form(list)]
+    members: Vec<Member>,
+    #[form(label = "Public")]
+    public: bool,
+}
+
+egui_mineral_material::view! {
+    fn headed<T>(bind x: T, heading: String = "Lead".to_owned()) where T: egui_mineral::form::FormFields<Material> {
+        Section(heading)
+        ..x
+    }
+
+    fn crew_form(bind c: Crew, context s: Shift) {
+        headed(c[Crew::KEYS.lead]) { heading: "Boss".to_owned() }
+        if s.night { Note("Night shift") }
+        for (m, item) in c.members [drag, remove] {
+            Row { m.name { cell.stretch } Controls(item) }
+        }
+        ListAdd(c.members, "Add member") { make: || Member { name: "New".into() } }
+        InlineLabel
+        c.public
+        PushButton("Clear") { key: "clear", clicked => set c.members = Vec::new(), }
+    }
+}
+
+#[test]
+fn view_nodes_map_to_form_ui_fns() {
+    use egui_mineral::form::ListEdit;
+
+    type App = (Crew, Shift, Vec<CrewEdit>);
+    let mut h = harness(
+        SCREEN,
+        (Crew::default(), Shift { night: true }, Vec::new()),
+        |ui, (value, shift, edits): &mut App| {
+            let r = Form::with_context("crew", value, shift)
+                .submit_control(false)
+                .show_with(ui, crew_form);
+            edits.extend(r.edits);
+        },
+    );
+    h.run();
+    assert!(h.query_by_label("Boss").is_some(), "the prop reaches the generic fn");
+    assert!(
+        h.rect("crew-lead-name-field").width() > 0.0,
+        "nested by its key expression"
+    );
+    assert!(h.query_by_label("Night shift").is_some(), "the typed context");
+    h.click("crew-members-add-button");
+    h.click("crew-members-add-button");
+    assert_eq!(h.state().value.0.members.len(), 2);
+    assert_eq!(h.state().value.0.members[0].name, "New");
+    assert!(
+        h.rect("crew-members-1-drag-button").width() > 0.0,
+        "the item places its controls"
+    );
+    h.click("crew-members-1-remove-button");
+    assert_eq!(h.state().value.0.members.len(), 1);
+    h.click("crew-members-add-button");
+    h.click("crew-clear-button");
+    assert_eq!(h.state().value.0.members, []);
+    let edits = &h.state().value.2;
+    assert!(
+        edits.contains(&CrewEdit::Members(ListEdit::Removed { index: 1 })),
+        "{edits:?}"
+    );
+    assert!(edits.contains(&CrewEdit::Members(ListEdit::Replaced)), "{edits:?}");
+}

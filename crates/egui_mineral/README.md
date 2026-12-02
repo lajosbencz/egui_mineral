@@ -83,6 +83,7 @@ with [egui_mineral_eframe](https://crates.io/crates/egui_mineral_eframe), which 
 | `spawn-tokio` | | Native only: `spawn` `TokioSpawner`, a `Spawner` and `bus::BlockingSpawner` over the app's Tokio runtime handle |
 | `spawn-wasm` | | wasm32 only: `spawn` `WasmSpawner`, a `Spawner` over `wasm_bindgen_futures::spawn_local` |
 | `web-save-stream` | | Chromium streams `FileWriter` to disk; other browsers buffer |
+| `view` | | `view!` form layout templates, re-exported by the stylekits as `view!` |
 | `unstable-hotpatch` | | Native only: Dioxus `subsecond` hot-patching of `Runtime::pass`; the `dx` CLI must match `subsecond` 0.7.10; enable it from the command line only (`dx serve --hotpatch --features egui_mineral/unstable-hotpatch`), never in a manifest, since feature unification would ship it; touch the app's `main.rs` before each `dx serve` (see `docs/blockers.md`) |
 
 ## App state

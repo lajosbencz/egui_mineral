@@ -18,4 +18,5 @@ mod navigation;
 mod pan;
 mod semantics;
 mod surfaces;
+#[cfg(feature = "view")]
 mod view;

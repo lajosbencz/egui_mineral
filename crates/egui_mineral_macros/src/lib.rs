@@ -29,6 +29,7 @@
 mod form;
 mod key_salt;
 mod messages;
+#[cfg(feature = "view")]
 mod view;
 
 use proc_macro::TokenStream;
@@ -335,6 +336,7 @@ pub fn messages(input: TokenStream) -> TokenStream {
 }
 
 /// Compile-time form layout; documented at a stylekit's `view!`, which supplies `kit = ..; core = ..;`.
+#[cfg(feature = "view")]
 #[proc_macro]
 pub fn view(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as view::Input);

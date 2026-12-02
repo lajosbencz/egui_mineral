@@ -78,6 +78,7 @@
 //! | `spawn-wasm` | | wasm32 only: `WasmSpawner` over `spawn_local` (`egui_mineral/spawn-wasm`) |
 //! | `bundled-icons` | yes | Fluent UI System Icons resizable font (1.6 MB); without it use [`Fluent::from_icon_fonts`] |
 //! | `extras` | yes | The [`extras`] module (components beyond Fluent UI React v9) and its [`prelude`] re-exports |
+//! | `view` | yes | [`view!`] form layout templates (`egui_mineral/view`) |
 //! | `unstable-catalog` | | [`catalog`]: each component's category and React v9 styles file ([`catalog::CATALOG`]) |
 //! | `unstable-spec` | | Public [`spec::tokens`] and [`spec::defaults`]: the generated Fluent UI React v9 values, changed by every re-pin of the sources |
 //!
@@ -106,6 +107,11 @@
     not(feature = "extras"),
     doc = "",
     doc = "[`extras`]: https://docs.rs/egui_mineral_fluent/latest/egui_mineral_fluent/extras/index.html"
+)]
+#![cfg_attr(
+    not(feature = "view"),
+    doc = "",
+    doc = "[`view!`]: https://docs.rs/egui_mineral_fluent/latest/egui_mineral_fluent/macro.view.html"
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // docs/rules.md rule 10; tests may panic.
@@ -214,6 +220,8 @@ egui_mineral::i18n::messages!(
 ///     }
 /// }
 /// ```
+#[cfg(feature = "view")]
+#[cfg_attr(docsrs, doc(cfg(feature = "view")))]
 #[macro_export]
 macro_rules! view {
     ($($t:tt)*) => {

@@ -803,6 +803,32 @@ pub fn keys_of<K, T: FormKeys + FormModel>(_: &FormUi<'_, '_, K, T>) -> T::Keys 
     T::KEYS
 }
 
+/// Key a generated `set` writes through: [`FormUi::set`] for a field, [`FormUi::set_list`] for a list.
+#[doc(hidden)]
+pub trait SetKey<T: FormModel> {
+    /// Value written.
+    type Value;
+
+    /// Writes `value` at this key of `f`'s value as a user edit.
+    fn set_on<K>(self, f: &mut FormUi<'_, '_, K, T>, value: Self::Value);
+}
+
+impl<T: FormModel, V: FieldInput, Kd: FieldKind<V>> SetKey<T> for FieldKey<T, V, Kd> {
+    type Value = V;
+
+    fn set_on<K>(self, f: &mut FormUi<'_, '_, K, T>, value: V) {
+        f.set(self, value);
+    }
+}
+
+impl<T: FormModel, U: FormModel> SetKey<T> for ListKey<T, U> {
+    type Value = Vec<U>;
+
+    fn set_on<K>(self, f: &mut FormUi<'_, '_, K, T>, value: Vec<U>) {
+        f.set_list(self, value);
+    }
+}
+
 /// Submit control of a form for [`FormKitControls::submit`].
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -1229,6 +1255,11 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     /// Value these fields edit.
     pub fn value(&self) -> &T {
         self.value
+    }
+
+    /// Context of the value these fields edit, as its parent provides it ([`FormModel::Context`]).
+    pub fn context(&self) -> &'f T::Context {
+        self.context
     }
 
     /// Value these fields edit; edits through it are code edits, not user edits.
@@ -1751,13 +1782,16 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         self.submit();
     }
 
-    /// Heading of the fields that follow, keyed `<form salt>-<salt>`. Inside [`Self::filtered`] it waits for the
-    /// first field shown after it and returns `None`.
+    /// Heading of the fields that follow, keyed `<form salt>-<salt>`, under a nested value `<form salt>-<path>-<salt>`.
+    /// Inside [`Self::filtered`] it waits for the first field shown after it and returns `None`.
     pub fn section(&mut self, salt: impl KeySalt, title: impl Into<Label>) -> Option<egui::Response>
     where
         K: FormKit,
     {
-        let key = StableId::of(self.form_salt(), salt);
+        let key = match &self.prefix {
+            Some(p) => StableId::of(&self.pass.salt.join(p.salt()), salt),
+            None => StableId::of(self.form_salt(), salt),
+        };
         let title = title.into().text(self.ui.i18n());
         if self.pass.filter.is_some() {
             self.pass.wait(key, title);

@@ -25,5 +25,6 @@ mod route;
 mod selection;
 mod shell;
 mod tree_view;
+#[cfg(feature = "view")]
 mod view;
 mod windows;

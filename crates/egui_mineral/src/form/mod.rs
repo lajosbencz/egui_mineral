@@ -56,10 +56,15 @@
 //! call each other. A layout over no value (`T = ()`) lays out buttons and text the same way, in a form through
 //! [`FormUi::unbound`] or on any `Ui` through [`layout`].
 //!
-//! - `fn name(bind p: T, extra: Ty.., prop: Ty = default..) -> A { .. }`: `p` names the value (`&T` in
-//!   expressions, `p.field` the field's key); without `bind` the layout is over no value. `-> A` makes the fn
+//! Each node lowers to one [`FormUi`] (or [`ListItem`]) call; the grammar only grows by naming a new one. A stylekit's
+//! `view!` is behind its `view` feature (default).
+//!
+//! - `fn name<G..>(bind p: T, context c: C, extra: Ty.., prop: Ty = default..) -> A where .. { .. }`: `p` names
+//!   the value (`&T` in expressions, `p.field` the field's key); without `bind` the layout is over no value.
+//!   `context c: C` binds `c: &C`, the value's [`FormModel::Context`] ([`FormUi::context`]). `-> A` makes the fn
 //!   return `Vec<A>`. Params with a default become the fields of a generated `<Name>Props` (owned types), taken
-//!   by `<name>_with(f, extra.., props)`; `name(f, extra..)` uses the defaults.
+//!   by `<name>_with(f, extra.., props)`; `name(f, extra..)` uses the defaults. Generics and the `where` clause go
+//!   to both fns and `<Name>Props`.
 //! - Children need no separator; a `,` ends an item that ends in an expression (`name: expr` props, events,
 //!   mapped calls). Props (`name: expr`), flags (`name`, which sets `true`) and builder calls of any arity
 //!   (`.name(a, b)`) come first in a block; braces after a field or call hold its props when they start with one,
@@ -68,17 +73,20 @@
 //!   occurrence in its widget salt ([`FieldCtx::salt`]).
 //! - `event => action` on a field, widget or container: pushes `action` when the response's `event()` holds
 //!   (`clicked`, `changed`, `lost_focus`..). `event => set p.field = expr` or `event => { set ..; set ..; }`
-//!   writes fields in order as user edits ([`FormUi::set`]).
+//!   writes fields in order as user edits ([`FormUi::set`], [`FormUi::set_list`] for a list).
 //! - `cell.stretch`, `cell.stretch: weight`, `cell.width: points`, `cell.align: top|center|bottom|start|end` on any
 //!   child: its [`Cell`].
 //! - `Row`, `Column` (prop `gap`, default [`FormKit::spacing`]), `Row(label)` under a [`FormUi::labelled`] label,
 //!   `Buttons` (a [`Row`] aligned to the end), `Table` (props `headings: [..]`, `columns: n`, `.heading(column, label)`; headings default to the first row's field labels), `Spacer`, `Section(title)` (a heading; with children, [`FormUi::section_with`]),
-//!   `Text(text)`, `Note(text)` ([`FormUi::text`]), `Divider`, `Submit`, `FormError`; `Filtered(keep) { .. }`
-//!   ([`FormUi::filtered`]), `Enabled(cond) { .. }` ([`FormUi::enabled`]).
+//!   `Text(text)`, `Note(text)` ([`FormUi::text`]), `Divider`, `Submit`, `FormError`, `InlineLabel`
+//!   ([`FormUi::inline_label`]); `Filtered(keep) { .. }` ([`FormUi::filtered`]), `Enabled(cond) { .. }`
+//!   ([`FormUi::enabled`]); `ListAdd(p.list, label) { make: expr }` ([`FormUi::list_add`], `make` defaulting to
+//!   `Default::default`).
 //! - `Name(args..) { props, children }`: `Name::new(salt, args..)` with props as builder calls, a [`Container`]
 //!   with children, else a widget. `key: salt` replaces the default salt `<fn-name>-<n>`.
-//! - `path(p, args..)`, `path(p.field, args..)`: a layout fn on the value or a nested field, `path(args..)` one
-//!   over no value; its actions
+//! - `path(p, args..)`, `path(p.field, args..)`, `path(p[key], args..)`: a layout fn on the value, a nested
+//!   field, or the nested value of a [`NestedKey`] expression ([`FormUi::nested`]); `path(args..)` one over no
+//!   value; its actions
 //!   join this layout's ([`IntoActions`]), `=> map` converts them (`=> Act::Child`). `path(..) { props }` calls
 //!   `path_with(.., PathProps { props, ..Default::default() })`.
 //! - `..p`: [`FormUi::rest`], the fields not placed yet.
@@ -88,8 +96,9 @@
 //!   fields of the active variant's value as `x.field`; guards see `x` as the value; other arms place items on
 //!   `p`.
 //! - `for x in p.list [options] { .. }`, `for (x, item) in ..`: [`FormUi::list_with`] with the [`ListControls`]
-//!   options as builder calls (`divider`, `remove`, `reorder`, `cells`, `append: label`, `make: expr` for the
-//!   appended item, `.label(ListAction::Add, "..")`); `item` is the [`ListItem`]. `for .. in p.list [..] => rows`
+//!   options as builder calls (`divider`, `remove`, `reorder`, `drag`, `cells`, `append: label`, `make: expr` for
+//!   the appended item, `.label(ListAction::Add, "..")`); `item` is the [`ListItem`]. `Controls(item)` in the body
+//!   places the item controls there ([`ListItem::controls`]), taking `remove`, `reorder` and `drag`. `for .. in p.list [..] => rows`
 //!   binds the row rects for the items after it, `=> *place` assigns them.
 //! - `{ .. }`: Rust statements with `f` as the [`FormUi`] and `actions` as the `Vec<A>`, e.g.
 //!   `{ if cond { actions.push(Act::Go) } }`.
@@ -125,7 +134,8 @@ pub use label_grid::{LabelGrid, LabelRows};
 pub use placement::{Cell, Column, Container, FormRow, LabelSlot, PlaceRender, Placement, Row, Table};
 pub use ui::{
     FieldCtx, FieldWidget, FormFields, FormKit, FormKitControls, FormSpacing, FormUi, Interaction, IntoActions,
-    ListAction, ListControl, ListControls, ListItem, SubmitControl, TextRole, keys_of, layout, rest, show_field,
+    ListAction, ListControl, ListControls, ListItem, SetKey, SubmitControl, TextRole, keys_of, layout, rest,
+    show_field,
 };
 
 /// Returned by [`Form::show_with`] for a form over `T`.
