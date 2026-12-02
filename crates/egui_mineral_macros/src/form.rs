@@ -262,6 +262,13 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
     Ok(out)
 }
 
+// Last path segment of `ty`, e.g. `Option` for `std::option::Option<T>`.
+fn outer_type(ty: &Type) -> Option<&'static str> {
+    let Type::Path(p) = ty else { return None };
+    let last = p.path.segments.last()?;
+    ["Option", "Selection"].into_iter().find(|n| last.ident == n)
+}
+
 // `Vec<Item>` -> `Item`.
 fn list_item(ty: &Type) -> Option<&Type> {
     let Type::Path(p) = ty else { return None };
@@ -349,10 +356,13 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
     let (fty, ty) = (&field.ty, &cx.ty);
     let doc = format!("Form field `{key}`.");
     let spec_fn = format_ident!("__form_spec_{}", raw);
-    // A bare name is a core kind; a path names an app kind.
+    // A bare name is a core kind; a path names an app kind. `choices` makes any value a pick.
+    let picked = a.options.iter().any(|(name, _)| name == "choices");
     let kd = match &a.kind {
         Some(k) if k.get_ident().is_some_and(|k| BUILTIN_KINDS.iter().any(|b| k == b)) => quote!(#form::kind::#k),
         Some(k) => quote!(#k),
+        None if picked && outer_type(fty) == Some("Option") => quote!(#form::kind::OptionalPick),
+        None if picked && outer_type(fty) != Some("Selection") => quote!(#form::kind::Pick),
         None => quote!(<#fty as #form::FieldInput>::Kind),
     };
     let message = cx.messages.map(|m| {
@@ -539,8 +549,9 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
 }
 
 // Kinds `kind = Name` resolves in the model's `kind` module; other names are app paths.
-const BUILTIN_KINDS: [&str; 9] = [
+const BUILTIN_KINDS: [&str; 10] = [
     "Action",
+    "OptionalPick",
     "Text",
     "Check",
     "Switch",
@@ -873,6 +884,18 @@ fn expand_enum(
     let model = shared.model(&quote!(#(#checks)*), &edits);
     let visit = shared.visit(&bounds, keys.len(), &indices, &bodies);
     Ok(quote!(#keys_items #model #visit))
+}
+
+pub(crate) fn expand_pick(input: &DeriveInput) -> syn::Result<TokenStream2> {
+    let root = type_attrs(&input.attrs)?.root.unwrap_or_else(crate::model_host);
+    let ty = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    Ok(quote! {
+        #[automatically_derived]
+        impl #impl_generics #root::form::FieldInput for #ty #ty_generics #where_clause {
+            type Kind = #root::form::kind::Pick;
+        }
+    })
 }
 
 fn variant_rename(variant: &syn::Variant) -> syn::Result<Option<String>> {

@@ -100,9 +100,13 @@ pub mod kind {
     /// On/off switch.
     #[derive(Debug)]
     pub enum Switch {}
-    /// Pick one of [`Choices`](super::Choices).
+    /// Pick one of [`Choices`](super::Choices); the value always holds one. App enums take it as their kind with
+    /// `#[derive(Pick)]`.
     #[derive(Debug)]
     pub enum Pick {}
+    /// Pick one of [`Choices`](super::Choices) or none: the kind of `Option<T>` for a [`Pick`] `T`.
+    #[derive(Debug)]
+    pub enum OptionalPick {}
     /// Pick any of [`Choices`](super::Choices).
     #[derive(Debug)]
     pub enum MultiPick {}
@@ -252,7 +256,11 @@ impl FieldInput for bool {
 
 impl Blank for bool {}
 
-impl<T> FieldKind<Option<T>> for kind::Pick {
+impl<T: Clone + PartialEq> FieldKind<T> for kind::Pick {
+    type Options = Choices<T>;
+}
+
+impl<T: Clone + PartialEq> FieldKind<Option<T>> for kind::OptionalPick {
     type Options = Choices<T>;
 }
 
@@ -260,15 +268,51 @@ impl FieldKind<Option<Date>> for kind::Date {
     type Options = ();
 }
 
-impl<T: Clone + PartialEq> FieldInput for Option<T> {
-    type Kind = kind::Pick;
+impl FieldKind<Option<String>> for kind::Text {
+    type Options = TextOptions;
+}
+
+/// Kind of a field of `Option<T>` for a `T` of this kind: the same widget, empty allowed.
+pub trait OptionalKind {
+    /// Kind of the optional field.
+    type Optional;
+}
+
+impl OptionalKind for kind::Text {
+    type Optional = Self;
+}
+
+impl OptionalKind for kind::Number {
+    type Optional = Self;
+}
+
+impl OptionalKind for kind::Date {
+    type Optional = Self;
+}
+
+impl OptionalKind for kind::Pick {
+    type Optional = kind::OptionalPick;
+}
+
+// `None` is blank: an optional field skips its checks while empty and can be required.
+impl<T: FieldInput> FieldInput for Option<T>
+where
+    T::Kind: OptionalKind,
+    <T::Kind as OptionalKind>::Optional: FieldKind<Self>,
+{
+    type Kind = <T::Kind as OptionalKind>::Optional;
 
     fn is_blank(&self) -> bool {
         self.is_none()
     }
 }
 
-impl<T: Clone + PartialEq> Blank for Option<T> {}
+impl<T: FieldInput> Blank for Option<T>
+where
+    T::Kind: OptionalKind,
+    <T::Kind as OptionalKind>::Optional: FieldKind<Self>,
+{
+}
 
 impl<K: Ord + Clone> FieldKind<Selection<K>> for kind::MultiPick {
     type Options = Choices<K>;

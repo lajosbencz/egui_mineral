@@ -158,7 +158,7 @@ dyn_inputs!(
     Number(f64, Number),
     Slider(f64, Slider),
     Date(Option<Date>, Date) = date: "Optional date; starts unset.",
-    Pick(Option<String>, Pick) = pick: "Pick one choice key; starts with none.",
+    Pick(Option<String>, OptionalPick) = pick: "Pick one choice key; starts with none.",
     MultiPick(Selection<String>, MultiPick) = multi_pick: "Pick any choice keys; starts with none.",
 );
 
@@ -305,7 +305,7 @@ pub struct DynTable<K> {
     /// [`DynInput::Date`].
     pub date: Option<DynRender<K, Option<Date>, kind::Date>>,
     /// [`DynInput::Pick`].
-    pub pick: Option<DynRender<K, Option<String>, kind::Pick>>,
+    pub pick: Option<DynRender<K, Option<String>, kind::OptionalPick>>,
     /// [`DynInput::MultiPick`].
     pub multi_pick: Option<DynRender<K, Selection<String>, kind::MultiPick>>,
 }

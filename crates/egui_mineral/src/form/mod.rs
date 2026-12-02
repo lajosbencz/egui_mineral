@@ -36,6 +36,11 @@
 //! a field's kind pass through to [`FieldSpec`] methods (`masked`, `rows = 3`, `choices = ROLES`,
 //! `range = 0.0..=50.0`), with `self` in scope for options computed from the value.
 //!
+//! `Option<T>` keeps `T`'s widget and only means the field may be empty ([`OptionalKind`]): `Option<String>` is a
+//! text field, `Option<u32>` a number field. `choices = ..` makes a field a pick ([`kind::Pick`] for `T`, always
+//! holding a choice; [`kind::OptionalPick`] for `Option<T>`), and `#[derive(Pick)]` on an app enum makes pick its
+//! default kind.
+//!
 //! Forms that apply each edit at once (inspectors, settings) drop the submit control
 //! ([`Form::submit_control`]) and read [`FormResponse::edits`]; [`FieldSpec::commit_on_submit`] makes typed text
 //! one edit per Enter or focus loss, and [`Form::mixed`] shows fields standing for several differing values.

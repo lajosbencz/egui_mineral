@@ -187,7 +187,9 @@ fn combobox_toggle_opens_every_option_from_cold() {
     assert_eq!(h.state().value.1, Some(0), "the toggle opens on the first row");
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, egui_mineral::semantic::KeySalt)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, egui_mineral::semantic::KeySalt, egui_mineral::form::Pick,
+)]
 enum Role {
     Dev,
     Pm,
@@ -909,4 +911,38 @@ fn an_action_field_is_a_button_whose_click_is_a_typed_edit() {
     h.click("t-reset-button");
     assert_eq!(h.state().value.2, [ToolEdit::Reset]);
     assert!(!h.state().value.0.is_dirty(), "a click leaves the form clean");
+}
+
+#[derive(egui_mineral::form::Form)]
+struct Profile {
+    #[form(label = "Nick")]
+    nick: Option<String>,
+    #[form(label = "Role", choices = ROLES)]
+    role: Role,
+}
+
+#[test]
+fn a_required_pick_holds_its_value_and_empty_optional_text_is_none() {
+    use egui_mineral::form::{Form, FormState};
+    use egui_mineral_material::text_inputs::FormExt;
+
+    let value = Profile {
+        nick: Some("x".into()),
+        role: Role::Pm,
+    };
+    let mut h = harness(SCREEN, (FormState::default(), value), |ui, (state, value)| {
+        Form::new("p", state, value).submit_control(false).show_all(ui);
+    });
+    h.press(Key::Tab);
+    h.press(Key::Backspace);
+    h.run();
+    assert_eq!(h.state().value.1.nick, None, "cleared text is None");
+    h.type_text("ann");
+    h.run();
+    assert_eq!(h.state().value.1.nick.as_deref(), Some("ann"));
+    h.click("p-role-select");
+    h.run();
+    h.click("p-role-select-dev-option");
+    h.run();
+    assert_eq!(h.state().value.1.role, Role::Dev);
 }

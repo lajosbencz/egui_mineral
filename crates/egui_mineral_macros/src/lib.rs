@@ -125,6 +125,16 @@ pub fn derive_form(input: TokenStream) -> TokenStream {
     form::expand(&input).unwrap_or_else(Error::into_compile_error).into()
 }
 
+/// Derives `FieldInput` with `kind::Pick`: the type is a form value picked from `choices`, and `Option` of it may
+/// be empty (`kind::OptionalPick`). Needs `Clone + PartialEq`; `#[form(crate = path)]` names the host crate.
+#[proc_macro_derive(Pick, attributes(form))]
+pub fn derive_pick(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    form::expand_pick(&input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
 /// Derives `Route` for an enum from `#[route("/path")]` attributes. The enum itself may carry
 /// `#[route(crate = path)]` naming the crate that hosts `nav` (default: found in the calling crate's manifest, see
 /// the crate docs).

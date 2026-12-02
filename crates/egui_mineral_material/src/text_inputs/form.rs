@@ -249,46 +249,72 @@ impl FieldWidget<kind::Text, String> for Material {
         f: &mut FieldCtx<'_, String, kind::Text>,
         props: &TextProps,
     ) -> egui::Response {
-        let (error, label) = decor(ui, f);
-        let visible = own_label(f);
-        let spec = f.spec();
-        let o = spec.options();
-        let placeholder = placeholder(ui, f, o.placeholder.as_ref());
-        let supporting = f.supporting();
-        let (salt, disabled) = (f.salt(), f.disabled());
-        f.edit(String::new, |text| {
-            let mut tf = TextField::new(salt, label, text)
-                .label_visible(visible)
-                .masked(o.masked)
-                .rows(o.rows)
-                .disabled(disabled)
-                .commit_on_submit(spec.commits_on_submit())
-                .maybe_error(error);
-            if let Some(p) = placeholder {
-                tf = tf.placeholder(p);
-            }
-            if let Some(h) = supporting {
-                tf = tf.supporting(h);
-            }
-            if let Some(i) = &props.icon {
-                tf = tf.icon(*i);
-            }
-            if let Some(p) = &props.prefix {
-                tf = tf.prefix(p.clone());
-            }
-            if let Some(p) = &props.suffix {
-                tf = tf.suffix(p.clone());
-            }
-            let r = ui.mineral(tf);
-            let lost = r.lost_focus();
-            let enter = lost && o.rows == 1 && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            let edit = Interaction::typing()
-                .pending(r.output().pending)
-                .blur(lost)
-                .submit(enter);
-            (r.into_response(), edit)
-        })
+        text(ui, f, props)
     }
+}
+
+// Empty text binds `None`.
+impl FieldWidget<kind::Text, Option<String>> for Material {
+    type Props = TextProps;
+
+    fn show(
+        ui: &mut MineralUi<'_, Self>,
+        f: &mut FieldCtx<'_, Option<String>, kind::Text>,
+        props: &TextProps,
+    ) -> egui::Response {
+        text(ui, f, props)
+    }
+}
+
+fn text<V: TextValue>(
+    ui: &mut MineralUi<'_, Material>,
+    f: &mut FieldCtx<'_, V, kind::Text>,
+    props: &TextProps,
+) -> egui::Response
+where
+    kind::Text: FieldKind<V, Options = egui_mineral::form::TextOptions>,
+{
+    let (error, label) = decor(ui, f);
+    let visible = own_label(f);
+    let spec = f.spec();
+    let o = spec.options();
+    let placeholder = placeholder(ui, f, o.placeholder.as_ref());
+    let supporting = f.supporting();
+    let (salt, disabled) = (f.salt(), f.disabled());
+    f.edit(V::blank, |value| {
+        let mut text = value.text();
+        let mut tf = TextField::new(salt, label, &mut text)
+            .label_visible(visible)
+            .masked(o.masked)
+            .rows(o.rows)
+            .disabled(disabled)
+            .commit_on_submit(spec.commits_on_submit())
+            .maybe_error(error);
+        if let Some(p) = placeholder {
+            tf = tf.placeholder(p);
+        }
+        if let Some(h) = supporting {
+            tf = tf.supporting(h);
+        }
+        if let Some(i) = &props.icon {
+            tf = tf.icon(*i);
+        }
+        if let Some(p) = &props.prefix {
+            tf = tf.prefix(p.clone());
+        }
+        if let Some(p) = &props.suffix {
+            tf = tf.suffix(p.clone());
+        }
+        let r = ui.mineral(tf);
+        let lost = r.lost_focus();
+        let enter = lost && o.rows == 1 && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let edit = Interaction::typing()
+            .pending(r.output().pending)
+            .blur(lost)
+            .submit(enter);
+        value.set_text(text);
+        (r.into_response(), edit)
+    })
 }
 
 // A button with the field's label; a click activates the field.
@@ -371,10 +397,45 @@ impl FieldWidget<kind::Switch, bool> for Material {
     }
 }
 
-impl<K: ItemKey> FieldWidget<kind::Pick, Option<K>> for Material {
+// The value always holds a choice; mixed shows it.
+impl<K: ItemKey + FieldInput> FieldWidget<kind::Pick, K> for Material {
     type Props = ();
 
-    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Option<K>, kind::Pick>, (): &()) -> egui::Response {
+    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, K, kind::Pick>, (): &()) -> egui::Response {
+        let (error, label) = decor(ui, f);
+        let visible = own_label(f);
+        let items = choices(ui, f.spec().options().items());
+        let supporting = f.supporting();
+        let (salt, disabled, current) = (f.salt(), f.disabled(), f.value().clone());
+        f.edit(
+            move || current,
+            |picked| {
+                let mut select = Select::new(salt, label, picked)
+                    .label_visible(visible)
+                    .items(items)
+                    .disabled(disabled)
+                    .maybe_error(error);
+                if let Some(h) = supporting {
+                    select = select.supporting(h);
+                }
+                let r = ui.mineral(select);
+                (r.response().clone(), Interaction::commit().blur(r.lost_focus()))
+            },
+        )
+    }
+}
+
+impl<K: ItemKey + FieldInput> FieldWidget<kind::OptionalPick, Option<K>> for Material
+where
+    Option<K>: FieldInput,
+{
+    type Props = ();
+
+    fn show(
+        ui: &mut MineralUi<'_, Self>,
+        f: &mut FieldCtx<'_, Option<K>, kind::OptionalPick>,
+        (): &(),
+    ) -> egui::Response {
         let (error, label) = decor(ui, f);
         let visible = own_label(f);
         let items = choices(ui, f.spec().options().items());
@@ -526,7 +587,7 @@ macro_rules! number_widgets {
 number_widgets!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
 
 #[cfg(feature = "extras")]
-fn optional_number<N: Numeric>(
+fn optional_number<N: Numeric + FieldInput<Kind = kind::Number>>(
     ui: &mut MineralUi<'_, Material>,
     f: &mut FieldCtx<'_, Option<N>, kind::Number>,
 ) -> egui::Response {
@@ -728,4 +789,42 @@ fn decor<V: FieldInput, Kd: FieldKind<V>>(
         f.label().to_owned()
     };
     (f.visible_error().map(|e| e.message(ui.i18n())), label)
+}
+
+// Text field values: `String`, or `Option<String>` where empty text is `None`.
+trait TextValue: FieldInput
+where
+    kind::Text: FieldKind<Self, Options = egui_mineral::form::TextOptions>,
+{
+    fn blank() -> Self;
+    fn text(&self) -> String;
+    fn set_text(&mut self, text: String);
+}
+
+impl TextValue for String {
+    fn blank() -> Self {
+        Self::new()
+    }
+
+    fn text(&self) -> String {
+        self.clone()
+    }
+
+    fn set_text(&mut self, text: String) {
+        *self = text;
+    }
+}
+
+impl TextValue for Option<String> {
+    fn blank() -> Self {
+        None
+    }
+
+    fn text(&self) -> String {
+        self.clone().unwrap_or_default()
+    }
+
+    fn set_text(&mut self, text: String) {
+        *self = (!text.is_empty()).then_some(text);
+    }
 }

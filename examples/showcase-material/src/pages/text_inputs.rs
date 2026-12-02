@@ -752,7 +752,9 @@ const TOPIC_CHOICES: [(Topic, &str); 3] = [
     (Topic::Perf, "Performance"),
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, egui_mineral::semantic::KeySalt)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, egui_mineral::semantic::KeySalt, egui_mineral::form::Pick,
+)]
 enum Role {
     Dev,
     Design,

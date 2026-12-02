@@ -250,47 +250,73 @@ impl FieldWidget<kind::Text, String> for Fluent {
         f: &mut FieldCtx<'_, String, kind::Text>,
         props: &TextProps,
     ) -> egui::Response {
-        let spec = f.spec();
-        let o = spec.options();
-        let label = f.label();
-        let single = o.rows == 1;
-        let placeholder = placeholder(ui, f, o.placeholder.as_ref());
-        let commit = spec.commits_on_submit();
-        wrapped(ui, f, true, String::new, |ui, salt, text, cx| {
-            if single {
-                let mut input = Input::new(salt, label, text)
-                    .password(o.masked)
-                    .commit_on_submit(commit)
-                    .disabled(cx.disabled)
-                    .validation(cx.validation);
-                if let Some(p) = placeholder {
-                    input = input.placeholder(p);
-                }
-                if let Some(i) = &props.before {
-                    input = input.icon_before(*i);
-                }
-                if let Some(i) = &props.after {
-                    input = input.icon_after(*i);
-                }
-                let r = ui.mineral(input);
-                typed(ui, r.output().pending, r.into_response(), true)
-            } else {
-                let mut area = Textarea::new(salt, label, text)
-                    .rows(u8::try_from(o.rows).unwrap_or(u8::MAX))
-                    .commit_on_submit(commit)
-                    .disabled(cx.disabled)
-                    .validation(cx.validation);
-                if let Some(p) = placeholder {
-                    area = area.placeholder(p);
-                }
-                let r = ui.mineral(area);
-                typed(ui, r.output().pending, r.into_response(), false)
-            }
-        })
+        text(ui, f, props)
     }
 }
 
-// In a label column the column carries the label, not the control. Mixed is the `mixed` dash.
+// Empty text binds `None`.
+impl FieldWidget<kind::Text, Option<String>> for Fluent {
+    type Props = TextProps;
+
+    fn show(
+        ui: &mut MineralUi<'_, Self>,
+        f: &mut FieldCtx<'_, Option<String>, kind::Text>,
+        props: &TextProps,
+    ) -> egui::Response {
+        text(ui, f, props)
+    }
+}
+
+fn text<V: TextValue>(
+    ui: &mut MineralUi<'_, Fluent>,
+    f: &mut FieldCtx<'_, V, kind::Text>,
+    props: &TextProps,
+) -> egui::Response
+where
+    kind::Text: FieldKind<V, Options = egui_mineral::form::TextOptions>,
+{
+    let spec = f.spec();
+    let o = spec.options();
+    let label = f.label();
+    let single = o.rows == 1;
+    let placeholder = placeholder(ui, f, o.placeholder.as_ref());
+    let commit = spec.commits_on_submit();
+    wrapped(ui, f, true, V::blank, |ui, salt, value, cx| {
+        let mut text = value.text();
+        let out = if single {
+            let mut input = Input::new(salt, label, &mut text)
+                .password(o.masked)
+                .commit_on_submit(commit)
+                .disabled(cx.disabled)
+                .validation(cx.validation);
+            if let Some(p) = placeholder {
+                input = input.placeholder(p);
+            }
+            if let Some(i) = &props.before {
+                input = input.icon_before(*i);
+            }
+            if let Some(i) = &props.after {
+                input = input.icon_after(*i);
+            }
+            let r = ui.mineral(input);
+            typed(ui, r.output().pending, r.into_response(), true)
+        } else {
+            let mut area = Textarea::new(salt, label, &mut text)
+                .rows(u8::try_from(o.rows).unwrap_or(u8::MAX))
+                .commit_on_submit(commit)
+                .disabled(cx.disabled)
+                .validation(cx.validation);
+            if let Some(p) = placeholder {
+                area = area.placeholder(p);
+            }
+            let r = ui.mineral(area);
+            typed(ui, r.output().pending, r.into_response(), false)
+        };
+        value.set_text(text);
+        out
+    })
+}
+
 // A button with the field's label; a click activates the field.
 impl FieldWidget<kind::Action, Action> for Fluent {
     type Props = ();
@@ -314,6 +340,7 @@ impl FieldWidget<kind::Action, Action> for Fluent {
     }
 }
 
+// In a label column the column carries the label, not the control. Mixed is the `mixed` dash.
 impl FieldWidget<kind::Check, bool> for Fluent {
     type Props = ();
 
@@ -363,10 +390,43 @@ impl FieldWidget<kind::Switch, bool> for Fluent {
     }
 }
 
-impl<K: ItemKey> FieldWidget<kind::Pick, Option<K>> for Fluent {
+// The value always holds a choice; mixed shows it.
+impl<K: ItemKey + FieldInput> FieldWidget<kind::Pick, K> for Fluent {
     type Props = ();
 
-    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Option<K>, kind::Pick>, (): &()) -> egui::Response {
+    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, K, kind::Pick>, (): &()) -> egui::Response {
+        let label = f.label();
+        let items = choices(ui, f.spec().options().items());
+        let current = f.value().clone();
+        picked(
+            ui,
+            f,
+            true,
+            move || current,
+            |ui, salt, picked, cx| {
+                ui.mineral(
+                    Dropdown::new(salt, label, picked)
+                        .items(items)
+                        .disabled(cx.disabled)
+                        .validation(cx.validation),
+                )
+                .into_response()
+            },
+        )
+    }
+}
+
+impl<K: ItemKey + FieldInput> FieldWidget<kind::OptionalPick, Option<K>> for Fluent
+where
+    Option<K>: FieldInput,
+{
+    type Props = ();
+
+    fn show(
+        ui: &mut MineralUi<'_, Self>,
+        f: &mut FieldCtx<'_, Option<K>, kind::OptionalPick>,
+        (): &(),
+    ) -> egui::Response {
         let label = f.label();
         let items = choices(ui, f.spec().options().items());
         picked(
@@ -522,7 +582,7 @@ macro_rules! number_widgets {
 // `N` and `Option<N>` would overlap.
 number_widgets!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
 
-fn optional_number<N: Numeric>(
+fn optional_number<N: Numeric + FieldInput<Kind = kind::Number>>(
     ui: &mut MineralUi<'_, Fluent>,
     f: &mut FieldCtx<'_, Option<N>, kind::Number>,
 ) -> egui::Response {
@@ -674,4 +734,42 @@ pub(crate) fn heading(ui: &mut MineralUi<'_, Fluent>, key: StableId, title: &str
         SemanticNode::new(key, Role::Heading, title)
     });
     r
+}
+
+// Text field values: `String`, or `Option<String>` where empty text is `None`.
+trait TextValue: FieldInput
+where
+    kind::Text: FieldKind<Self, Options = egui_mineral::form::TextOptions>,
+{
+    fn blank() -> Self;
+    fn text(&self) -> String;
+    fn set_text(&mut self, text: String);
+}
+
+impl TextValue for String {
+    fn blank() -> Self {
+        Self::new()
+    }
+
+    fn text(&self) -> String {
+        self.clone()
+    }
+
+    fn set_text(&mut self, text: String) {
+        *self = text;
+    }
+}
+
+impl TextValue for Option<String> {
+    fn blank() -> Self {
+        None
+    }
+
+    fn text(&self) -> String {
+        self.clone().unwrap_or_default()
+    }
+
+    fn set_text(&mut self, text: String) {
+        *self = (!text.is_empty()).then_some(text);
+    }
 }

@@ -260,7 +260,18 @@ fn composed(ui: &mut FluentUi<'_>, s: &mut State) {
     ));
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, egui_mineral_fluent::prelude::KeySalt)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    egui_mineral_fluent::prelude::KeySalt,
+    egui_mineral_fluent::egui_mineral::form::Pick,
+)]
 pub(crate) enum Animal {
     Cat,
     Dog,

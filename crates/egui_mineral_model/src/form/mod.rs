@@ -65,8 +65,8 @@ pub use decode::{ListEdit, decode_field, decode_list, decode_nested, decode_vari
 ///     name: String,
 /// }
 /// ```
-pub use egui_mineral_macros::Form;
-pub use input::{Action, Blank, Choices, FieldInput, FieldKind, Label, NumberOptions, TextOptions, kind};
+pub use egui_mineral_macros::{Form, Pick};
+pub use input::{Action, Blank, Choices, FieldInput, FieldKind, Label, NumberOptions, OptionalKind, TextOptions, kind};
 pub use model::{
     FieldCheck, FieldId, FieldKey, FieldPath, FormModel, KeyName, ListKey, NestedKey, Report, Validation, VariantKey,
     nested_context,
