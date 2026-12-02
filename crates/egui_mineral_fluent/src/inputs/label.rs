@@ -117,10 +117,35 @@ impl FieldLabel {
     }
 }
 
-#[cfg(feature = "extras")]
 impl FieldLabel {
+    #[cfg(feature = "extras")]
     pub(crate) fn natural_width(&self, ui: &MineralUi<'_, Fluent>) -> f32 {
         ui.painter().layout_job(self.job(ui, None)).size().x
+    }
+
+    // Size wrapped at `wrap_width`.
+    pub(crate) fn size_wrapped(&self, ui: &MineralUi<'_, Fluent>, wrap_width: f32) -> egui::Vec2 {
+        let mut job = self.job(ui, None);
+        job.wrap.max_width = wrap_width;
+        ui.painter().layout_job(job).size()
+    }
+
+    // Painted without an agent node, wrapped at the available width: a placement's label for a field that is
+    // named by it.
+    pub(crate) fn paint(&self, ui: &mut MineralUi<'_, Fluent>) -> egui::Response {
+        let t = ui.tokens();
+        let (text, mark) = if self.disabled {
+            (ColorNeutralForegroundDisabled, ColorNeutralForegroundDisabled)
+        } else {
+            (ColorNeutralForeground1, ColorPaletteRedForeground3)
+        };
+        let mut job = self.job(ui, Some((t.color(text), t.color(mark))));
+        job.wrap.max_width = ui.available_width();
+        let g = ui.painter().layout_job(job);
+        let (rect, r) = ui.allocate_exact_size(g.size(), egui::Sense::hover());
+        ui.painter().galley(rect.left_top(), g, t.color(text));
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &self.text));
+        r
     }
 }
 

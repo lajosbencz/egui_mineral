@@ -545,7 +545,7 @@ fn form_grid_places_typed_form_fields_in_its_columns() {
 
 #[test]
 fn form_grid_labels_a_row_once_and_tables_align_columns() {
-    use egui_mineral::form::{Form, FormState, LabelSlot, Row, Table, TextRole};
+    use egui_mineral::form::{Form, FormState, Row, Table, TextRole};
     use egui_mineral_material::{extras::FormGrid, prelude::*};
 
     #[derive(Default, Form)]
@@ -565,7 +565,7 @@ fn form_grid_labels_a_row_once_and_tables_align_columns() {
             .show(ui, |f| {
                 f.within(FormGrid::new("g"), |f| {
                     f.labelled("Output", |f| {
-                        f.within(Row::new("out").label_slot(LabelSlot::External), |f| {
+                        f.within(Row::new("out"), |f| {
                             f.show(Export::KEYS.folder);
                             f.show(Export::KEYS.file);
                         });

@@ -554,6 +554,10 @@ impl FormKit for TestKit {
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
     }
 
+    fn spacing(ui: &MineralUi<'_, Self>) -> super::FormSpacing {
+        super::FormSpacing::from_style(ui.spacing())
+    }
+
     // No fonts in the test context: 6x10 per char, one line.
     fn text(ui: &mut MineralUi<'_, Self>, text: &str, role: TextRole) -> egui::Response {
         let size = Self::text_size(ui, text, role, f32::INFINITY);
@@ -1233,7 +1237,7 @@ fn a_labelled_row_is_one_grid_row_with_its_fields_named_only() {
             Form::new("o", state, value).show_with(ui, |f| {
                 f.within(Grid, |f| {
                     f.labelled("Main", |f| {
-                        f.within(Row::new("main").label_slot(LabelSlot::External), |f| {
+                        f.within(Row::new("main"), |f| {
                             f.nested(Order::KEYS.main_item, |f| {
                                 f.custom(Item::KEYS.qty, slotted);
                                 f.custom(Item::KEYS.qty, slotted);
@@ -1971,4 +1975,43 @@ fn a_clicked_action_leaves_the_form_clean() {
     h.run();
     assert!(h.state().value.2.contains(&PanelEdit::Reset));
     assert!(!h.state().value.0.is_dirty());
+}
+
+#[test]
+fn an_inline_label_stays_with_its_field_under_a_labelled_group() {
+    let mut h = harness(
+        |ui, value: &mut (FormState, Order)| {
+            let (state, value) = value;
+            Form::new("o", state, value).show_with(ui, |f| {
+                f.within(Grid, |f| {
+                    f.labelled("Main", |f| {
+                        f.nested(Order::KEYS.main_item, |f| {
+                            f.custom(Item::KEYS.qty, slotted);
+                            f.inline_label().custom(Item::KEYS.qty, slotted);
+                        });
+                    });
+                    f.nested(Order::KEYS.main_item, |f| {
+                        f.inline_label().custom(Item::KEYS.qty, slotted);
+                    });
+                });
+            });
+        },
+        (
+            FormState::default(),
+            Order {
+                main_item: Item { qty: 1 },
+                items: Vec::new(),
+            },
+        ),
+    );
+    ROWS.with_borrow_mut(Vec::clear);
+    SLOTS.with_borrow_mut(Vec::clear);
+    h.run();
+    let slots = SLOTS.with_borrow_mut(std::mem::take);
+    assert_eq!(
+        slots[slots.len() - 3..],
+        [LabelSlot::External, LabelSlot::Own, LabelSlot::External]
+    );
+    let rows = ROWS.with_borrow_mut(std::mem::take);
+    assert_eq!(rows.last(), Some(&("Qty".to_owned(), true)), "{rows:?}");
 }

@@ -332,6 +332,7 @@ fn form_grid_stacks_fields_vertically_when_narrow() {
 
 #[test]
 fn form_grid_places_typed_form_fields_in_its_columns() {
+    use egui_kittest::kittest::Queryable as _;
     use egui_mineral::form::{Form, FormState};
     use egui_mineral_fluent::inputs::FormExt;
 
@@ -357,11 +358,17 @@ fn form_grid_places_typed_form_fields_in_its_columns() {
     h.run();
     let (input, check) = (h.rect("f-name-input"), h.rect("f-terms-checkbox"));
     assert!(
-        h.rect("f-name-field-label").right() < input.left(),
+        h.get_by_role_and_label(egui::accesskit::Role::Label, "Name")
+            .rect()
+            .right()
+            < input.left(),
         "label beside the input"
     );
     assert!(
-        h.rect("f-terms-field-label").right() < check.left(),
+        h.get_by_role_and_label(egui::accesskit::Role::Label, "Accept")
+            .rect()
+            .right()
+            < check.left(),
         "the column carries the checkbox label"
     );
     assert!((input.left() - check.left()).abs() < 1.0, "one control column");
@@ -371,7 +378,7 @@ fn form_grid_places_typed_form_fields_in_its_columns() {
 #[test]
 fn form_grid_labels_a_row_once_and_tables_align_columns() {
     use egui_kittest::kittest::Queryable as _;
-    use egui_mineral::form::{Form, FormState, LabelSlot, Row, Table, TextRole};
+    use egui_mineral::form::{Form, FormState, Row, Table, TextRole};
     use egui_mineral_fluent::inputs::FormExt;
 
     #[derive(Default, Form)]
@@ -390,7 +397,7 @@ fn form_grid_labels_a_row_once_and_tables_align_columns() {
             Form::new("f", state, value).submit_control(false).show(ui, |f| {
                 f.within(FormGrid::new("g").stack_below(StackBelow::Never), |f| {
                     f.labelled("Output", |f| {
-                        f.within(Row::new("out").label_slot(LabelSlot::External), |f| {
+                        f.within(Row::new("out"), |f| {
                             f.show(Export::KEYS.folder);
                             f.show(Export::KEYS.file);
                         });
@@ -407,7 +414,10 @@ fn form_grid_labels_a_row_once_and_tables_align_columns() {
     h.run();
     let (folder, file) = (h.rect("f-folder-input"), h.rect("f-file-input"));
     assert!(
-        h.get_by_label("Output").rect().right() < folder.left(),
+        h.get_by_role_and_label(egui::accesskit::Role::Label, "Output")
+            .rect()
+            .right()
+            < folder.left(),
         "one label in the grid column"
     );
     assert!((folder.top() - file.top()).abs() < 1.0, "the row's fields share a line");
@@ -542,7 +552,7 @@ fn core_label_grid_places_form_fields_beside_their_labels() {
     );
     assert!((input.left() - check.left()).abs() < 1.0, "one control column");
     assert!(
-        h.query_all_by_label("Name*").any(|n| input.contains_rect(n.rect())),
+        h.query_all_by_label("Name").any(|n| input.contains_rect(n.rect())),
         "the grid label names the input"
     );
     assert!(

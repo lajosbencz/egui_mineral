@@ -1,6 +1,6 @@
 use egui::Response;
 use egui_mineral::{
-    form::{Cell, Container, FormRow, LabelSlot, PlaceRender, Placement},
+    form::{Container, FormRow, LabelGrid, Placement},
     layout::{FormRows, StackBelow},
     semantic::{KeySalt, KeyedSalt, StableId},
     widget::MineralUi,
@@ -56,7 +56,8 @@ impl FormGrid {
     }
 }
 
-/// Grid of form fields, placed with [`FormUi::within`](egui_mineral::form::FormUi::within);
+/// Grid of form fields, placed with [`FormUi::within`](egui_mineral::form::FormUi::within): a
+/// [`LabelGrid`] with the kit's [`FormSpacing`](egui_mineral::form::FormSpacing) and field labels;
 /// [`FormUi::section`](egui_mineral::form::FormUi::section) adds headings.
 impl Container<Fluent> for FormGrid {
     fn contain(
@@ -64,18 +65,9 @@ impl Container<Fluent> for FormGrid {
         ui: &mut MineralUi<'_, Fluent>,
         body: impl FnOnce(&mut MineralUi<'_, Fluent>, &mut dyn Placement<Fluent>),
     ) -> Response {
-        let rt = ui.rt();
-        let id = ui.make_persistent_id(self.salt.id_salt());
-        let mut place = GridPlacement(FormRows::begin(
-            rt.core(),
-            rt.ctx(),
-            id,
-            ui.available_width(),
-            self.stack,
-        ));
-        let r = ui.push_id(self.salt.id_salt(), |ui| body(ui, &mut place)).response;
-        place.0.end(rt.ctx());
-        r
+        LabelGrid::new(self.salt.id_salt())
+            .stack_below(self.stack)
+            .contain(ui, body)
     }
 }
 
@@ -114,8 +106,13 @@ impl<'s> FormGridUi<'_, 's> {
             required,
             inline: false,
         };
-        self.place
-            .lay(self.ui, row, |ui, slot| field.placed(slot).show(ui, add))
+        self.place.lay(self.ui, row, |ui, column| {
+            let field = match column {
+                Some(w) => field.axis(egui_mineral::layout::Axis::Horizontal).label_width(w),
+                None => field,
+            };
+            field.show(ui, add)
+        })
     }
 
     /// Row spanning both columns.
@@ -128,11 +125,12 @@ impl<'s> FormGridUi<'_, 's> {
 struct GridPlacement(FormRows);
 
 impl GridPlacement {
+    // `render` gets the label column width, gap included, for a field beside it.
     fn lay<R>(
         &mut self,
         ui: &mut MineralUi<'_, Fluent>,
         row: FormRow<'_>,
-        render: impl FnOnce(&mut MineralUi<'_, Fluent>, LabelSlot) -> R,
+        render: impl FnOnce(&mut MineralUi<'_, Fluent>, Option<f32>) -> R,
     ) -> R {
         let gap = if row == FormRow::Section {
             g::SPACING_VERTICAL_XXL
@@ -146,28 +144,16 @@ impl GridPlacement {
             inline,
         } = row
         else {
-            return render(ui, LabelSlot::Own);
+            return render(ui, None);
         };
         if !inline {
             self.0.measure(Field::natural_label_width(ui, label, required));
         }
         if self.0.stacked() {
-            return render(ui, LabelSlot::Own);
+            return render(ui, None);
         }
         let gap = Field::label_gap(ui);
         let width = self.0.label_width(ui.available_width(), gap) + gap;
-        render(ui, LabelSlot::Column(width))
-    }
-}
-
-impl Placement<Fluent> for GridPlacement {
-    fn place(
-        &mut self,
-        ui: &mut MineralUi<'_, Fluent>,
-        row: FormRow<'_>,
-        _cell: Cell,
-        render: PlaceRender<'_, Fluent>,
-    ) -> Response {
-        self.lay(ui, row, render)
+        render(ui, Some(width))
     }
 }

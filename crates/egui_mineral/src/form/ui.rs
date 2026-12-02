@@ -269,6 +269,29 @@ pub trait FormKit: Sized {
     /// Heading of a form section with the agent `key`, e.g. from [`FormUi::section`].
     fn section(ui: &mut MineralUi<'_, Self>, key: StableId, title: &str) -> egui::Response;
 
+    /// Default gaps of the form containers ([`Row`](super::Row), [`Column`](super::Column),
+    /// [`Table`](super::Table), [`LabelGrid`](super::LabelGrid)) and of a section body outside them.
+    fn spacing(ui: &MineralUi<'_, Self>) -> FormSpacing;
+
+    /// Field `label` drawn by a placement ([`LabelGrid`](super::LabelGrid), [`FormUi::labelled`]); default
+    /// [`Self::text`] as [`TextRole::Label`], `*` appended when `required`.
+    fn label(ui: &mut MineralUi<'_, Self>, label: &str, required: bool) -> egui::Response {
+        if required {
+            Self::text(ui, &format!("{label}*"), TextRole::Label)
+        } else {
+            Self::text(ui, label, TextRole::Label)
+        }
+    }
+
+    /// Size of [`Self::label`] wrapped at `wrap_width` (infinite: one line).
+    fn label_size(ui: &MineralUi<'_, Self>, label: &str, required: bool, wrap_width: f32) -> egui::Vec2 {
+        if required {
+            Self::text_size(ui, &format!("{label}*"), TextRole::Label, wrap_width)
+        } else {
+            Self::text_size(ui, label, TextRole::Label, wrap_width)
+        }
+    }
+
     /// Form-level `error` ([`FormUi::form_error`]); kits derive its salt from `form_salt`.
     fn form_error(ui: &mut MineralUi<'_, Self>, form_salt: &KeyedSalt, error: &str) -> egui::Response;
 
@@ -292,6 +315,69 @@ pub trait FormKit: Sized {
         egui::WidgetText::from(text)
             .into_galley(ui, Some(egui::TextWrapMode::Wrap), wrap_width, egui::TextStyle::Body)
             .size()
+    }
+}
+
+/// Gaps of a kit's form layout ([`FormKit::spacing`]); containers take them unless set on the container.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+#[must_use]
+pub struct FormSpacing {
+    /// Between children side by side: [`Row`](super::Row) children, [`Table`](super::Table) columns.
+    pub gap: f32,
+    /// Between rows: [`Column`](super::Column) children, [`Table`](super::Table) and
+    /// [`LabelGrid`](super::LabelGrid) rows, a section body.
+    pub row_gap: f32,
+    /// Above a section heading in a [`LabelGrid`](super::LabelGrid).
+    pub section_gap: f32,
+    /// Under a section heading or a [`Table`](super::Table) heading row.
+    pub heading_gap: f32,
+    /// Between a label column and its controls.
+    pub label_gap: f32,
+}
+
+impl FormSpacing {
+    /// egui's item spacing: `gap` and `label_gap` horizontal, `row_gap` and `heading_gap` vertical, `section_gap`
+    /// twice the vertical.
+    pub fn from_style(spacing: &egui::Spacing) -> Self {
+        let (x, y) = (spacing.item_spacing.x, spacing.item_spacing.y);
+        Self {
+            gap: x,
+            row_gap: y,
+            section_gap: 2.0 * y,
+            heading_gap: y,
+            label_gap: x,
+        }
+    }
+
+    /// [`Self::gap`]; negative or non-finite values are 0.
+    pub fn with_gap(mut self, gap: f32) -> Self {
+        self.gap = crate::kit::sanitize::at_least(gap, 0.0.., "form spacing gap");
+        self
+    }
+
+    /// [`Self::row_gap`]; negative or non-finite values are 0.
+    pub fn with_row_gap(mut self, gap: f32) -> Self {
+        self.row_gap = crate::kit::sanitize::at_least(gap, 0.0.., "form spacing row gap");
+        self
+    }
+
+    /// [`Self::section_gap`]; negative or non-finite values are 0.
+    pub fn with_section_gap(mut self, gap: f32) -> Self {
+        self.section_gap = crate::kit::sanitize::at_least(gap, 0.0.., "form spacing section gap");
+        self
+    }
+
+    /// [`Self::heading_gap`]; negative or non-finite values are 0.
+    pub fn with_heading_gap(mut self, gap: f32) -> Self {
+        self.heading_gap = crate::kit::sanitize::at_least(gap, 0.0.., "form spacing heading gap");
+        self
+    }
+
+    /// [`Self::label_gap`]; negative or non-finite values are 0.
+    pub fn with_label_gap(mut self, gap: f32) -> Self {
+        self.label_gap = crate::kit::sanitize::at_least(gap, 0.0.., "form spacing label gap");
+        self
     }
 }
 
@@ -736,6 +822,10 @@ pub(super) struct Pass<'a, K> {
     pub(super) sections: usize,
     // Field holding typed text not yet written to the value.
     pub(super) pending: Option<FieldPath>,
+    // Inside `FormUi::labelled`: fields hide their labels.
+    pub(super) external: bool,
+    // `FormUi::inline_label` for the next field.
+    pub(super) inline_next: bool,
 }
 
 // Form options the submit control and error read.
@@ -772,6 +862,8 @@ impl<'a, K> Pass<'a, K> {
             heading: None,
             sections: 0,
             pending: None,
+            external: false,
+            inline_next: false,
         }
     }
 
@@ -810,6 +902,8 @@ impl<'a, K> Pass<'a, K> {
             heading: self.heading.take(),
             sections: self.sections,
             pending: self.pending.take(),
+            external: self.external,
+            inline_next: false,
         }
     }
 
@@ -903,6 +997,7 @@ impl<'a, K> Pass<'a, K> {
         inline: bool,
         render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
     ) -> egui::Response {
+        let inline = inline || std::mem::take(&mut self.inline_next);
         let i18n = ui.i18n();
         let label = spec.label().text(i18n);
         if self.filter.as_mut().is_some_and(|keep| !keep(&label)) {
@@ -936,7 +1031,7 @@ impl<'a, K> Pass<'a, K> {
             activated: false,
             submit: false,
             pending: false,
-            slot: LabelSlot::Own,
+            slot: slot_of(self.external, inline, LabelSlot::Own),
             group_disabled: self.disabled,
         };
         let row = FormRow::Field {
@@ -944,14 +1039,14 @@ impl<'a, K> Pass<'a, K> {
             required,
             inline,
         };
-        let disabled = self.disabled;
+        let (disabled, external) = (self.disabled, self.external);
         let response = match self.placement.as_deref_mut() {
             Some(p) => p.place(
                 ui,
                 row,
                 cell,
                 Box::new(|ui, slot| {
-                    ctx.slot = slot;
+                    ctx.slot = slot_of(external, inline, slot);
                     guard(disabled, ui, |ui| render(ui, &mut ctx))
                 }),
             ),
@@ -1569,7 +1664,15 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     {
         let shown = self.section(salt, title).is_some();
         let sections = self.pass.sections;
+        // Outside a container the body takes the kit's row gap.
+        let outer = self.pass.placement.is_none().then(|| {
+            let gap = K::spacing(&self.ui).row_gap;
+            std::mem::replace(&mut self.ui.spacing_mut().item_spacing.y, gap)
+        });
         let r = add(self);
+        if let Some(gap) = outer {
+            self.ui.spacing_mut().item_spacing.y = gap;
+        }
         if !shown && self.pass.sections == sections {
             self.pass.heading = None;
         }
@@ -1586,8 +1689,9 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             .place(&mut self.ui, FormRow::Full, |ui, _| K::text(ui, &text, role))
     }
 
-    /// Places what `add` places as one child named `label`: in the container's label column (a kit form grid)
-    /// or under the label, e.g. a [`Row`](super::Row) of fields with [`Row::label_slot`](super::Row::label_slot).
+    /// Places what `add` places as one child named `label`: in the container's label column (a
+    /// [`LabelGrid`](super::LabelGrid)) or above it. Fields inside hide their visible labels and keep them as
+    /// their accessible names, unless their label is [inline](Self::inline_label).
     pub fn labelled(&mut self, label: impl Into<Label>, add: impl FnOnce(&mut FormUi<'_, '_, K, T>)) -> egui::Response
     where
         K: FormKit,
@@ -1603,26 +1707,24 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         };
         self.place(row, |f, slot| {
             let dir = f.ui.i18n().direction();
-            match slot {
-                LabelSlot::Column(width) => {
-                    let row = egui::UiBuilder::new().layout(dir.row().with_cross_align(egui::Align::Min));
-                    f.child(row, |f| {
-                        let rt = f.ui.rt();
-                        f.ui.allocate_ui_with_layout(egui::vec2(width, 0.0), dir.column(), |ui| {
-                            ui.set_min_width(width);
-                            K::text(&mut rt.ui(ui), &text, TextRole::Label)
-                        });
-                        f.child(egui::UiBuilder::new().layout(dir.column()), add);
-                    })
+            let outer = std::mem::replace(&mut f.pass.external, true);
+            let r = f.child(egui::UiBuilder::new().layout(dir.column()), |f| {
+                if slot == LabelSlot::Own {
+                    K::label(&mut f.ui, &text, false);
                 }
-                LabelSlot::Own => f.child(egui::UiBuilder::new().layout(dir.column()), |f| {
-                    K::text(&mut f.ui, &text, TextRole::Label);
-                    add(f);
-                }),
-                _ => f.child(egui::UiBuilder::new().layout(dir.column()), add),
-            }
-            .response
+                add(f);
+            });
+            f.pass.external = outer;
+            r.response
         })
+    }
+
+    /// Treats the next field as one with an inline label ([`FieldWidget::inline_label`]): no [`Table`](super::Table)
+    /// heading, the control column of a [`LabelGrid`](super::LabelGrid), its label shown under
+    /// [`Self::labelled`].
+    pub fn inline_label(&mut self) -> &mut Self {
+        self.pass.inline_next = true;
+        self
     }
 
     // `add` in a child `Ui` of this one, same pass.
@@ -1725,6 +1827,11 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         self.pass.note(&r);
         r
     }
+}
+
+// Slot a field gets: hidden under a `FormUi::labelled` label unless its label is inline.
+fn slot_of(external: bool, inline: bool, slot: LabelSlot) -> LabelSlot {
+    if external && !inline { LabelSlot::External } else { slot }
 }
 
 pub(super) fn widget_of(widgets: &[(FieldId, egui::Id)], field: FieldId) -> Option<egui::Id> {

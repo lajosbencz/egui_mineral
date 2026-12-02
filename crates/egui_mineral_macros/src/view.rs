@@ -866,17 +866,7 @@ impl Gen<'_> {
                 Item::Prop(i, _) if skip.iter().any(|s| i == s) => {}
                 Item::Prop(i, e) => {
                     let v = format_ident!("__prop{}", n, span = Span::mixed_site());
-                    let val = match e {
-                        // `label_slot: External`.
-                        Expr::Path(p)
-                            if i == "label_slot"
-                                && p.path.get_ident().is_some_and(|s| s == "Own" || s == "External") =>
-                        {
-                            let core = self.core;
-                            quote_spanned!(e.span()=> #core::form::LabelSlot::#p)
-                        }
-                        _ => self.val(bind, e),
-                    };
+                    let val = self.val(bind, e);
                     lets.push(quote!(let #v = #val;));
                     calls.push(quote_spanned!(i.span()=> .#i(#v)));
                 }

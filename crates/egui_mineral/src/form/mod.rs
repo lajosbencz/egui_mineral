@@ -71,7 +71,7 @@
 //!   writes fields in order as user edits ([`FormUi::set`]).
 //! - `cell.stretch`, `cell.stretch: weight`, `cell.width: points`, `cell.align: top|center|bottom|start|end` on any
 //!   child: its [`Cell`].
-//! - `Row`, `Column` (props `gap`, `label_slot: Own|External`), `Row(label)` under a [`FormUi::labelled`] label,
+//! - `Row`, `Column` (prop `gap`, default [`FormKit::spacing`]), `Row(label)` under a [`FormUi::labelled`] label,
 //!   `Buttons` (a [`Row`] aligned to the end), `Table` (props `headings: [..]`, `columns: n`, `.heading(column, label)`; headings default to the first row's field labels), `Spacer`, `Section(title)` (a heading; with children, [`FormUi::section_with`]),
 //!   `Text(text)`, `Note(text)` ([`FormUi::text`]), `Divider`, `Submit`, `FormError`; `Filtered(keep) { .. }`
 //!   ([`FormUi::filtered`]), `Enabled(cond) { .. }` ([`FormUi::enabled`]).
@@ -121,8 +121,8 @@ pub use egui_mineral_model::form::*;
 pub use label_grid::{LabelGrid, LabelRows};
 pub use placement::{Cell, Column, Container, FormRow, LabelSlot, PlaceRender, Placement, Row, Table};
 pub use ui::{
-    FieldCtx, FieldWidget, FormFields, FormKit, FormKitControls, FormUi, Interaction, IntoActions, ListAction,
-    ListControl, ListControls, ListItem, SubmitControl, TextRole, keys_of, layout, rest, show_field,
+    FieldCtx, FieldWidget, FormFields, FormKit, FormKitControls, FormSpacing, FormUi, Interaction, IntoActions,
+    ListAction, ListControl, ListControls, ListItem, SubmitControl, TextRole, keys_of, layout, rest, show_field,
 };
 
 /// Returned by [`Form::show_with`] for a form over `T`.

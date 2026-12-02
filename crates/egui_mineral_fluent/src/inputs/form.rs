@@ -68,6 +68,27 @@ impl egui_mineral::form::FormKit for Fluent {
         heading(ui, key, title)
     }
 
+    // Field stack gap, section gap of a form, Field's horizontal label gap.
+    fn spacing(ui: &MineralUi<'_, Self>) -> egui_mineral::form::FormSpacing {
+        use crate::spec::tokens::geometry as g;
+        egui_mineral::form::FormSpacing::from_style(ui.spacing())
+            .with_row_gap(g::SPACING_VERTICAL_M)
+            .with_section_gap(g::SPACING_VERTICAL_XXL)
+            .with_heading_gap(g::SPACING_VERTICAL_M)
+            .with_label_gap(crate::inputs::Field::label_gap(ui))
+    }
+
+    // Field label: required mark in the danger color.
+    fn label(ui: &mut MineralUi<'_, Self>, label: &str, required: bool) -> egui::Response {
+        crate::inputs::FieldLabel::new("", label).required(required).paint(ui)
+    }
+
+    fn label_size(ui: &MineralUi<'_, Self>, label: &str, required: bool, wrap_width: f32) -> egui::Vec2 {
+        crate::inputs::FieldLabel::new("", label)
+            .required(required)
+            .size_wrapped(ui, wrap_width)
+    }
+
     fn form_error(ui: &mut MineralUi<'_, Self>, form_salt: &KeyedSalt, error: &str) -> egui::Response {
         MessageBar::new(form_salt.child("error"), error)
             .intent(MessageBarIntent::Error)

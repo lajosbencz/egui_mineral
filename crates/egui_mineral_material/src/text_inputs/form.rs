@@ -69,6 +69,11 @@ impl egui_mineral::form::FormKit for Material {
         heading(ui, key, title)
     }
 
+    // MD3 has no form spacing: egui's item spacing (docs/divergences.md).
+    fn spacing(ui: &MineralUi<'_, Self>) -> egui_mineral::form::FormSpacing {
+        egui_mineral::form::FormSpacing::from_style(ui.spacing())
+    }
+
     // Form-level errors read as a text field's error supporting text.
     fn form_error(ui: &mut MineralUi<'_, Self>, _: &KeyedSalt, error: &str) -> egui::Response {
         let color = ui.tokens().role(m::ERROR_SUPPORTING_COLOR);
