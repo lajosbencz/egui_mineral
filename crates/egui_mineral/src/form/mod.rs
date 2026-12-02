@@ -116,8 +116,8 @@ pub use egui_mineral_model::form::*;
 pub use label_grid::{LabelGrid, LabelRows};
 pub use placement::{Cell, Column, Container, FormRow, LabelSlot, PlaceRender, Placement, Row, Table};
 pub use ui::{
-    FieldCtx, FieldWidget, FormFields, FormKit, FormKitControls, FormUi, IntoActions, ListAction, ListControl,
-    ListControls, ListItem, SubmitControl, TextRole, keys_of, layout, rest, show_field,
+    FieldCtx, FieldWidget, FormFields, FormKit, FormKitControls, FormUi, Interaction, IntoActions, ListAction,
+    ListControl, ListControls, ListItem, SubmitControl, TextRole, keys_of, layout, rest, show_field,
 };
 
 /// Returned by [`Form::show_with`].
@@ -136,6 +136,8 @@ pub struct FormResponse<R = ()> {
     /// else per edit, and list changes ([`FormUi::list`]). Apps that apply each change at once (inspectors,
     /// settings) map them to their own edit or undo records.
     pub edits: Vec<FormEdit>,
+    /// Edit gesture steps of this pass, e.g. to record an undo step when one ends.
+    pub gesture: EditGesture,
     /// Response id of each field widget shown, in order; [`Self::field_id`] looks one up.
     pub widgets: Vec<(FieldId, egui::Id)>,
     /// Field holding typed text not yet written to the value ([`FieldSpec::commit_on_submit`]), e.g. to commit it
@@ -290,6 +292,7 @@ impl<'a, T: FormModel> Form<'a, T> {
                 fields,
                 widgets,
                 edits,
+                gesture,
                 submit,
                 control,
                 pending,
@@ -301,7 +304,7 @@ impl<'a, T: FormModel> Form<'a, T> {
             // Enter in a field submits only through a submit control.
             let attempted = control == Some(true) || (submit && control.is_some()) || requested;
             if attempted {
-                // Edits through `FormUi::value` or a render that skipped `FieldCtx::changed` reach the rules here.
+                // Edits through `FormUi::value_mut` reach the rules here.
                 if !changed {
                     report = self.report(locale.as_ref());
                     self.state.sync(&report, &fields);
@@ -315,15 +318,16 @@ impl<'a, T: FormModel> Form<'a, T> {
             let first_invalid = (attempted && !submitted)
                 .then(|| report.first_invalid().cloned())
                 .flatten();
-            (inner, submitted, first_invalid, edits, widgets, pending)
+            (inner, submitted, first_invalid, edits, gesture, widgets, pending)
         });
-        let (inner, submitted, first_invalid, edits, widgets, pending) = scope.inner;
+        let (inner, submitted, first_invalid, edits, gesture, widgets, pending) = scope.inner;
         FormResponse {
             response: scope.response,
             inner,
             submitted,
             first_invalid,
             edits,
+            gesture,
             widgets,
             pending,
         }

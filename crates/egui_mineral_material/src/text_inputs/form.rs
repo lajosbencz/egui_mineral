@@ -3,8 +3,8 @@ use crate::MaterialExt;
 use crate::msg;
 use egui_mineral::date::Date;
 use egui_mineral::form::{
-    FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi, LabelSlot,
-    ListAction, ListControl, SubmitControl, kind,
+    FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi, Interaction,
+    LabelSlot, ListAction, ListControl, SubmitControl, kind,
 };
 use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::range::Numeric;
@@ -256,7 +256,7 @@ impl FieldWidget<kind::Text, String> for Material {
         let placeholder = placeholder(ui, f, o.placeholder.as_ref());
         let supporting = f.supporting();
         let (salt, disabled) = (f.salt(), f.disabled());
-        let (r, _) = f.with_value(String::new, |text| {
+        f.edit(String::new, |text| {
             let mut tf = TextField::new(salt, label, text)
                 .label_visible(visible)
                 .masked(o.masked)
@@ -280,22 +280,14 @@ impl FieldWidget<kind::Text, String> for Material {
                 tf = tf.suffix(p.clone());
             }
             let r = ui.mineral(tf);
-            let changed = r.changed();
-            (r, changed)
-        });
-        if r.changed() {
-            f.changed();
-        }
-        if r.output().pending {
-            f.pending();
-        }
-        if r.lost_focus() {
-            f.blurred();
-            if o.rows == 1 && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                f.submit();
-            }
-        }
-        r.into_response()
+            let lost = r.lost_focus();
+            let enter = lost && o.rows == 1 && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let edit = Interaction::typing()
+                .pending(r.output().pending)
+                .blur(lost)
+                .submit(enter);
+            (r.into_response(), edit)
+        })
     }
 }
 
@@ -308,24 +300,26 @@ impl FieldWidget<kind::Check, bool> for Material {
         let supporting = f.supporting().filter(|_| error.is_none());
         let (salt, disabled, mixed) = (f.salt(), f.disabled(), f.mixed());
         let rt = ui.rt();
-        let (response, changed, lost_focus) = ui
-            .scope(|ui| {
-                let r = rt.ui(ui).mineral(
-                    CheckButton::new(salt, label, f.value())
-                        .indeterminate(mixed)
-                        .disabled(disabled)
-                        .maybe_error(error)
-                        .label_visible(visible),
-                );
-                if let Some(h) = supporting {
-                    let t = rt.tokens();
-                    parts::type_label(ui, h, m::SUPPORTING_FONT, t.role(m::SUPPORTING_COLOR), 0);
-                }
-                (r.response().clone(), r.changed(), r.lost_focus())
-            })
-            .inner;
-        pick(f, changed, lost_focus);
-        response
+        f.edit(
+            || false,
+            |on| {
+                ui.scope(|ui| {
+                    let r = rt.ui(ui).mineral(
+                        CheckButton::new(salt, label, on)
+                            .indeterminate(mixed)
+                            .disabled(disabled)
+                            .maybe_error(error)
+                            .label_visible(visible),
+                    );
+                    if let Some(h) = supporting {
+                        let t = rt.tokens();
+                        parts::type_label(ui, h, m::SUPPORTING_FONT, t.role(m::SUPPORTING_COLOR), 0);
+                    }
+                    (r.response().clone(), Interaction::commit().blur(r.lost_focus()))
+                })
+                .inner
+            },
+        )
     }
 }
 
@@ -338,17 +332,15 @@ impl FieldWidget<kind::Switch, bool> for Material {
         let visible = own_label(f);
         let supporting = f.supporting();
         let (salt, disabled) = (f.salt(), f.disabled());
-        let ((response, lost_focus), changed) = below(ui, error.as_deref(), supporting, |ui| {
-            f.with_value(
+        below(ui, error.as_deref(), supporting, |ui| {
+            f.edit(
                 || false,
                 |on| {
                     let r = ui.mineral(Switch::new(salt, label, on).label_visible(visible).disabled(disabled));
-                    ((r.response().clone(), r.lost_focus()), r.changed())
+                    (r.response().clone(), Interaction::commit().blur(r.lost_focus()))
                 },
             )
-        });
-        pick(f, changed, lost_focus);
-        response
+        })
     }
 }
 
@@ -361,7 +353,7 @@ impl<K: ItemKey> FieldWidget<kind::Pick, Option<K>> for Material {
         let items = choices(ui, f.spec().options().items());
         let supporting = f.supporting();
         let (salt, disabled) = (f.salt(), f.disabled());
-        let ((response, lost_focus), changed) = f.with_value(
+        f.edit(
             || None,
             |picked| {
                 let mut select = Select::optional(salt, label, picked)
@@ -373,11 +365,9 @@ impl<K: ItemKey> FieldWidget<kind::Pick, Option<K>> for Material {
                     select = select.supporting(h);
                 }
                 let r = ui.mineral(select);
-                ((r.response().clone(), r.lost_focus()), r.changed())
+                (r.response().clone(), Interaction::commit().blur(r.lost_focus()))
             },
-        );
-        pick(f, changed, lost_focus);
-        response
+        )
     }
 }
 
@@ -394,7 +384,7 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Material {
         let items = choices(ui, f.spec().options().items());
         let supporting = f.supporting();
         let (salt, disabled) = (f.salt(), f.disabled());
-        let ((response, lost_focus), changed) = f.with_value(Selection::default, |picked| {
+        f.edit(Selection::default, |picked| {
             let mut select = Select::multi(salt, label, picked)
                 .label_visible(visible)
                 .items(items)
@@ -404,10 +394,8 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Material {
                 select = select.supporting(h);
             }
             let r = ui.mineral(select);
-            ((r.response().clone(), r.lost_focus()), r.changed())
-        });
-        pick(f, changed, lost_focus);
-        response
+            (r.response().clone(), Interaction::commit().blur(r.lost_focus()))
+        })
     }
 }
 
@@ -419,25 +407,32 @@ impl FieldWidget<kind::Date, Option<Date>> for Material {
         let (error, label) = decor(ui, f);
         let d = Dress::of(f, error);
         let salt = f.salt();
-        let (response, changed) = f.with_value(|| None, |day| date_picker(ui, salt, label, d, day));
-        pick(f, changed, false);
-        response
+        f.edit(
+            || None,
+            |day| (date_picker(ui, salt, label, d, day), Interaction::commit()),
+        )
     }
 }
 
+// Mixed shows blank.
 impl FieldWidget<kind::Date, Date> for Material {
     type Props = ();
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Date, kind::Date>, (): &()) -> egui::Response {
         let (error, label) = decor(ui, f);
         let d = Dress::of(f, error);
-        let mut value = (!f.mixed()).then_some(*f.value());
-        let (response, changed) = date_picker(ui, f.salt(), label, d, &mut value);
-        if let Some(day) = value {
-            *f.value() = day;
-        }
-        pick(f, changed, false);
-        response
+        let (salt, mixed, current) = (f.salt(), f.mixed(), *f.value());
+        f.edit(
+            move || current,
+            |day| {
+                let mut value = (!mixed).then_some(*day);
+                let r = date_picker(ui, salt, label, d, &mut value);
+                if let Some(v) = value {
+                    *day = v;
+                }
+                (r, Interaction::commit())
+            },
+        )
     }
 }
 
@@ -452,27 +447,29 @@ fn number<N: Numeric + FieldInput>(
     let d = Dress::of(f, error);
     let x = NumberExtras::of(ui, f);
     let range = o.range_for::<N>();
-    let salt = f.salt();
-    let (pending, r) = if f.mixed() {
-        let mut blank = None;
-        let r = number_field(
-            ui,
-            crate::extras::NumberField::optional(salt, label, range, &mut blank),
-            d,
-            x,
-        );
-        if let Some(n) = blank {
-            *f.value() = n;
-        }
-        r
-    } else {
-        number_field(ui, crate::extras::NumberField::new(salt, label, range, f.value()), d, x)
-    };
-    if pending {
-        f.pending();
-    }
-    pick(f, r.changed(), r.lost_focus());
-    r
+    let (salt, mixed, current) = (f.salt(), f.mixed(), *f.value());
+    f.edit(
+        move || current,
+        |n| {
+            let (pending, r) = if mixed {
+                let mut blank = None;
+                let r = number_field(
+                    ui,
+                    crate::extras::NumberField::optional(salt, label, range, &mut blank),
+                    d,
+                    x,
+                );
+                if let Some(v) = blank {
+                    *n = v;
+                }
+                r
+            } else {
+                number_field(ui, crate::extras::NumberField::new(salt, label, range, n), d, x)
+            };
+            let edit = Interaction::commit().pending(pending).blur(r.lost_focus());
+            (r, edit)
+        },
+    )
 }
 
 #[cfg(feature = "extras")]
@@ -512,19 +509,14 @@ fn optional_number<N: Numeric>(
     let x = NumberExtras::of(ui, f);
     let range = o.range_for::<N>();
     let salt = f.salt();
-    let ((pending, r), _) = f.with_value(
+    f.edit(
         || None,
         |n| {
-            let r = number_field(ui, crate::extras::NumberField::optional(salt, label, range, n), d, x);
-            let changed = r.1.changed();
-            (r, changed)
+            let (pending, r) = number_field(ui, crate::extras::NumberField::optional(salt, label, range, n), d, x);
+            let edit = Interaction::commit().pending(pending).blur(r.lost_focus());
+            (r, edit)
         },
-    );
-    if pending {
-        f.pending();
-    }
-    pick(f, r.changed(), r.lost_focus());
-    r
+    )
 }
 
 #[cfg(feature = "extras")]
@@ -563,13 +555,16 @@ impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Material {
         let (error, label) = decor(ui, f);
         let range = f.spec().options().range_for::<N>();
         let supporting = f.supporting();
-        let (salt, disabled) = (f.salt(), f.disabled());
-        let (response, changed, lost_focus) = below(ui, error.as_deref(), supporting, |ui| {
-            let r = ui.mineral(ValueSlider::new(salt, label, range, f.value()).disabled(disabled));
-            (r.response().clone(), r.changed(), r.lost_focus())
-        });
-        pick(f, changed, lost_focus);
-        response
+        let (salt, disabled, current) = (f.salt(), f.disabled(), *f.value());
+        below(ui, error.as_deref(), supporting, |ui| {
+            f.edit(
+                move || current,
+                |n| {
+                    let r = ui.mineral(ValueSlider::new(salt, label, range, n).disabled(disabled));
+                    (r.response().clone(), Interaction::drag(r.response()))
+                },
+            )
+        })
     }
 }
 
@@ -634,7 +629,7 @@ fn date_picker(
     label: String,
     d: Dress<'_>,
     value: &mut Option<Date>,
-) -> (egui::Response, bool) {
+) -> egui::Response {
     let mut picker = DatePicker::new(salt, label, value)
         .label_visible(d.visible)
         .input_mode(DisplayMode::Input)
@@ -643,8 +638,7 @@ fn date_picker(
     if let Some(h) = d.supporting {
         picker = picker.supporting(h);
     }
-    let r = picker.show(ui);
-    (r.response, r.changed)
+    picker.show(ui).response
 }
 
 // `add`, then the error, or else the help text, as text field supporting text.
@@ -707,13 +701,4 @@ fn decor<V: FieldInput, Kd: FieldKind<V>>(
         f.label().to_owned()
     };
     (f.visible_error().map(|e| e.message(ui.i18n())), label)
-}
-
-// A pick commits the field, as a blur does for text.
-fn pick<V: FieldInput, Kd: FieldKind<V>>(f: &mut FieldCtx<'_, V, Kd>, changed: bool, lost_focus: bool) {
-    if changed {
-        f.committed();
-    } else if lost_focus {
-        f.blurred();
-    }
 }

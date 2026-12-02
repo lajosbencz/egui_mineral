@@ -64,15 +64,21 @@ impl From<Message<'static, 0>> for Label {
     }
 }
 
-/// Value type of a form field: its default widget kind, and blankness for
-/// [`FieldCheck::required`](super::FieldCheck::required) and optional fields.
-pub trait FieldInput {
+/// Value type of a form field: its default widget kind, blankness for
+/// [`FieldCheck::required`](super::FieldCheck::required) and optional fields, and what counts as an edit: the
+/// form compares the value before and after its widget ran.
+pub trait FieldInput: Clone + PartialEq {
     /// Widget kind of a field of this type unless `#[form(kind = ..)]` picks another.
     type Kind: FieldKind<Self>;
 
     /// Blank text, unchecked, nothing picked; optional fields skip their checks while blank.
     fn is_blank(&self) -> bool {
         false
+    }
+
+    /// `self` holds the same value as `before`, ignoring view state such as a focused item; default `==`.
+    fn same_value(&self, before: &Self) -> bool {
+        self == before
     }
 }
 
@@ -238,7 +244,7 @@ impl FieldKind<Option<Date>> for kind::Date {
     type Options = ();
 }
 
-impl<T> FieldInput for Option<T> {
+impl<T: Clone + PartialEq> FieldInput for Option<T> {
     type Kind = kind::Pick;
 
     fn is_blank(&self) -> bool {
@@ -246,7 +252,7 @@ impl<T> FieldInput for Option<T> {
     }
 }
 
-impl<T> Blank for Option<T> {}
+impl<T: Clone + PartialEq> Blank for Option<T> {}
 
 impl<K: Ord + Clone> FieldKind<Selection<K>> for kind::MultiPick {
     type Options = Choices<K>;
@@ -257,6 +263,10 @@ impl<K: Ord + Clone> FieldInput for Selection<K> {
 
     fn is_blank(&self) -> bool {
         self.is_empty()
+    }
+
+    fn same_value(&self, before: &Self) -> bool {
+        self.selected().eq(before.selected())
     }
 }
 

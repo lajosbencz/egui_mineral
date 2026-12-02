@@ -1,7 +1,7 @@
 use egui_mineral::date::Date;
 use egui_mineral::form::{
-    FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi, Label, LabelSlot,
-    ListAction, ListControl, SubmitControl, kind,
+    FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi, Interaction,
+    Label, LabelSlot, ListAction, ListControl, SubmitControl, kind,
 };
 use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::range::{Numeric, ScrubRate};
@@ -256,8 +256,7 @@ impl FieldWidget<kind::Text, String> for Fluent {
         let single = o.rows == 1;
         let placeholder = placeholder(ui, f, o.placeholder.as_ref());
         let commit = spec.commits_on_submit();
-        let mut pending = false;
-        let r = wrapped(ui, f, true, String::new, |ui, salt, text, cx| {
+        wrapped(ui, f, true, String::new, |ui, salt, text, cx| {
             if single {
                 let mut input = Input::new(salt, label, text)
                     .password(o.masked)
@@ -274,8 +273,7 @@ impl FieldWidget<kind::Text, String> for Fluent {
                     input = input.icon_after(*i);
                 }
                 let r = ui.mineral(input);
-                pending = r.output().pending;
-                r.into_response()
+                typed(ui, r.output().pending, r.into_response(), true)
             } else {
                 let mut area = Textarea::new(salt, label, text)
                     .rows(u8::try_from(o.rows).unwrap_or(u8::MAX))
@@ -286,23 +284,9 @@ impl FieldWidget<kind::Text, String> for Fluent {
                     area = area.placeholder(p);
                 }
                 let r = ui.mineral(area);
-                pending = r.output().pending;
-                r.into_response()
+                typed(ui, r.output().pending, r.into_response(), false)
             }
-        });
-        if pending {
-            f.pending();
-        }
-        if r.changed() {
-            f.changed();
-        }
-        if r.lost_focus() {
-            f.blurred();
-            if single && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                f.submit();
-            }
-        }
-        r
+        })
     }
 }
 
@@ -314,7 +298,7 @@ impl FieldWidget<kind::Check, bool> for Fluent {
         let label = f.label();
         let own = f.label_slot() == LabelSlot::Own;
         let mixed = f.mixed();
-        let r = wrapped(
+        picked(
             ui,
             f,
             !own,
@@ -328,9 +312,7 @@ impl FieldWidget<kind::Check, bool> for Fluent {
                 )
                 .into_response()
             },
-        );
-        pick(f, &r);
-        r
+        )
     }
 }
 
@@ -341,7 +323,7 @@ impl FieldWidget<kind::Switch, bool> for Fluent {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, bool, kind::Switch>, (): &()) -> egui::Response {
         let label = f.label();
         let own = f.label_slot() == LabelSlot::Own;
-        let r = wrapped(
+        picked(
             ui,
             f,
             !own,
@@ -354,9 +336,7 @@ impl FieldWidget<kind::Switch, bool> for Fluent {
                 )
                 .into_response()
             },
-        );
-        pick(f, &r);
-        r
+        )
     }
 }
 
@@ -366,7 +346,7 @@ impl<K: ItemKey> FieldWidget<kind::Pick, Option<K>> for Fluent {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Option<K>, kind::Pick>, (): &()) -> egui::Response {
         let label = f.label();
         let items = choices(ui, f.spec().options().items());
-        let r = wrapped(
+        picked(
             ui,
             f,
             true,
@@ -380,9 +360,7 @@ impl<K: ItemKey> FieldWidget<kind::Pick, Option<K>> for Fluent {
                 )
                 .into_response()
             },
-        );
-        pick(f, &r);
-        r
+        )
     }
 }
 
@@ -396,7 +374,7 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Fluent {
     ) -> egui::Response {
         let label = f.label();
         let items = choices(ui, f.spec().options().items());
-        let r = wrapped(ui, f, true, Selection::default, |ui, salt, picked, cx| {
+        picked(ui, f, true, Selection::default, |ui, salt, picked, cx| {
             ui.mineral(
                 Dropdown::multi(salt, label, picked)
                     .items(items)
@@ -404,9 +382,7 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Fluent {
                     .validation(cx.validation),
             )
             .into_response()
-        });
-        pick(f, &r);
-        r
+        })
     }
 }
 
@@ -415,7 +391,7 @@ impl FieldWidget<kind::Date, Option<Date>> for Fluent {
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Option<Date>, kind::Date>, (): &()) -> egui::Response {
         let label = f.label();
-        let r = wrapped(
+        picked(
             ui,
             f,
             true,
@@ -428,9 +404,7 @@ impl FieldWidget<kind::Date, Option<Date>> for Fluent {
                 )
                 .into_response()
             },
-        );
-        pick(f, &r);
-        r
+        )
     }
 }
 
@@ -441,7 +415,7 @@ impl FieldWidget<kind::Date, Date> for Fluent {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Date, kind::Date>, (): &()) -> egui::Response {
         let label = f.label();
         let (current, mixed) = (*f.value(), f.mixed());
-        let r = wrapped(
+        picked(
             ui,
             f,
             true,
@@ -460,9 +434,7 @@ impl FieldWidget<kind::Date, Date> for Fluent {
                 }
                 r
             },
-        );
-        pick(f, &r);
-        r
+        )
     }
 }
 
@@ -479,35 +451,28 @@ fn number<N: Numeric + FieldInput>(
     let scrub = o.scrub;
     let placeholder = placeholder(ui, f, None);
     let (current, mixed) = (*f.value(), f.mixed());
-    let mut pending = false;
-    let r = wrapped(
+    wrapped(
         ui,
         f,
         true,
         || current,
         |ui, salt, n, cx| {
-            if mixed {
+            let (pending, r) = if mixed {
                 let mut blank = None;
                 let spin = SpinButton::optional(salt, label, range, &mut blank);
                 let r = ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub));
-                pending = r.output().pending;
                 if let Some(v) = blank {
                     *n = v;
                 }
-                r.into_response()
+                (r.output().pending, r.into_response())
             } else {
                 let spin = SpinButton::new(salt, label, range, n);
                 let r = ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub));
-                pending = r.output().pending;
-                r.into_response()
-            }
+                (r.output().pending, r.into_response())
+            };
+            stepped(pending, r)
         },
-    );
-    if pending {
-        f.pending();
-    }
-    pick(f, &r);
-    r
+    )
 }
 
 macro_rules! number_widgets {
@@ -544,8 +509,7 @@ fn optional_number<N: Numeric>(
     let suffix = o.suffix.as_ref().map(|s| s.text(ui.i18n()));
     let scrub = o.scrub;
     let placeholder = placeholder(ui, f, None);
-    let mut pending = false;
-    let r = wrapped(
+    wrapped(
         ui,
         f,
         true,
@@ -553,15 +517,9 @@ fn optional_number<N: Numeric>(
         |ui, salt, n, cx| {
             let spin = SpinButton::optional(salt, label, range, n);
             let r = ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub));
-            pending = r.output().pending;
-            r.into_response()
+            stepped(r.output().pending, r.into_response())
         },
-    );
-    if pending {
-        f.pending();
-    }
-    pick(f, &r);
-    r
+    )
 }
 
 fn spin_dress<N: Numeric>(
@@ -592,18 +550,19 @@ impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Fluent {
         let label = f.label();
         let range = f.spec().options().range_for::<N>();
         let current = *f.value();
-        let r = wrapped(
+        wrapped(
             ui,
             f,
             true,
             || current,
             |ui, salt, n, cx| {
-                ui.mineral(Slider::new(salt, label, range, n).disabled(cx.disabled))
-                    .into_response()
+                let r = ui
+                    .mineral(Slider::new(salt, label, range, n).disabled(cx.disabled))
+                    .into_response();
+                let edit = Interaction::drag(&r);
+                (r, edit)
             },
-        );
-        pick(f, &r);
-        r
+        )
     }
 }
 
@@ -626,7 +585,7 @@ fn wrapped<V: FieldInput, Kd: FieldKind<V>>(
     f: &mut FieldCtx<'_, V, Kd>,
     labeled: bool,
     blank: impl FnOnce() -> V,
-    control: impl FnOnce(&mut MineralUi<'_, Fluent>, KeyedSalt, &mut V, FieldContext) -> egui::Response,
+    control: impl FnOnce(&mut MineralUi<'_, Fluent>, KeyedSalt, &mut V, FieldContext) -> (egui::Response, Interaction),
 ) -> egui::Response {
     let salt = f.salt();
     let mut field = Field::new(salt.child("field"))
@@ -642,12 +601,36 @@ fn wrapped<V: FieldInput, Kd: FieldKind<V>>(
     if let Some(e) = f.visible_error() {
         field = field.validation(Validation::Error, e.message(ui.i18n()));
     }
-    f.with_value(blank, |value| {
-        let r = field.show(ui, |ui, cx| control(ui, salt, value, cx)).inner;
-        let changed = r.changed();
-        (r, changed)
+    f.edit(blank, |value| {
+        field.show(ui, |ui, cx| control(ui, salt, value, cx)).inner
     })
-    .0
+}
+
+// `wrapped` for a control whose change commits the field, as a pick.
+fn picked<V: FieldInput, Kd: FieldKind<V>>(
+    ui: &mut MineralUi<'_, Fluent>,
+    f: &mut FieldCtx<'_, V, Kd>,
+    labeled: bool,
+    blank: impl FnOnce() -> V,
+    control: impl FnOnce(&mut MineralUi<'_, Fluent>, KeyedSalt, &mut V, FieldContext) -> egui::Response,
+) -> egui::Response {
+    wrapped(ui, f, labeled, blank, |ui, salt, value, cx| {
+        stepped(false, control(ui, salt, value, cx))
+    })
+}
+
+// A step or a pick commits the field.
+fn stepped(pending: bool, r: egui::Response) -> (egui::Response, Interaction) {
+    let edit = Interaction::commit().pending(pending).blur(r.lost_focus());
+    (r, edit)
+}
+
+// Text commits on blur; Enter in a single-line input asks to submit.
+fn typed(ui: &MineralUi<'_, Fluent>, pending: bool, r: egui::Response, single: bool) -> (egui::Response, Interaction) {
+    let lost = r.lost_focus();
+    let enter = lost && single && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let edit = Interaction::typing().pending(pending).blur(lost).submit(enter);
+    (r, edit)
 }
 
 // Fluent Subtitle2, as a form grid section.
@@ -668,13 +651,4 @@ pub(crate) fn heading(ui: &mut MineralUi<'_, Fluent>, key: StableId, title: &str
         SemanticNode::new(key, Role::Heading, title)
     });
     r
-}
-
-// A pick commits the field, as a blur does for text.
-fn pick<V: FieldInput, Kd: FieldKind<V>>(f: &mut FieldCtx<'_, V, Kd>, r: &egui::Response) {
-    if r.changed() {
-        f.committed();
-    } else if r.lost_focus() {
-        f.blurred();
-    }
 }

@@ -217,8 +217,10 @@ fn show(ui: &mut MineralUi<'_, TestKit>, app: &mut App) {
     let r = form.show_with(ui, |f| {
         if let Some(text) = edit {
             f.custom(Signup::KEYS.pw, |ui, c| {
-                text.clone_into(c.value());
-                c.committed();
+                c.edit(String::new, |v| {
+                    text.clone_into(v);
+                    ((), Interaction::commit())
+                });
                 record(ui, c)
             });
         }
@@ -282,6 +284,11 @@ fn sync_submit_validates_then_finishes_itself() {
         None,
         "a fixed cross-field error clears"
     );
+    // Typing the value it already holds is no edit.
+    h.state_mut().value.edit_pw = Some("abc");
+    h.run();
+    assert!(!h.state().value.state.is_dirty());
+    h.state_mut().value.value.pw = "xyz".into();
     h.state_mut().value.edit_pw = Some("abc");
     h.run();
     assert!(h.state().value.state.is_dirty());
@@ -709,15 +716,12 @@ struct Live {
 fn live_fields(f: &mut FormUi<'_, '_, TestKit, Probe>, saw: &mut Vec<bool>, typed: Option<&str>) {
     f.custom(Probe::KEYS.note, |ui, c| {
         saw.push(c.mixed());
-        let ((), changed) = c.with_value(String::new, |v| {
+        c.edit(String::new, |v| {
             if let Some(t) = typed {
                 v.push_str(t);
             }
-            ((), typed.is_some())
+            ((), Interaction::typing())
         });
-        if changed {
-            c.changed();
-        }
         record(ui, c)
     });
     f.show(Probe::KEYS.detector);
@@ -844,9 +848,7 @@ fn filtered_out_errors_count_as_hidden_and_enter_needs_a_submit_control() {
                     )]
                     f.filtered(&mut |label| label == "Repeat", |f| f.rest());
                     f.custom(Signup::KEYS.extra, |ui, c| {
-                        if press {
-                            c.submit();
-                        }
+                        c.edit(|| false, |_| ((), Interaction::typing().submit(press)));
                         record(ui, c)
                     });
                     f.submit();
@@ -1402,8 +1404,13 @@ fn a_field_with_typed_text_is_pending() {
             let r = Form::new("o", state, value).show_with(ui, |f| {
                 f.nested(Order::KEYS.main_item, |f| {
                     f.custom(Item::KEYS.qty, |ui, f| {
-                        f.pending();
-                        ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
+                        f.edit(
+                            || 0,
+                            |_| {
+                                let r = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
+                                (r, Interaction::typing().pending(true))
+                            },
+                        )
                     })
                 });
             });
@@ -1792,4 +1799,57 @@ fn a_table_with_a_column_count_breaks_rows_itself() {
     assert!((r[0].left() - r[2].left()).abs() < 0.5, "{r:?}");
     // TestKit headings are 10 high; one heading heads the row.
     assert!(r[0].top() >= 10.0, "a sparse heading row: {r:?}");
+}
+
+#[test]
+fn typing_until_blur_is_one_gesture_and_a_pick_is_its_own() {
+    // (typed text, blur, pick) for the next pass; gestures seen
+    type Step = (&'static str, bool, bool);
+    type App = (FormState, Signup, Option<Step>, Vec<EditGesture>);
+    let mut h = harness(
+        |ui, (state, value, step, seen): &mut App| {
+            let step = step.take();
+            let r = Form::new("g", state, value).show_with(ui, |f| {
+                f.custom(Signup::KEYS.email, |ui, c| {
+                    c.edit(String::new, |v| {
+                        let (text, blur, pick) = step.unwrap_or(("", false, false));
+                        v.push_str(text);
+                        let base = if pick {
+                            Interaction::commit()
+                        } else {
+                            Interaction::typing()
+                        };
+                        let r = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
+                        (r, base.blur(blur))
+                    })
+                });
+            });
+            if r.gesture != EditGesture::default() {
+                seen.push(r.gesture);
+            }
+        },
+        (FormState::default(), Signup::default(), None, Vec::new()),
+    );
+    for step in [
+        ("a", false, false),
+        ("b", false, false),
+        ("", true, false),
+        ("c", false, true),
+    ] {
+        h.state_mut().value.2 = Some(step);
+        h.run();
+    }
+    let began = EditGesture {
+        began: true,
+        ended: false,
+    };
+    let ended = EditGesture {
+        began: false,
+        ended: true,
+    };
+    let both = EditGesture {
+        began: true,
+        ended: true,
+    };
+    assert_eq!(h.state().value.3, [began, ended, both]);
 }

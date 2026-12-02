@@ -1,9 +1,9 @@
 use std::any::Any;
 
 use super::{
-    Cell, Column, Container, FieldId, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState, FormEdit,
-    FormKeys, FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey, Placement,
-    Report, Row, ValidateOn, ValidationError, VariantKey, VisitField, VisitFields, VisitList, VisitNested,
+    Cell, Column, Container, EditGesture, FieldId, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState,
+    FormEdit, FormKeys, FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey,
+    Placement, Report, Row, ValidateOn, ValidationError, VariantKey, VisitField, VisitFields, VisitList, VisitNested,
     VisitSection, VisitVariant, nested_context,
 };
 use crate::{
@@ -25,6 +25,8 @@ pub struct FieldCtx<'a, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kin
     mixed: bool,
     refresh: bool,
     changed: bool,
+    // Focus left, a pick or a release ended the edit.
+    ended: bool,
     submit: bool,
     pending: bool,
     slot: LabelSlot,
@@ -86,64 +88,110 @@ impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
         self.slot
     }
 
-    /// Bound value; call [`Self::changed`] after an edit.
-    pub fn value(&mut self) -> &mut V {
+    /// Bound value, read-only: edits go through [`Self::edit`].
+    pub fn value(&self) -> &V {
         self.value
     }
 
-    /// `render` on the bound value, or on `blank()` while [`Self::mixed`] so the input shows no value; `render`
-    /// returns whether it changed the value, and a changed `blank()` becomes the bound value.
-    pub fn with_value<R>(&mut self, blank: impl FnOnce() -> V, render: impl FnOnce(&mut V) -> (R, bool)) -> (R, bool) {
-        if !self.mixed {
-            return render(self.value);
-        }
-        let mut stand_in = blank();
-        let (r, changed) = render(&mut stand_in);
+    /// `render` on the bound value, or on `blank()` while [`Self::mixed`] so the input shows no value; a changed
+    /// `blank()` becomes the bound value. The form sees a change itself ([`FieldInput::same_value`]): it marks the
+    /// field dirty, drops a server error the edit answers and updates the shown error under
+    /// [`ValidateOn::Change`]; a shown rule error follows the rules under every mode. `render` returns what else
+    /// the input did, an [`Interaction`].
+    pub fn edit<R>(&mut self, blank: impl FnOnce() -> V, render: impl FnOnce(&mut V) -> (R, Interaction)) -> R {
+        let (r, edit, changed) = if self.mixed {
+            let before = blank();
+            let mut stand_in = before.clone();
+            let (r, edit) = render(&mut stand_in);
+            let changed = !stand_in.same_value(&before);
+            if changed {
+                *self.value = stand_in;
+            }
+            (r, edit, changed)
+        } else {
+            let before = self.value.clone();
+            let (r, edit) = render(self.value);
+            (r, edit, !self.value.same_value(&before))
+        };
         if changed {
-            *self.value = stand_in;
+            self.state.edited();
+            self.changed = true;
+            if self.spec.validates_on() == ValidateOn::Change {
+                self.refresh = true;
+            }
         }
-        (r, changed)
-    }
-
-    /// Call after an edit: marks dirty and drops a server error, which the edit answers; the shown error updates
-    /// under [`ValidateOn::Change`]. A shown rule error follows the rules under every mode, so it clears on the
-    /// edit that fixes it.
-    pub fn changed(&mut self) {
-        self.state.edited();
-        self.changed = true;
-        if self.spec.validates_on() == ValidateOn::Change {
-            self.refresh = true;
+        if edit.blur || (changed && edit.commit) {
+            self.ended = true;
+            self.state.blurred();
+            if self.spec.validates_on() != ValidateOn::Submit {
+                self.refresh = true;
+            }
         }
-    }
-
-    /// Call on focus loss: marks touched; the shown error updates unless [`ValidateOn::Submit`].
-    pub fn blurred(&mut self) {
-        self.state.blurred();
-        if self.spec.validates_on() != ValidateOn::Submit {
-            self.refresh = true;
-        }
-    }
-
-    /// Edit and focus loss in one: pickers and checkboxes have no blur step, so a pick shows its error at once.
-    pub fn committed(&mut self) {
-        self.changed();
-        self.blurred();
-    }
-
-    /// Call when Enter in a single-line input asks the form to submit.
-    pub fn submit(&mut self) {
-        self.submit = true;
-    }
-
-    /// Call while the input holds typed text not yet written to the value
-    /// ([`FieldSpec::commit_on_submit`]); read by the app as [`FormResponse::pending`](super::FormResponse::pending).
-    pub fn pending(&mut self) {
-        self.pending = true;
+        self.submit |= edit.submit;
+        self.pending |= edit.pending;
+        r
     }
 
     /// Error to display: only after the field was touched or a submit was attempted.
     pub fn visible_error(&self) -> Option<&ValidationError> {
         self.state.visible_error()
+    }
+}
+
+/// What a field's input did in [`FieldCtx::edit`] besides changing the value, which the form sees itself.
+#[must_use = "return it from the `FieldCtx::edit` closure"]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Interaction {
+    commit: bool,
+    blur: bool,
+    submit: bool,
+    pending: bool,
+}
+
+impl Interaction {
+    /// Changes are typing: the field counts as touched only on [`Self::blur`].
+    pub const fn typing() -> Self {
+        Self {
+            commit: false,
+            blur: false,
+            submit: false,
+            pending: false,
+        }
+    }
+
+    /// Each change ends the edit at once, e.g. a pick or a toggle: it also touches the field.
+    pub const fn commit() -> Self {
+        Self {
+            commit: true,
+            ..Self::typing()
+        }
+    }
+
+    /// For a draggable input from its `response`: typing while dragged, ending on release or focus loss; a click
+    /// or key step commits.
+    pub fn drag(response: &egui::Response) -> Self {
+        let held = response.dragged() && !response.drag_stopped();
+        let base = if held { Self::typing() } else { Self::commit() };
+        base.blur(response.drag_stopped() || response.lost_focus())
+    }
+
+    /// Focus left the input: touches the field.
+    pub const fn blur(mut self, lost: bool) -> Self {
+        self.blur |= lost;
+        self
+    }
+
+    /// Enter in a single-line input asks the form to submit.
+    pub const fn submit(mut self, asked: bool) -> Self {
+        self.submit |= asked;
+        self
+    }
+
+    /// Typed text not yet written to the value ([`FieldSpec::commit_on_submit`]) is held; read by the app as
+    /// [`FormResponse::pending`](super::FormResponse::pending).
+    pub const fn pending(mut self, holds: bool) -> Self {
+        self.pending |= holds;
+        self
     }
 }
 
@@ -636,6 +684,7 @@ struct Collected<K> {
     fields: FormPass,
     widgets: Vec<(FieldId, egui::Id)>,
     edits: Vec<FormEdit>,
+    gesture: EditGesture,
     submit: bool,
     control: Option<bool>,
     heading: Option<Heading<K>>,
@@ -655,6 +704,7 @@ pub(super) struct Pass<'a, K> {
     // Response id of each field widget shown.
     pub(super) widgets: Vec<(FieldId, egui::Id)>,
     pub(super) edits: Vec<FormEdit>,
+    pub(super) gesture: EditGesture,
     pub(super) mixed: &'a [FieldPath],
     pub(super) filter: Option<&'a mut dyn FnMut(&str) -> bool>,
     // Enter in a field asked to submit.
@@ -699,6 +749,7 @@ impl<'a, K> Pass<'a, K> {
             fields: FormPass::default(),
             widgets: Vec::new(),
             edits: Vec::new(),
+            gesture: EditGesture::default(),
             mixed,
             filter: None,
             submit: false,
@@ -734,6 +785,7 @@ impl<'a, K> Pass<'a, K> {
             fields: std::mem::take(&mut self.fields),
             widgets: std::mem::take(&mut self.widgets),
             edits: std::mem::take(&mut self.edits),
+            gesture: EditGesture::default(),
             mixed: self.mixed,
             filter,
             submit: false,
@@ -754,6 +806,7 @@ impl<'a, K> Pass<'a, K> {
             fields: self.fields,
             widgets: self.widgets,
             edits: self.edits,
+            gesture: self.gesture,
             submit: self.submit,
             control: self.control,
             heading: self.heading,
@@ -766,6 +819,7 @@ impl<'a, K> Pass<'a, K> {
         self.fields = c.fields;
         self.widgets = c.widgets;
         self.edits = c.edits;
+        self.gesture |= c.gesture;
         self.heading = c.heading;
         self.pending = c.pending;
         self.submit |= c.submit;
@@ -866,6 +920,7 @@ impl<'a, K> Pass<'a, K> {
             mixed: self.mixed.contains(path),
             refresh: false,
             changed: false,
+            ended: false,
             submit: false,
             pending: false,
             slot: LabelSlot::Own,
@@ -893,11 +948,19 @@ impl<'a, K> Pass<'a, K> {
             self.fields.refresh(path);
         }
         self.widgets.push((path.id(), response.id));
-        if ctx.changed {
+        let FieldCtx {
+            changed,
+            ended,
+            submit,
+            pending,
+            ..
+        } = ctx;
+        if changed {
             self.edits.push(FormEdit::Field(path.clone()));
         }
-        self.submit |= ctx.submit;
-        if ctx.pending {
+        self.gesture |= self.state.track_gesture(path.id(), changed, ended);
+        self.submit |= submit;
+        if pending {
             self.pending = Some(path.clone());
         }
         self.note(&response);

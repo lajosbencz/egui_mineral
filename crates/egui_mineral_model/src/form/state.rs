@@ -186,6 +186,9 @@ pub struct FormState {
     form_error: Option<ValidationError>,
     #[serde(skip)]
     form_error_source: FormErrorSource,
+    // Field of the edit gesture in progress.
+    #[serde(skip)]
+    gesture: Option<FieldId>,
 }
 
 // What set `FormState::form_error`, which decides when it updates.
@@ -201,6 +204,22 @@ enum FormErrorSource {
 }
 
 impl FormState {
+    /// Tracks edit gestures for undo grouping: a `changed` field opens one (ending one open on another field) and
+    /// `ended` (focus left, a pick, a drag released) closes it.
+    pub fn track_gesture(&mut self, field: FieldId, changed: bool, ended: bool) -> EditGesture {
+        let mut g = EditGesture::default();
+        if changed && self.gesture != Some(field) {
+            g.ended = self.gesture.is_some();
+            g.began = true;
+            self.gesture = Some(field);
+        }
+        if ended && self.gesture == Some(field) {
+            self.gesture = None;
+            g.ended = true;
+        }
+        g
+    }
+
     /// `None` for a field the form neither checks nor shows; [`Self::sync`] drops the others each pass.
     pub fn field(&self, field: impl Into<FieldId>) -> Option<&FieldState> {
         self.fields.get(&field.into())
@@ -435,6 +454,23 @@ impl SubmitError {
 /// the list.
 pub fn item_salt(key: impl AsSalt) -> Salt {
     Salt::new(key)
+}
+
+/// Edit gesture steps of a form pass, e.g. to group undo records: typing in one field until it loses focus, or a
+/// drag until release, is one gesture; a pick or a step is one on its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EditGesture {
+    /// First change since the last gesture ended.
+    pub began: bool,
+    /// Focus left, a pick, a release, or another field began one.
+    pub ended: bool,
+}
+
+impl std::ops::BitOrAssign for EditGesture {
+    fn bitor_assign(&mut self, rhs: Self) {
+        self.began |= rhs.began;
+        self.ended |= rhs.ended;
+    }
 }
 
 /// One user edit of a form pass.

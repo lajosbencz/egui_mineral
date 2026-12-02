@@ -71,7 +71,8 @@ pub use model::{
 };
 pub use spec::{FieldSpec, FormKeys};
 pub use state::{
-    FieldState, FormEdit, FormPass, FormState, SubmitError, ValidateOn, ValidationError, Validator, item_salt,
+    EditGesture, FieldState, FormEdit, FormPass, FormState, SubmitError, ValidateOn, ValidationError, Validator,
+    item_salt,
 };
 pub use validators::{MaxLength, MinLength, NumberRange, Required};
 pub use visit::{VisitField, VisitFields, VisitList, VisitNested, VisitSection, VisitVariant};
