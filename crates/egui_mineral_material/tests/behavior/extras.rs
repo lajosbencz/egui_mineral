@@ -526,7 +526,7 @@ fn form_grid_places_typed_form_fields_in_its_columns() {
 
     let (mut state, mut value) = (FormState::default(), Account::default());
     let p = crate::support::render_on(WIDE, |ui| {
-        Form::new("f", &mut state, &mut value).show(ui, |f| {
+        Form::new("f", &mut value).state(&mut state).show(ui, |f| {
             f.within(FormGrid::new("g"), |f| {
                 f.section("acct", "Account");
                 f.rest();
@@ -560,7 +560,8 @@ fn form_grid_labels_a_row_once_and_tables_align_columns() {
 
     let (mut state, mut value) = (FormState::default(), Export::default());
     let p = crate::support::render_on(WIDE, |ui| {
-        Form::new("f", &mut state, &mut value)
+        Form::new("f", &mut value)
+            .state(&mut state)
             .submit_control(false)
             .show(ui, |f| {
                 f.within(FormGrid::new("g"), |f| {
@@ -666,7 +667,7 @@ fn core_label_grid_places_form_fields_beside_their_labels() {
 
     let (mut state, mut value) = (FormState::default(), Account::default());
     let p = crate::support::render_on(WIDE, |ui| {
-        Form::new("f", &mut state, &mut value).show(ui, |f| {
+        Form::new("f", &mut value).state(&mut state).show(ui, |f| {
             f.within(LabelGrid::new("g").stack_below(StackBelow::Never), |f| {
                 f.rest();
             });

@@ -466,7 +466,8 @@ fn form(ui: &mut FluentUi<'_>, s: &mut State) {
     ui.scope(|ui| {
         let width = ui.available_width().min(560.0);
         ui.set_max_width(width);
-        let r = Form::new("signup", &mut s.form, &mut s.signup)
+        let r = Form::new("signup", &mut s.signup)
+            .state(&mut s.form)
             .submit_label("Sign up")
             .show_with(ui, signup_form);
         s.signups += usize::from(r.submitted);
@@ -480,7 +481,9 @@ fn form(ui: &mut FluentUi<'_>, s: &mut State) {
             }
         }
         ui.label(format!("Sign-ups: {}, dirty: {}", s.signups, s.form.is_dirty()));
-        let invite = Form::new("invite", &mut s.invite_form, &mut s.invite).submit_label("Send");
+        let invite = Form::new("invite", &mut s.invite)
+            .state(&mut s.invite_form)
+            .submit_label("Send");
         if invite.show_with(ui, |f| invite_form(f, &mut s.invite_open)).submitted {
             s.invite_open = false;
         }

@@ -1,4 +1,4 @@
-use std::{fmt, sync::Arc};
+use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
@@ -8,24 +8,24 @@ use super::{
 };
 use crate::{date::Date, i18n::LocaleFormat, select::Selection, widget::MineralUi};
 
-/// Field of kind `Kd` over value `V` described at runtime: the static form's [`FieldSpec`], the value and its rules.
-/// Built by the per-kind constructors ([`Self::text`], [`Self::switch`], ...).
+/// Field of kind `Kd` over value `V` described at runtime: the static form's [`FieldSpec`], its initial value and
+/// its rules. Built by the per-kind constructors ([`Self::text`], [`Self::switch`], ...).
 #[must_use]
 pub struct DynCell<V: FieldInput, Kd: FieldKind<V>> {
     spec: FieldSpec<V, Kd>,
-    value: V,
+    initial: V,
     required: Option<fn(&mut FieldCheck<'_, V>)>,
     checks: Vec<Arc<dyn Validator<V>>>,
 }
 
-impl<V: FieldInput + Clone, Kd: FieldKind<V>> Clone for DynCell<V, Kd>
+impl<V: FieldInput, Kd: FieldKind<V>> Clone for DynCell<V, Kd>
 where
     Kd::Options: Clone,
 {
     fn clone(&self) -> Self {
         Self {
             spec: self.spec.clone(),
-            value: self.value.clone(),
+            initial: self.initial.clone(),
             required: self.required,
             checks: self.checks.clone(),
         }
@@ -35,16 +35,16 @@ where
 impl<V: FieldInput + fmt::Debug, Kd: FieldKind<V>> fmt::Debug for DynCell<V, Kd> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("DynCell")
-            .field("value", &self.value)
+            .field("initial", &self.initial)
             .finish_non_exhaustive()
     }
 }
 
 impl<V: FieldInput, Kd: FieldKind<V>> DynCell<V, Kd> {
-    fn of(spec: FieldSpec<V, Kd>, value: V) -> Self {
+    fn of(spec: FieldSpec<V, Kd>, initial: V) -> Self {
         Self {
             spec,
-            value,
+            initial,
             required: None,
             checks: Vec::new(),
         }
@@ -52,7 +52,7 @@ impl<V: FieldInput, Kd: FieldKind<V>> DynCell<V, Kd> {
 
     /// Starting value instead of the kind's empty one.
     pub fn initial(mut self, value: V) -> Self {
-        self.value = value;
+        self.initial = value;
         self
     }
 
@@ -67,18 +67,13 @@ impl<V: FieldInput, Kd: FieldKind<V>> DynCell<V, Kd> {
         &self.spec
     }
 
-    /// Current value.
-    pub fn value(&self) -> &V {
-        &self.value
+    /// Value a [`DynValues`] starts with.
+    pub fn initial_value(&self) -> &V {
+        &self.initial
     }
 
-    /// Value to edit from code; such edits are not user edits.
-    pub fn value_mut(&mut self) -> &mut V {
-        &mut self.value
-    }
-
-    fn validate(&self, v: &mut Validation<'_, DynForm>, key: &str) {
-        let mut c = v.field_named(key, &self.value);
+    fn validate(&self, v: &mut Validation<'_, DynForm<'_>>, key: &str, value: &V) {
+        let mut c = v.field_named(key, value);
         if let Some(required) = self.required {
             required(&mut c);
         }
@@ -114,9 +109,84 @@ impl DynCell<f64, kind::Slider> {
     }
 }
 
+/// Value of a [`DynForm`] field, one variant per value type of the [`DynInput`] kinds. Serializes as the bare value,
+/// [`Self::Keys`] as its picked keys.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum DynValue {
+    /// [`DynInput::Text`].
+    Text(String),
+    /// [`DynInput::Check`], [`DynInput::Switch`].
+    Bool(bool),
+    /// [`DynInput::Number`], [`DynInput::Slider`].
+    Number(f64),
+    /// [`DynInput::Date`].
+    Date(Option<Date>),
+    /// [`DynInput::Pick`]: the picked choice key.
+    Pick(Option<String>),
+    /// [`DynInput::MultiPick`]: the picked choice keys.
+    Keys(Selection<String>),
+}
+
+impl Serialize for DynValue {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Text(v) => v.serialize(serializer),
+            Self::Bool(v) => v.serialize(serializer),
+            Self::Number(v) => v.serialize(serializer),
+            Self::Date(v) => v.serialize(serializer),
+            Self::Pick(v) => v.serialize(serializer),
+            // The picked keys only, not the selection's anchor and mode.
+            Self::Keys(v) => serializer.collect_seq(v.selected()),
+        }
+    }
+}
+
+// Field value type stored in one `DynValue` variant.
+trait DynSlot: FieldInput {
+    fn slot(value: &mut DynValue) -> Option<&mut Self>;
+    fn slot_ref(value: &DynValue) -> Option<&Self>;
+    fn wrap(self) -> DynValue;
+}
+
+macro_rules! dyn_slots {
+    ($($t:ty => $variant:ident),* $(,)?) => {
+        $(
+            impl DynSlot for $t {
+                fn slot(value: &mut DynValue) -> Option<&mut Self> {
+                    match value {
+                        DynValue::$variant(v) => Some(v),
+                        _ => None,
+                    }
+                }
+
+                fn slot_ref(value: &DynValue) -> Option<&Self> {
+                    match value {
+                        DynValue::$variant(v) => Some(v),
+                        _ => None,
+                    }
+                }
+
+                fn wrap(self) -> DynValue {
+                    DynValue::$variant(self)
+                }
+            }
+        )*
+    };
+}
+
+dyn_slots!(
+    String => Text,
+    bool => Bool,
+    f64 => Number,
+    Option<Date> => Date,
+    Option<String> => Pick,
+    Selection<String> => Keys,
+);
+
 macro_rules! dyn_inputs {
     ($($variant:ident($v:ty, $kd:ident) $(= $ctor:ident: $doc:literal)?),* $(,)?) => {
-        /// Field of a [`DynForm`] with its kind's value type, one variant per core [`kind`] marker.
+        /// Field of a [`DynSchema`] with its kind's value type, one variant per core [`kind`] marker.
         #[derive(Clone, Debug)]
         #[non_exhaustive]
         pub enum DynInput {
@@ -162,7 +232,7 @@ dyn_inputs!(
     MultiPick(Selection<String>, MultiPick) = multi_pick: "Pick any choice keys; starts with none.",
 );
 
-/// Field of a [`DynForm`]: its key and typed input.
+/// Field of a [`DynSchema`]: its key and typed input.
 #[derive(Clone, Debug)]
 pub struct DynField {
     key: String,
@@ -170,7 +240,7 @@ pub struct DynField {
 }
 
 impl DynField {
-    /// `key` names the field: its [`FieldPath::named`] path, salt and agent key part.
+    /// `key` names the field: its [`FieldPath::named`] path, salt, agent key part and [`DynValues`] key.
     pub fn new(key: impl Into<String>, input: impl Into<DynInput>) -> Self {
         Self {
             key: key.into(),
@@ -183,29 +253,29 @@ impl DynField {
         &self.key
     }
 
-    /// Typed input; match it to read the value.
+    /// Typed input.
     pub fn input(&self) -> &DynInput {
         &self.input
     }
 
-    /// Typed input, for code edits of the value.
-    pub fn input_mut(&mut self) -> &mut DynInput {
-        &mut self.input
+    fn initial(&self) -> DynValue {
+        on_cell!(&self.input, c => initial_of(c))
     }
 }
 
-/// Form value whose fields arrive as data at runtime, e.g. a plugin's or a server's form. Implements [`FormModel`]
-/// and [`FormFields`], so a [`Form`](struct@super::Form) drives it with the same [`FormState`](super::FormState),
-/// validators and stylekit [`FieldWidget`](super::FieldWidget)s as a `#[derive(Form)]` type; field `key` is at
-/// [`FieldPath::named`]`(key)`. Cross-field rules go in [`Form::rule`](super::Form::rule) through
-/// [`Validation::error_named`](super::Validation::error_named). Serializes as a map of key to value, a multi-pick as
-/// its picked keys.
+fn initial_of<V: DynSlot, Kd: FieldKind<V>>(cell: &DynCell<V, Kd>) -> DynValue {
+    cell.initial.clone().wrap()
+}
+
+/// Fields of a form that arrives as data at runtime, e.g. a plugin's or a server's form: built once and shared
+/// (`Arc<DynSchema>`), while the values live in a [`DynValues`] the app keeps; a [`DynForm`] binds the two for a
+/// [`Form`](struct@super::Form).
 #[derive(Clone, Debug, Default)]
-pub struct DynForm {
+pub struct DynSchema {
     fields: Vec<DynField>,
 }
 
-impl DynForm {
+impl DynSchema {
     /// Fields in display order; a field whose key repeats an earlier one is dropped.
     pub fn new(fields: impl IntoIterator<Item = DynField>) -> Self {
         let mut out: Vec<DynField> = Vec::new();
@@ -229,59 +299,129 @@ impl DynForm {
         self.fields.iter().find(|f| f.key == key)
     }
 
-    /// Field `key`, for code edits of its value.
-    pub fn field_mut(&mut self, key: &str) -> Option<&mut DynField> {
-        self.fields.iter_mut().find(|f| f.key == key)
+    /// Initial value of every field.
+    pub fn values(&self) -> DynValues {
+        DynValues(self.fields.iter().map(|f| (f.key.clone(), f.initial())).collect())
     }
 
-    /// Fields of kinds stylekit `K` does not render ([`DynWidgets::WIDGETS`]), in display order; check a form with it
-    /// when it arrives, since such a field is not shown.
+    /// Fields of kinds stylekit `K` does not render ([`DynWidgets::WIDGETS`]), in display order; check a schema with
+    /// it when it arrives, since such a field is not shown.
     pub fn unsupported<K: DynWidgets>(&self) -> impl Iterator<Item = &DynField> {
         self.fields.iter().filter(|f| !rendered_by::<K>(&f.input))
     }
 }
 
-impl Serialize for DynForm {
+/// Values of a [`DynSchema`]'s fields by key. Serializes as a map of key to value.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DynValues(BTreeMap<String, DynValue>);
+
+impl DynValues {
+    /// Value of field `key`.
+    pub fn get(&self, key: &str) -> Option<&DynValue> {
+        self.0.get(key)
+    }
+
+    /// Writes `value` to field `key` from code; not a user edit.
+    pub fn set(&mut self, key: impl Into<String>, value: DynValue) {
+        self.0.insert(key.into(), value);
+    }
+
+    /// Values by key, in key order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &DynValue)> {
+        self.0.iter().map(|(k, v)| (k.as_str(), v))
+    }
+}
+
+impl Serialize for DynValues {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(self.fields.len()))?;
-        for f in &self.fields {
-            match &f.input {
-                // The picked keys only, not the selection's anchor and mode.
-                DynInput::MultiPick(c) => {
-                    let picked: Vec<&String> = c.value.selected().collect();
-                    map.serialize_entry(&f.key, &picked)?;
-                }
-                input => on_cell!(input, c => map.serialize_entry(&f.key, &c.value)?),
-            }
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (k, v) in &self.0 {
+            map.serialize_entry(k, v)?;
         }
         map.end()
     }
 }
 
-/// Typed edit of a [`DynForm`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum DynEdit {
-    /// Field with this key changed.
-    Field(String),
+/// Form value binding a [`DynSchema`] to its [`DynValues`] for one show. Implements [`FormModel`] and
+/// [`FormFields`], so a [`Form`](struct@super::Form) drives it with the same [`FormState`](super::FormState),
+/// validators and stylekit [`FieldWidget`](super::FieldWidget)s as a `#[derive(Form)]` type; field `key` is at
+/// [`FieldPath::named`]`(key)`, its edits come back as [`DynEdit`]. Cross-field rules go in
+/// [`Form::rule`](super::Form::rule) through [`Validation::error_named`](super::Validation::error_named).
+#[derive(Debug)]
+pub struct DynForm<'a> {
+    schema: &'a DynSchema,
+    values: &'a mut DynValues,
 }
 
-impl FormModel for DynForm {
+impl<'a> DynForm<'a> {
+    /// Fills `values` the schema has no or a mismatched value for with the field's initial value.
+    pub fn new(schema: &'a DynSchema, values: &'a mut DynValues) -> Self {
+        for f in &schema.fields {
+            let fits = values.0.get(&f.key).is_some_and(|v| fits(&f.input, v));
+            if !fits {
+                values.0.insert(f.key.clone(), f.initial());
+            }
+        }
+        Self { schema, values }
+    }
+
+    /// Bound schema.
+    pub fn schema(&self) -> &'a DynSchema {
+        self.schema
+    }
+
+    /// Bound values.
+    pub fn values(&self) -> &DynValues {
+        self.values
+    }
+}
+
+fn fits(input: &DynInput, value: &DynValue) -> bool {
+    on_cell!(input, c => fits_cell(c, value))
+}
+
+fn fits_cell<V: DynSlot, Kd: FieldKind<V>>(_: &DynCell<V, Kd>, value: &DynValue) -> bool {
+    V::slot_ref(value).is_some()
+}
+
+/// Edit of a [`DynForm`] field: its key and value after the edit.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct DynEdit {
+    /// Field key.
+    pub key: String,
+    /// Value after the edit.
+    pub value: DynValue,
+}
+
+impl FormModel for DynForm<'_> {
     type Context = ();
     type Edit = DynEdit;
 
     fn validate(&self, v: &mut Validation<'_, Self>) {
-        for f in &self.fields {
-            on_cell!(&f.input, c => c.validate(v, &f.key));
+        for f in &self.schema.fields {
+            let Some(value) = self.values.0.get(&f.key) else {
+                continue;
+            };
+            on_cell!(&f.input, c => {
+                if let Some(value) = DynSlot::slot_ref(value) {
+                    c.validate(v, &f.key, value);
+                }
+            });
         }
     }
 
     fn decode(&self, edit: &FormEdit, at: Option<&FieldPath>) -> Option<DynEdit> {
         let FormEdit::Field(p) = edit else { return None };
-        self.fields
+        let f = self
+            .schema
+            .fields
             .iter()
-            .find(|f| *p == at.map_or_else(|| FieldPath::named(&f.key), |a| a.then_named(&f.key)))
-            .map(|f| DynEdit::Field(f.key.clone()))
+            .find(|f| *p == at.map_or_else(|| FieldPath::named(&f.key), |a| a.then_named(&f.key)))?;
+        Some(DynEdit {
+            key: f.key.clone(),
+            value: self.values.0.get(&f.key)?.clone(),
+        })
     }
 }
 
@@ -344,9 +484,9 @@ fn rendered_by<K: DynWidgets>(input: &DynInput) -> bool {
     }
 }
 
-impl<K: DynWidgets> FormFields<K> for DynForm {
+impl<K: DynWidgets> FormFields<K> for DynForm<'_> {
     fn field_count(&self) -> usize {
-        self.fields.len()
+        self.schema.fields.len()
     }
 
     fn show_index(f: &mut FormUi<'_, '_, K, Self>, index: usize) {
@@ -354,39 +494,61 @@ impl<K: DynWidgets> FormFields<K> for DynForm {
     }
 }
 
-impl<K: DynWidgets> FormUi<'_, '_, K, DynForm> {
+impl<K: DynWidgets> FormUi<'_, '_, K, DynForm<'_>> {
     /// Field `key` in the kit widget of its kind; `None` for an unknown key or a kind the kit does not render.
     pub fn field(&mut self, key: &str) -> Option<egui::Response> {
-        let index = self.value.fields.iter().position(|f| f.key == key)?;
+        let index = self.value.schema.fields.iter().position(|f| f.key == key)?;
         self.show_dyn(index)
     }
 
     fn show_dyn(&mut self, index: usize) -> Option<egui::Response> {
-        if index < self.value.fields.len() {
-            self.mark_index(index);
-        }
-        let DynField { key, input } = self.value.fields.get_mut(index)?;
+        let schema = self.value.schema;
+        let DynField { key, input } = schema.fields.get(index)?;
+        self.mark_index(index);
         let path = self
             .prefix
             .as_ref()
             .map_or_else(|| FieldPath::named(key), |p| p.then_named(key));
+        let value = self.value.values.0.get_mut(key)?;
         let (pass, ui) = (&mut *self.pass, &mut self.ui);
         let t = &K::WIDGETS;
         let shown = match input {
-            DynInput::Text(c) => t.text.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
-            DynInput::Check(c) => t.check.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
-            DynInput::Switch(c) => t.switch.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
-            DynInput::Number(c) => t.number.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
-            DynInput::Slider(c) => t.slider.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
-            DynInput::Date(c) => t.date.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
-            DynInput::Pick(c) => t.pick.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
+            DynInput::Text(c) => t
+                .text
+                .zip(DynSlot::slot(value))
+                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+            DynInput::Check(c) => t
+                .check
+                .zip(DynSlot::slot(value))
+                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+            DynInput::Switch(c) => t
+                .switch
+                .zip(DynSlot::slot(value))
+                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+            DynInput::Number(c) => t
+                .number
+                .zip(DynSlot::slot(value))
+                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+            DynInput::Slider(c) => t
+                .slider
+                .zip(DynSlot::slot(value))
+                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+            DynInput::Date(c) => t
+                .date
+                .zip(DynSlot::slot(value))
+                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+            DynInput::Pick(c) => t
+                .pick
+                .zip(DynSlot::slot(value))
+                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
             DynInput::MultiPick(c) => t
                 .multi_pick
-                .map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),
+                .zip(DynSlot::slot(value))
+                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
         };
         if shown.is_none() {
             crate::kit::sanitize::report(format_args!(
-                "dynamic form field {path:?} is of a kind the kit does not render; check DynForm::unsupported"
+                "dynamic form field {path:?} is of a kind the kit does not render; check DynSchema::unsupported"
             ));
         }
         shown

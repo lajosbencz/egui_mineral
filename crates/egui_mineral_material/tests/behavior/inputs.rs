@@ -216,7 +216,7 @@ fn form_renders_declared_fields_and_submits_their_values() {
         SCREEN,
         (FormState::default(), Signup::default(), false),
         |ui, (state, value, submitted)| {
-            *submitted |= Form::new("signup", state, value).show_all(ui).submitted;
+            *submitted |= Form::new("signup", value).state(state).show_all(ui).submitted;
         },
     );
     h.click("signup-submit-button");
@@ -257,7 +257,7 @@ fn form_renders_every_core_kind() {
 
     let (mut state, mut value) = (FormState::default(), Kinds::default());
     let p = crate::support::render_on(SCREEN, |ui| {
-        Form::new("k", &mut state, &mut value).show_all(ui);
+        Form::new("k", &mut value).state(&mut state).show_all(ui);
     });
     for key in [
         "k-name-field",
@@ -311,7 +311,7 @@ fn form_labels_fields_from_app_string_ids() {
         if ui.i18n().localizer().is_none() {
             ui.i18n().set_localizer(Table(ui.i18n().locale())).expect("localizer");
         }
-        Form::new("k", &mut state, &mut value).show_all(ui);
+        Form::new("k", &mut value).state(&mut state).show_all(ui);
     });
     for text in ["Departure", "Local time", "Remind me"] {
         assert!(p.text(text).width() > 0.0, "{text} painted");
@@ -346,7 +346,7 @@ fn form_switch_and_slider_show_errors_below() {
         SCREEN,
         (FormState::default(), Prefs::default()),
         |ui, (state, value)| {
-            Form::new("p", state, value).show_all(ui);
+            Form::new("p", value).state(state).show_all(ui);
         },
     );
     h.click("p-submit-button");
@@ -355,7 +355,7 @@ fn form_switch_and_slider_show_errors_below() {
     assert!(state.field(Prefs::KEYS.notify).and_then(|f| f.error()).is_some());
     assert!(state.field(Prefs::KEYS.level).and_then(|f| f.error()).is_some());
     let p = crate::support::render_on(SCREEN, |ui| {
-        Form::new("p", &mut state, &mut value).show_all(ui);
+        Form::new("p", &mut value).state(&mut state).show_all(ui);
     });
     let below = p.text("This field is required");
     assert!(
@@ -383,7 +383,7 @@ fn form_number_field_binds_integers_and_validates_them() {
         SCREEN,
         (FormState::default(), Exp::default(), false),
         |ui, (state, value, submitted)| {
-            *submitted |= Form::new("f", state, value).show_all(ui).submitted;
+            *submitted |= Form::new("f", value).state(state).show_all(ui).submitted;
         },
     );
     h.click("f-years-increment");
@@ -395,14 +395,14 @@ fn form_number_field_binds_integers_and_validates_them() {
     assert!(state.field(Exp::KEYS.years).and_then(|f| f.error()).is_some());
 }
 
-fn plugin_form() -> egui_mineral::form::DynForm {
+fn plugin_form() -> egui_mineral::form::DynSchema {
     use egui_mineral::{
-        form::{DynCell, DynField, DynForm, FieldSpec},
+        form::{DynCell, DynField, DynSchema, FieldSpec},
         range::RangeModel,
     };
 
     let jobs = [("dev".to_owned(), "Developer"), ("pm".to_owned(), "PM")];
-    DynForm::new([
+    DynSchema::new([
         DynField::new("name", DynCell::text(FieldSpec::new("Name")).required()),
         DynField::new("terms", DynCell::checkbox(FieldSpec::new("Accept"))),
         DynField::new("notify", DynCell::switch(FieldSpec::new("Notify"))),
@@ -417,24 +417,24 @@ fn plugin_form() -> egui_mineral::form::DynForm {
     ])
 }
 
-fn set_name(form: &mut egui_mineral::form::DynForm, name: &str) {
-    use egui_mineral::form::{DynField, DynInput};
-
-    if let Some(DynInput::Text(c)) = form.field_mut("name").map(DynField::input_mut) {
-        name.clone_into(c.value_mut());
-    }
+fn set_name(values: &mut egui_mineral::form::DynValues, name: &str) {
+    values.set("name", egui_mineral::form::DynValue::Text(name.into()));
 }
 
 #[test]
 fn dynamic_form_renders_every_kind_and_submits() {
-    use egui_mineral::form::{DynInput, Form, FormState};
+    use egui_mineral::form::{DynEdit, DynForm, DynValue, DynValues, Form, FormState};
     use egui_mineral_material::text_inputs::FormExt;
 
     let mut h = harness(
         SCREEN,
-        (FormState::default(), plugin_form(), false),
-        |ui, (state, value, submitted)| {
-            *submitted |= Form::new("p", state, value).show_all(ui).submitted;
+        (FormState::default(), DynValues::default(), false, Vec::<DynEdit>::new()),
+        |ui, (state, values, submitted, edits)| {
+            let schema = plugin_form();
+            let mut form = DynForm::new(&schema, values);
+            let r = Form::new("p", &mut form).state(state).show_all(ui);
+            *submitted |= r.submitted;
+            edits.extend(r.edits);
         },
     );
     h.run();
@@ -457,10 +457,11 @@ fn dynamic_form_renders_every_kind_and_submits() {
     set_name(&mut h.state_mut().value.1, "Ann");
     h.run();
     h.click("p-submit-button");
-    let (_, value, submitted) = &h.state().value;
+    let (_, value, submitted, edits) = &h.state().value;
     assert!(*submitted);
-    let role = value.field("role").map(egui_mineral::form::DynField::input);
-    assert!(matches!(role, Some(DynInput::Pick(c)) if c.value().as_deref() == Some("dev")));
+    let dev = DynValue::Pick(Some("dev".into()));
+    assert_eq!(value.get("role"), Some(&dev));
+    assert!(edits.iter().any(|e| e.key == "role" && e.value == dev), "{edits:?}");
 }
 
 #[derive(Default, egui_mineral::form::Form)]
@@ -494,7 +495,8 @@ fn form_applies_edits_live_with_mixed_disabled_and_sections() {
     use egui_mineral_material::text_inputs::FormExt;
 
     let mut h = harness(SCREEN, Live::default(), |ui, (state, value, mixed, edits)| {
-        let r = Form::new("f", state, value)
+        let r = Form::new("f", value)
+            .state(state)
             .mixed(mixed)
             .submit_control(false)
             .show(ui, |f| {
@@ -537,7 +539,7 @@ fn form_reports_typed_text_pending_until_committed() {
         if std::mem::take(commit) {
             egui_mineral::edit::commit_pending(ui.ctx());
         }
-        let r = Form::new("f", state, value).submit_control(false).show(ui, |f| {
+        let r = Form::new("f", value).state(state).submit_control(false).show(ui, |f| {
             f.show(Inspector::KEYS.name);
         });
         *pending = r.pending;
@@ -573,7 +575,7 @@ fn form_mixed_text_shows_blank() {
     );
     let mixed = [Inspector::KEYS.name.into()];
     let p = crate::support::render_on(SCREEN, |ui| {
-        Form::new("f", &mut state, &mut value).mixed(&mixed).show_all(ui);
+        Form::new("f", &mut value).state(&mut state).mixed(&mixed).show_all(ui);
     });
     assert_eq!(p.node("f-name-field").value.as_deref(), Some(""));
     assert_eq!(value.name, "kept", "showing a mixed field leaves its value");
@@ -595,7 +597,7 @@ fn form_number_options_reach_the_number_field() {
         SCREEN,
         (FormState::default(), Probe::default()),
         |ui, (state, value)| {
-            Form::new("f", state, value).show_all(ui);
+            Form::new("f", value).state(state).show_all(ui);
         },
     );
     h.click("f-size-increment");
@@ -604,7 +606,7 @@ fn form_number_options_reach_the_number_field() {
     assert_eq!(h.state().value.1.size, Some(0.5), "steps follow the step option");
     let (mut state, mut value) = std::mem::take(&mut h.state_mut().value);
     let p = crate::support::render_on(SCREEN, |ui| {
-        Form::new("f", &mut state, &mut value).show_all(ui);
+        Form::new("f", &mut value).state(&mut state).show_all(ui);
     });
     assert!(p.text("mm").width() > 0.0, "the suffix is painted");
 }
@@ -628,7 +630,7 @@ fn form_number_increment_and_scrub_reach_the_number_field() {
         SCREEN,
         (FormState::default(), Probe::default()),
         |ui, (state, value)| {
-            Form::new("f", state, value).show_all(ui);
+            Form::new("f", value).state(state).show_all(ui);
         },
     );
     let from = h.rect("f-count-field").center();
@@ -662,7 +664,7 @@ fn form_field_ids_focus_the_field_widget() {
             ui.ctx().memory_mut(|m| m.request_focus(id));
             *focus = false;
         }
-        let r = Form::new("f", state, value).show_with(ui, |f| {
+        let r = Form::new("f", value).state(state).show_with(ui, |f| {
             f.rest();
             f.field_id(Login::KEYS.user)
         });
@@ -702,7 +704,7 @@ fn form_context_drives_show_if_and_enabled_if() {
         SCREEN,
         (FormState::default(), Account::default(), Role { admin: false }),
         |ui, (state, value, role)| {
-            Form::with_context("f", state, value, role).show_all(ui);
+            Form::with_context("f", value, role).state(state).show_all(ui);
         },
     );
     h.run();
@@ -734,7 +736,7 @@ fn form_sections_head_the_first_field_shown() {
         SCREEN,
         (FormState::default(), Settings::default(), String::new()),
         |ui, (state, value, filter)| {
-            Form::new("f", state, value).show(ui, |f| {
+            Form::new("f", value).state(state).show(ui, |f| {
                 if filter.is_empty() {
                     f.rest();
                 } else {
@@ -789,7 +791,7 @@ fn form_enabled_greys_out_a_group() {
         SCREEN,
         (FormState::default(), Coating::default(), false),
         |ui, (state, value, enabled)| {
-            Form::new("f", state, value).show(ui, |f| {
+            Form::new("f", value).state(state).show(ui, |f| {
                 f.show(Coating::KEYS.name);
                 f.enabled(*enabled, egui_mineral::form::FormUi::rest);
             });
@@ -826,7 +828,7 @@ fn form_context_reaches_spec_expressions() {
         SCREEN,
         (FormState::default(), Size::default(), Export { unit: "mm" }),
         |ui, (state, value, export)| {
-            Form::with_context("f", state, value, export).show_all(ui);
+            Form::with_context("f", value, export).state(state).show_all(ui);
         },
     );
     h.run();
@@ -866,7 +868,7 @@ fn a_keyed_list_sorted_on_every_edit_keeps_focus_on_the_edited_item() {
     };
     let mut h = harness(SCREEN, (FormState::default(), start), |ui, (state, value)| {
         let _: egui_mineral::form::FormResponse<Stops> =
-            Form::new("s", state, value).submit_control(false).show(ui, |f| {
+            Form::new("s", value).state(state).submit_control(false).show(ui, |f| {
                 f.list(Stops::KEYS.stops, |f, _| f.rest());
             });
         // Longest name first: typing moves the edited item.
@@ -904,7 +906,7 @@ fn an_action_field_is_a_button_whose_click_is_a_typed_edit() {
 
     type App = (FormState, Tool, Vec<ToolEdit>);
     let mut h = harness(SCREEN, App::default(), |ui, (state, value, edits)| {
-        let r = Form::new("t", state, value).submit_control(false).show_all(ui);
+        let r = Form::new("t", value).state(state).submit_control(false).show_all(ui);
         edits.extend(r.edits);
     });
     h.run();
@@ -931,7 +933,7 @@ fn a_required_pick_holds_its_value_and_empty_optional_text_is_none() {
         role: Role::Pm,
     };
     let mut h = harness(SCREEN, (FormState::default(), value), |ui, (state, value)| {
-        Form::new("p", state, value).submit_control(false).show_all(ui);
+        Form::new("p", value).state(state).submit_control(false).show_all(ui);
     });
     h.press(Key::Tab);
     h.press(Key::Backspace);
@@ -971,14 +973,17 @@ fn list_items_reorder_by_drag_and_lists_take_whole_and_added_items() {
         (FormState::default(), value, Vec::new(), false),
         |ui, (state, value, edits, reset): &mut App| {
             let reset = std::mem::take(reset);
-            let r = Form::new("r", state, value).submit_control(false).show_with(ui, |f| {
-                let controls = ListControls::new().drag(true);
-                f.list_with(Recipe::KEYS.steps, controls, |f, _| f.rest());
-                f.list_add(Recipe::KEYS.steps, "Add step", Step::default);
-                if reset {
-                    f.set_list(Recipe::KEYS.steps, Vec::new());
-                }
-            });
+            let r = Form::new("r", value)
+                .state(state)
+                .submit_control(false)
+                .show_with(ui, |f| {
+                    let controls = ListControls::new().drag(true);
+                    f.list_with(Recipe::KEYS.steps, controls, |f, _| f.rest());
+                    f.list_add(Recipe::KEYS.steps, "Add step", Step::default);
+                    if reset {
+                        f.set_list(Recipe::KEYS.steps, Vec::new());
+                    }
+                });
             edits.extend(r.edits);
         },
     );

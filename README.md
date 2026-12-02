@@ -66,14 +66,13 @@ struct Signup {
 
 #[derive(Default)]
 struct App {
-    form: FormState,
     signup: Signup,
     welcome: Option<String>,
 }
 
 impl MineralApp<Material> for App {
     fn ui(&mut self, ui: &mut MaterialUi<'_>, _frame: &mut eframe::Frame) {
-        let r = Form::new("signup", &mut self.form, &mut self.signup).show(ui, |f| f.rest());
+        let r = Form::new("signup", &mut self.signup).show(ui, |f| f.rest());
         if r.submitted {
             self.welcome = Some(format!("Welcome, {}!", self.signup.name));
         }

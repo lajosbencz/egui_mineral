@@ -210,7 +210,9 @@ fn show(ui: &mut MineralUi<'_, TestKit>, app: &mut App) {
     if press {
         app.state.request_submit();
     }
-    let mut form = Form::new("f", &mut app.state, &mut app.value).locale(Arc::new(en_us()));
+    let mut form = Form::new("f", &mut app.value)
+        .state(&mut app.state)
+        .locale(Arc::new(en_us()));
     if app.pending {
         form = form.pending_submit();
     }
@@ -372,7 +374,7 @@ fn rest_descends_into_nested_values_and_list_items() {
                 clippy::redundant_closure_for_method_calls,
                 reason = "the method path is not general over the `FormUi` lifetimes"
             )]
-            Form::new("o", state, order).show_with(ui, |f| f.rest());
+            Form::new("o", order).state(state).show_with(ui, |f| f.rest());
         },
         (FormState::default(), order),
     );
@@ -423,8 +425,8 @@ fn review_regressions() {
     );
 }
 
-fn plugin_form() -> DynForm {
-    DynForm::new([
+fn plugin_form() -> DynSchema {
+    DynSchema::new([
         DynField::new(
             "name",
             DynCell::text(FieldSpec::new("Name")).required().check(MinLength(3)),
@@ -438,55 +440,60 @@ fn plugin_form() -> DynForm {
     ])
 }
 
-fn set_name(form: &mut DynForm, name: &str) {
-    if let Some(DynInput::Text(c)) = form.field_mut("name").map(DynField::input_mut) {
-        name.clone_into(c.value_mut());
-    }
+fn set_name(values: &mut DynValues, name: &str) {
+    values.set("name", DynValue::Text(name.into()));
 }
 
 #[test]
 fn dynamic_form_validates_its_typed_rules_and_serializes_its_values() {
-    let mut form = plugin_form();
-    assert_eq!(form.fields().len(), 3, "the repeated key is dropped");
-    let report = form.report(&en_us());
-    assert_eq!(report.first_invalid(), Some(&FieldPath::named("name")));
-    assert!(report.is_required(FieldPath::named("name")));
-    set_name(&mut form, "ab");
-    let report = form.report(&en_us());
+    let schema = plugin_form();
+    assert_eq!(schema.fields().len(), 3, "the repeated key is dropped");
+    let mut values = schema.values();
+    let report = |values: &mut DynValues| DynForm::new(&schema, values).report(&en_us());
+    let r = report(&mut values);
+    assert_eq!(r.first_invalid(), Some(&FieldPath::named("name")));
+    assert!(r.is_required(FieldPath::named("name")));
+    set_name(&mut values, "ab");
     assert_eq!(
-        report.error(FieldPath::named("name")).map(|e| e.code.as_ref()),
+        report(&mut values)
+            .error(FieldPath::named("name"))
+            .map(|e| e.code.as_ref()),
         Some("mineral-min-length")
     );
-    set_name(&mut form, "abc");
+    set_name(&mut values, "abc");
+    assert!(report(&mut values).is_valid(), "the level starts at its range minimum");
+    values.set("level", DynValue::Number(9.0));
+    assert_eq!(report(&mut values).first_invalid(), Some(&FieldPath::named("level")));
+    values.set("level", DynValue::Text("not a number".into()));
     assert!(
-        form.report(&en_us()).is_valid(),
-        "the level starts at its range minimum"
+        report(&mut values).error(FieldPath::named("level")).is_none(),
+        "a mismatched value resets"
     );
-    if let Some(DynInput::Number(c)) = form.field_mut("level").map(DynField::input_mut) {
-        *c.value_mut() = 9.0;
-    }
-    assert_eq!(form.report(&en_us()).first_invalid(), Some(&FieldPath::named("level")));
+    assert_eq!(values.get("level"), Some(&DynValue::Number(1.0)));
     assert_eq!(
-        serde_json::to_value(&form).ok(),
-        Some(serde_json::json!({ "name": "abc", "level": 9.0, "tags": [] }))
+        serde_json::to_value(&values).ok(),
+        Some(serde_json::json!({ "name": "abc", "level": 1.0, "tags": [] }))
     );
 }
 
 #[test]
 fn dynamic_form_renders_through_the_kit_and_submits() {
     let mut h = harness(
-        |ui, (state, form, submitted, press): &mut (FormState, DynForm, bool, bool)| {
+        |ui, (state, values, submitted, press, edits): &mut (FormState, DynValues, bool, bool, Vec<DynEdit>)| {
             if std::mem::take(press) {
                 state.request_submit();
             }
+            let schema = plugin_form();
+            let mut form = DynForm::new(&schema, values);
             #[expect(
                 clippy::redundant_closure_for_method_calls,
                 reason = "the method path is not general over the `FormUi` lifetimes"
             )]
-            let r = Form::new("p", state, form).show_with(ui, |f| f.rest());
+            let r = Form::new("p", &mut form).state(state).show_with(ui, |f| f.rest());
             *submitted |= r.submitted;
+            edits.extend(r.edits);
         },
-        (FormState::default(), plugin_form(), false, true),
+        (FormState::default(), DynValues::default(), false, true, Vec::new()),
     );
     shown();
     h.run();
@@ -517,6 +524,7 @@ fn dynamic_form_renders_through_the_kit_and_submits() {
     app.3 = true;
     h.run();
     assert!(h.state().value.2);
+    assert_eq!(h.state().value.1.get("name"), Some(&DynValue::Text("Ann".into())));
 }
 
 #[test]
@@ -620,7 +628,7 @@ thread_local! {
 fn list_controls_take_list_looks_and_grey_out_edge_moves() {
     let mut h = harness(
         |ui, (state, value): &mut (FormState, Order)| {
-            Form::new("o", state, value).show_with(ui, |f| {
+            Form::new("o", value).state(state).show_with(ui, |f| {
                 let controls = ListControls::new()
                     .reorder(true)
                     .label(ListAction::MoveUp, "Raise")
@@ -739,7 +747,8 @@ fn live(ui: &mut MineralUi<'_, TestKit>, app: &mut Live) {
     let typed = app.type_note.take();
     let query = app.query;
     let mut saw = Vec::new();
-    let r = Form::new("f", &mut app.state, &mut app.value)
+    let r = Form::new("f", &mut app.value)
+        .state(&mut app.state)
         .mixed(&app.mixed)
         .submit_control(false)
         .show_with(ui, |f| {
@@ -835,7 +844,7 @@ fn hand_written_impls_drive_a_form() {
                 clippy::redundant_closure_for_method_calls,
                 reason = "the method path is not general over the `FormUi` lifetimes"
             )]
-            let _: FormResponse<Manual> = Form::new("m", state, value).show_with(ui, |f| f.rest());
+            let _: FormResponse<Manual> = Form::new("m", value).state(state).show_with(ui, |f| f.rest());
         },
         (FormState::default(), Manual { name: "a".into() }),
     );
@@ -849,7 +858,8 @@ fn filtered_out_errors_count_as_hidden_and_enter_needs_a_submit_control() {
     let mut h = harness(
         |ui, (state, value, press, control): &mut (FormState, Signup, bool, bool)| {
             let press = std::mem::take(press);
-            let _: FormResponse<Signup> = Form::new("f", state, value)
+            let _: FormResponse<Signup> = Form::new("f", value)
+                .state(state)
                 .locale(Arc::new(en_us()))
                 .submit_control(*control)
                 .show_with(ui, |f| {
@@ -917,7 +927,7 @@ struct Team {
 
 fn team(ui: &mut MineralUi<'_, TestKit>, app: &mut Team) {
     let (move_to, remove, add) = (app.move_to.take(), app.remove.take(), std::mem::take(&mut app.add));
-    let r = Form::new("r", &mut app.state, &mut app.value).show_with(ui, |f| {
+    let r = Form::new("r", &mut app.value).state(&mut app.state).show_with(ui, |f| {
         f.list(Roster::KEYS.members, |f, item| {
             f.rest();
             match (move_to, remove) {
@@ -1024,7 +1034,7 @@ struct Widths {
 
 fn widths(ui: &mut MineralUi<'_, TestKit>, app: &mut Widths) {
     let got = &mut app.got;
-    let _: FormResponse<Signup> = Form::new("w", &mut app.state, &mut app.value).show_with(ui, |f| {
+    let _: FormResponse<Signup> = Form::new("w", &mut app.value).state(&mut app.state).show_with(ui, |f| {
         got.2 = f.ui().available_width();
         f.within(Row::new("row").gap(10.0), |f| {
             f.cell(Cell::new().width(50.0)).custom(Signup::KEYS.email, |ui, _| {
@@ -1114,7 +1124,7 @@ crate::__view! {
 
 fn parts(ui: &mut MineralUi<'_, TestKit>, app: &mut (FormState, Part, Option<Act>)) {
     let (state, value, act) = app;
-    let r = Form::new("p", state, value).show_with(ui, |f| part_form(f, "t"));
+    let r = Form::new("p", value).state(state).show_with(ui, |f| part_form(f, "t"));
     *act = r.inner.first().copied();
 }
 
@@ -1176,7 +1186,8 @@ fn a_kit_without_controls_places_sections_and_errors() {
     let mut h = harness(
         |ui, state: &mut (FormState, Probe)| {
             let (state, value) = state;
-            Form::new("s", state, value)
+            Form::new("s", value)
+                .state(state)
                 .submit_control(false)
                 .show_with(ui, settings);
         },
@@ -1236,7 +1247,7 @@ fn a_labelled_row_is_one_grid_row_with_its_fields_named_only() {
     let mut h = harness(
         |ui, value: &mut (FormState, Order)| {
             let (state, value) = value;
-            Form::new("o", state, value).show_with(ui, |f| {
+            Form::new("o", value).state(state).show_with(ui, |f| {
                 f.within(Grid, |f| {
                     f.labelled("Main", |f| {
                         f.within(Row::new("main"), |f| {
@@ -1277,7 +1288,7 @@ fn a_labelled_row_is_one_grid_row_with_its_fields_named_only() {
 fn a_scoped_section_heads_only_children_the_filter_keeps() {
     let mut h = harness(
         |ui, (state, value, query): &mut (FormState, Order, String)| {
-            Form::new("o", state, value).show_with(ui, |f| {
+            Form::new("o", value).state(state).show_with(ui, |f| {
                 let mut keep = |l: &str| l.contains(query.as_str());
                 f.filtered(&mut keep, |f| {
                     f.section_with("main", "Main", |f| {
@@ -1315,7 +1326,7 @@ fn a_table_fills_rows_in_column_order() {
     let mut h = harness(
         move |ui, (state, value): &mut (FormState, Order)| {
             let seen = seen.clone();
-            Form::new("o", state, value).show_with(ui, |f| {
+            Form::new("o", value).state(state).show_with(ui, |f| {
                 f.within(Table::new("t").headings(["A", "B"]), |f| {
                     for w in [10.0, 30.0, 20.0, 5.0] {
                         let r = f.content(|ui, _| ui.allocate_response(egui::vec2(w, 8.0), egui::Sense::hover()));
@@ -1351,7 +1362,7 @@ fn a_table_spans_cells_and_spaces_its_rows() {
     let mut h = harness(
         move |ui, (state, value): &mut (FormState, Order)| {
             let seen = seen.clone();
-            Form::new("o", state, value).show_with(ui, |f| {
+            Form::new("o", value).state(state).show_with(ui, |f| {
                 let table = Table::new("t")
                     .headings(["A", "B", "C"])
                     .gap(4.0)
@@ -1412,7 +1423,7 @@ fn a_table_spans_cells_and_spaces_its_rows() {
 fn a_field_with_typed_text_is_pending() {
     let mut h = harness(
         |ui, (state, value, pending): &mut (FormState, Order, Option<FieldPath>)| {
-            let r = Form::new("o", state, value).show_with(ui, |f| {
+            let r = Form::new("o", value).state(state).show_with(ui, |f| {
                 f.nested(Order::KEYS.main_item, |f| {
                     f.custom(Item::KEYS.qty, |ui, f| {
                         f.edit(
@@ -1474,7 +1485,7 @@ crate::__view! {
 fn view_maps_child_actions_and_names_default_props() {
     let mut h = harness(
         |ui, (state, value, acts): &mut (FormState, Part, Vec<Wrap>)| {
-            *acts = Form::new("p", state, value).show_with(ui, host).inner;
+            *acts = Form::new("p", value).state(state).show_with(ui, host).inner;
         },
         (FormState::default(), Part::default(), Vec::new()),
     );
@@ -1482,7 +1493,8 @@ fn view_maps_child_actions_and_names_default_props() {
     assert_eq!(h.state().value.2, [Wrap::Part(Act::Named)], "only the loud badge acts");
     let mut h = harness(
         |ui, (state, value, acts): &mut (FormState, Part, Vec<Act>)| {
-            *acts = Form::new("p", state, value)
+            *acts = Form::new("p", value)
+                .state(state)
                 .show_with(ui, |f| badge_with(f, BadgeProps { loud: true }))
                 .inner;
         },
@@ -1496,7 +1508,7 @@ fn view_maps_child_actions_and_names_default_props() {
 fn view_loops_bind_the_list_item() {
     let mut h = harness(
         |ui, (state, value): &mut (FormState, Order)| {
-            Form::new("o", state, value).show_with(ui, items);
+            Form::new("o", value).state(state).show_with(ui, items);
         },
         (
             FormState::default(),
@@ -1583,7 +1595,7 @@ crate::__view! {
 fn view_sets_fields_as_edits_and_places_unbound_layouts() {
     let mut h = harness(
         |ui, (state, value, edits, acts): &mut (FormState, Lens, Vec<FormEdit>, Vec<Act>)| {
-            let r = Form::new("l", state, value).show_with(ui, lens_flip);
+            let r = Form::new("l", value).state(state).show_with(ui, lens_flip);
             edits.extend(r.paths);
             acts.extend(r.inner);
         },
@@ -1633,7 +1645,7 @@ fn a_layout_without_a_form_runs_on_a_plain_ui() {
 fn a_list_reports_each_rows_rect() {
     let mut h = harness(
         |ui, (state, value, rows): &mut (FormState, Order, Vec<egui::Rect>)| {
-            Form::new("o", state, value).show_with(ui, |f| {
+            Form::new("o", value).state(state).show_with(ui, |f| {
                 *rows = f.list(Order::KEYS.items, |f, item| {
                     let h = if item.index() == 0 { 10.0 } else { 20.0 };
                     f.content(|ui, _| ui.allocate_response(egui::vec2(30.0, h), egui::Sense::hover()));
@@ -1710,7 +1722,7 @@ fn a_label_grid_aligns_controls_beside_its_widest_label_and_stacks() {
 fn a_list_reports_rows_of_fields_inside_filtered_and_tables() {
     let mut h = harness(
         |ui, (state, value, rows): &mut (FormState, Order, Vec<egui::Rect>)| {
-            Form::new("o", state, value).show_with(ui, |f| {
+            Form::new("o", value).state(state).show_with(ui, |f| {
                 f.filtered(&mut |_| true, |f| {
                     f.within(Table::new("t"), |f| {
                         *rows = f.list(Order::KEYS.items, |f, _| f.rest());
@@ -1742,7 +1754,7 @@ fn a_table_takes_headings_from_its_first_row_and_rows_from_list_items() {
     type App = (FormState, Order, egui::Rect, Vec<egui::Rect>);
     let mut h = harness(
         |ui, (state, value, table, rows): &mut App| {
-            Form::new("o", state, value).show_with(ui, |f| {
+            Form::new("o", value).state(state).show_with(ui, |f| {
                 *table = f
                     .within(Table::new("t").row_gap(2.0).heading_gap(5.0), |f| {
                         *rows = f.list(Order::KEYS.items, |f, _| f.rest());
@@ -1782,7 +1794,7 @@ fn a_table_with_a_column_count_breaks_rows_itself() {
     let mut h = harness(
         |ui, (state, value, seen): &mut (FormState, Order, Vec<egui::Rect>)| {
             seen.clear();
-            Form::new("o", state, value).show_with(ui, |f| {
+            Form::new("o", value).state(state).show_with(ui, |f| {
                 f.within(Table::new("t").columns(2).heading(1, "Y"), |f| {
                     for _ in 0..4 {
                         let r = f.content(|ui, _| ui.allocate_response(egui::vec2(10.0, 8.0), egui::Sense::hover()));
@@ -1820,7 +1832,7 @@ fn typing_until_blur_is_one_gesture_and_a_pick_is_its_own() {
     let mut h = harness(
         |ui, (state, value, step, seen): &mut App| {
             let step = step.take();
-            let r = Form::new("g", state, value).show_with(ui, |f| {
+            let r = Form::new("g", value).state(state).show_with(ui, |f| {
                 f.custom(Signup::KEYS.email, |ui, c| {
                     c.edit(String::new, |v| {
                         let (text, blur, pick) = step.unwrap_or(("", false, false));
@@ -1896,7 +1908,7 @@ fn edits_come_back_typed_through_nested_values_lists_and_actions() {
     let mut h = harness(
         |ui, (state, value, go, seen): &mut App| {
             let go = std::mem::take(go);
-            let r = Form::new("p", state, value).show_with(ui, |f| {
+            let r = Form::new("p", value).state(state).show_with(ui, |f| {
                 if !go {
                     return;
                 }
@@ -1959,7 +1971,7 @@ fn edits_come_back_typed_through_nested_values_lists_and_actions() {
 fn a_clicked_action_leaves_the_form_clean() {
     let mut h = harness(
         |ui, (state, value, edits): &mut (FormState, Panel, Vec<PanelEdit>)| {
-            let r = Form::new("p", state, value).show_with(ui, |f| {
+            let r = Form::new("p", value).state(state).show_with(ui, |f| {
                 f.custom(Panel::KEYS.reset, |ui, c| {
                     c.edit(
                         || Action,
@@ -1984,7 +1996,7 @@ fn an_inline_label_stays_with_its_field_under_a_labelled_group() {
     let mut h = harness(
         |ui, value: &mut (FormState, Order)| {
             let (state, value) = value;
-            Form::new("o", state, value).show_with(ui, |f| {
+            Form::new("o", value).state(state).show_with(ui, |f| {
                 f.within(Grid, |f| {
                     f.labelled("Main", |f| {
                         f.nested(Order::KEYS.main_item, |f| {
@@ -2016,4 +2028,32 @@ fn an_inline_label_stays_with_its_field_under_a_labelled_group() {
     );
     let rows = ROWS.with_borrow_mut(std::mem::take);
     assert_eq!(rows.last(), Some(&("Qty".to_owned(), true)), "{rows:?}");
+}
+
+#[test]
+fn a_form_without_app_state_keeps_it_in_memory_and_reports_dirty_and_valid() {
+    type App = (Item, bool, Vec<(bool, bool)>);
+    let mut h = harness(
+        |ui, (value, edit, seen): &mut App| {
+            let edit = std::mem::take(edit);
+            let r = Form::new("m", value).show_with(ui, |f| {
+                if edit {
+                    f.set(Item::KEYS.qty, 0);
+                }
+            });
+            seen.push((r.dirty, r.valid));
+        },
+        (Item { qty: 1 }, false, Vec::new()),
+    );
+    h.run();
+    h.state_mut().value.1 = true;
+    h.run();
+    h.run();
+    let seen = &h.state().value.2;
+    assert_eq!(seen.first(), Some(&(false, true)));
+    assert_eq!(
+        seen.last(),
+        Some(&(true, false)),
+        "dirty stays across passes, 0 breaks the rule: {seen:?}"
+    );
 }

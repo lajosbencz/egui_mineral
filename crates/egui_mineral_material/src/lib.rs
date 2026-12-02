@@ -191,7 +191,7 @@ egui_mineral::i18n::messages!(
 /// grammar.
 ///
 /// ```
-/// use egui_mineral::form::{Form, FormState};
+/// use egui_mineral::form::Form;
 /// use egui_mineral_material::prelude::*;
 ///
 /// #[derive(Default, Form)]
@@ -236,8 +236,8 @@ egui_mineral::i18n::messages!(
 ///     }
 /// }
 ///
-/// fn team(ui: &mut MaterialUi<'_>, state: &mut FormState, team: &mut Team) {
-///     let r = Form::new("team", state, team).show_with(ui, team_form);
+/// fn team(ui: &mut MaterialUi<'_>, team: &mut Team) {
+///     let r = Form::new("team", team).show_with(ui, team_form);
 ///     if r.submitted || r.inner.contains(&Act::Cancel) {
 ///         // close
 ///     }

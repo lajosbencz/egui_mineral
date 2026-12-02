@@ -94,9 +94,10 @@
 //! - `{ .. }`: Rust statements with `f` as the [`FormUi`] and `actions` as the `Vec<A>`, e.g.
 //!   `{ if cond { actions.push(Act::Go) } }`.
 //!
-//! Forms that arrive as data at runtime (plugin or server forms) use [`DynForm`]: keyed [`DynCell`]s of the core
-//! kinds, driven by the same [`Form`](struct@Form), [`FormState`], validators and kit [`FieldWidget`]s. A kit lists
-//! the kinds it renders in [`DynWidgets::WIDGETS`]; [`DynForm::unsupported`] finds the fields it cannot show.
+//! Forms that arrive as data at runtime (plugin or server forms) use a [`DynSchema`] of keyed [`DynCell`]s of the
+//! core kinds, its values in [`DynValues`] and a [`DynForm`] binding the two, driven by the same
+//! [`Form`](struct@Form), [`FormState`], validators and kit [`FieldWidget`]s. A kit lists the kinds it renders in
+//! [`DynWidgets::WIDGETS`]; [`DynSchema::unsupported`] finds the fields it cannot show.
 
 mod dynamic;
 mod label_grid;
@@ -116,7 +117,9 @@ pub(crate) fn field_id(salt: &KeyedSalt) -> Id {
 
 type FormRule<'a, T> = Box<dyn Fn(&T, &mut Validation<'_, T>) + 'a>;
 
-pub use dynamic::{DynCell, DynEdit, DynField, DynForm, DynInput, DynRender, DynTable, DynWidgets};
+pub use dynamic::{
+    DynCell, DynEdit, DynField, DynForm, DynInput, DynRender, DynSchema, DynTable, DynValue, DynValues, DynWidgets,
+};
 pub use egui_mineral_model::form::*;
 pub use label_grid::{LabelGrid, LabelRows};
 pub use placement::{Cell, Column, Container, FormRow, LabelSlot, PlaceRender, Placement, Row, Table};
@@ -134,6 +137,10 @@ pub struct FormResponse<T: FormModel, R = ()> {
     pub inner: R,
     /// `true` on the pass a valid submission starts; the values are in the bound `T`.
     pub submitted: bool,
+    /// Some field was edited since the last finished submit ([`FormState::is_dirty`]).
+    pub dirty: bool,
+    /// Every shown field and the form pass their rules this pass.
+    pub valid: bool,
     /// On a rejected submit: the first field in check order with an error, e.g. to switch to its wizard step.
     pub first_invalid: Option<FieldPath>,
     /// User edits of this pass in order, typed ([`FormModel::Edit`], e.g. the derived `<T>Edit`): field values
@@ -180,11 +187,12 @@ impl<T: FormModel, R> FormResponse<T, R> {
     }
 }
 
-/// Form driver over the app's value `T`: validation timing, submit and error state in a [`FormState`].
+/// Form driver over the app's value `T`: validation timing, submit and error state in a [`FormState`], kept in
+/// egui's temporary memory under the form salt unless the app holds it ([`Self::state`]).
 #[must_use = "call .show(..)"]
 pub struct Form<'a, T: FormModel> {
     salt: KeyedSalt,
-    state: &'a mut FormState,
+    state: Option<&'a mut FormState>,
     value: &'a mut T,
     context: &'a T::Context,
     rules: Vec<FormRule<'a, T>>,
@@ -202,24 +210,19 @@ impl<T: FormModel> std::fmt::Debug for Form<'_, T> {
 }
 
 impl<'a, T: FormModel<Context = ()>> Form<'a, T> {
-    /// `id_salt` salts field ids and derives the agent key; `state` persists across passes; `value` holds the
-    /// field values and their rules.
-    pub fn new(id_salt: impl Into<KeyedSalt>, state: &'a mut FormState, value: &'a mut T) -> Self {
-        Self::with_context(id_salt, state, value, &())
+    /// `id_salt` salts field ids, derives the agent key and keys the form state; `value` holds the field values
+    /// and their rules.
+    pub fn new(id_salt: impl Into<KeyedSalt>, value: &'a mut T) -> Self {
+        Self::with_context(id_salt, value, &())
     }
 }
 
 impl<'a, T: FormModel> Form<'a, T> {
     /// [`Self::new`] for a value whose conditions read the app `context` ([`FormModel::Context`]).
-    pub fn with_context(
-        id_salt: impl Into<KeyedSalt>,
-        state: &'a mut FormState,
-        value: &'a mut T,
-        context: &'a T::Context,
-    ) -> Self {
+    pub fn with_context(id_salt: impl Into<KeyedSalt>, value: &'a mut T, context: &'a T::Context) -> Self {
         Self {
             salt: id_salt.into(),
-            state,
+            state: None,
             value,
             context,
             rules: Vec::new(),
@@ -229,6 +232,13 @@ impl<'a, T: FormModel> Form<'a, T> {
             mixed: &[],
             submit: true,
         }
+    }
+
+    /// Form state the app holds instead of egui's memory, e.g. to set server errors
+    /// ([`FormState::finish_submit`]), request a submit or persist it.
+    pub fn state(mut self, state: &'a mut FormState) -> Self {
+        self.state = Some(state);
+        self
     }
 
     /// Fields whose value stands for several differing values, e.g. of a multi-object selection; their inputs
@@ -288,17 +298,25 @@ impl<'a, T: FormModel> Form<'a, T> {
         ui: &mut MineralUi<'_, K>,
         add: impl FnOnce(&mut FormUi<'_, '_, K, T>) -> R,
     ) -> FormResponse<T, R> {
+        use crate::kit::state::TempState as _;
         let rt = ui.rt();
         let locale = self.locale.clone().unwrap_or_else(|| rt.core().i18n().format());
         let controls = ui::SubmitOptions {
             submit: self.submit,
             label: self.submit_label.take(),
         };
+        let memory_id = field_id(&self.salt).with("mineral::form_state");
+        let mut app = self.state.take();
+        let mut memory = match app {
+            Some(_) => FormState::default(),
+            None => FormState::load(ui.ctx(), memory_id),
+        };
+        let state: &mut FormState = app.as_deref_mut().unwrap_or(&mut memory);
         let scope = ui.scope(|ui| {
             let ui = &mut rt.ui(ui);
-            let requested = self.state.take_submit_request();
+            let requested = state.take_submit_request();
             let start = self.report(locale.as_ref());
-            let mut pass = ui::Pass::new(&self.salt, &mut *self.state, &start, self.mixed, &controls);
+            let mut pass = ui::Pass::new(&self.salt, &mut *state, &start, self.mixed, &controls);
             let inner = add(&mut FormUi {
                 ui: ui.reborrow(),
                 pass: &mut pass,
@@ -319,32 +337,48 @@ impl<'a, T: FormModel> Form<'a, T> {
             } = pass;
             let changed = !edits.is_empty();
             let mut report = if changed { self.report(locale.as_ref()) } else { start };
-            self.state.sync(&report, &fields);
+            state.sync(&report, &fields);
             // Enter in a field submits only through a submit control.
             let attempted = control == Some(true) || (submit && control.is_some()) || requested;
             if attempted {
                 // Edits through `FormUi::value_mut` reach the rules here.
                 if !changed {
                     report = self.report(locale.as_ref());
-                    self.state.sync(&report, &fields);
+                    state.sync(&report, &fields);
                 }
                 repaint(ui.ctx());
             }
-            let submitted = attempted && self.state.submit(&report, &fields);
+            let submitted = attempted && state.submit(&report, &fields);
             if submitted && !self.pending {
-                self.state.finish_submit(Ok(()));
+                state.finish_submit(Ok(()));
             }
             let first_invalid = (attempted && !submitted)
                 .then(|| report.first_invalid().cloned())
                 .flatten();
-            (inner, submitted, first_invalid, edits, gesture, widgets, pending)
+            let (dirty, valid) = (state.is_dirty(), report.is_valid());
+            (
+                inner,
+                submitted,
+                first_invalid,
+                edits,
+                gesture,
+                widgets,
+                pending,
+                dirty,
+                valid,
+            )
         });
-        let (inner, submitted, first_invalid, paths, gesture, widgets, pending) = scope.inner;
+        if app.is_none() {
+            memory.store(ui.ctx(), memory_id);
+        }
+        let (inner, submitted, first_invalid, paths, gesture, widgets, pending, dirty, valid) = scope.inner;
         let edits = paths.iter().filter_map(|e| self.value.decode(e, None)).collect();
         FormResponse {
             response: scope.response,
             inner,
             submitted,
+            dirty,
+            valid,
             first_invalid,
             edits,
             paths,
@@ -354,6 +388,8 @@ impl<'a, T: FormModel> Form<'a, T> {
         }
     }
 }
+
+impl crate::kit::state::TempState for FormState {}
 
 // Errors shown by a submit appear after the fields and footer drew this pass.
 #[expect(clippy::disallowed_methods, reason = "one pass after a submit attempt")]

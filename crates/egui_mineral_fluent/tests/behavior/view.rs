@@ -52,7 +52,7 @@ fn team() -> Harness<'static, State> {
     harness(
         (FormState::default(), Team::default(), None, false),
         |ui, (state, value, act, submitted)| {
-            let r = Form::new("team", state, value).show_with(ui, team_form);
+            let r = Form::new("team", value).state(state).show_with(ui, team_form);
             *act = act.or(r.inner.first().copied());
             *submitted |= r.submitted;
         },
@@ -143,7 +143,9 @@ fn view_form_dialog_submits_inside_and_closes_on_dismissal() {
     let mut h = harness(
         (FormState::default(), Team::default(), true, false),
         |ui, (state, value, open, submitted)| {
-            let r = Form::new("team", state, value).show_with(ui, |f| team_dialog(f, open));
+            let r = Form::new("team", value)
+                .state(state)
+                .show_with(ui, |f| team_dialog(f, open));
             if r.submitted {
                 *open = false;
                 *submitted = true;
@@ -201,7 +203,9 @@ egui_mineral_fluent::view! {
 #[test]
 fn view_branches_nest_and_add_with_a_value() {
     let mut h = harness((FormState::default(), Profile::default()), |ui, (state, value)| {
-        Form::new("p", state, value).show_with(ui, |f| profile_form(f, "tags"));
+        Form::new("p", value)
+            .state(state)
+            .show_with(ui, |f| profile_form(f, "tags"));
     });
     assert!(
         h.tree().find_key("p-lead-name-input").is_none(),
@@ -274,7 +278,9 @@ fn view_matches_enum_variants_and_filters_fields() {
             String::new(),
         ),
         |ui, (state, value, query)| {
-            Form::new("chk", state, value).show_with(ui, |f| checkout_form(f, query.clone()));
+            Form::new("chk", value)
+                .state(state)
+                .show_with(ui, |f| checkout_form(f, query.clone()));
         },
     );
     h.run();
@@ -317,7 +323,9 @@ fn view_enabled_greys_out_its_children() {
             true,
         ),
         |ui, (state, value, locked)| {
-            Form::new("chk", state, value).show_with(ui, |f| locked_note(f, *locked));
+            Form::new("chk", value)
+                .state(state)
+                .show_with(ui, |f| locked_note(f, *locked));
         },
     );
     h.run();
@@ -348,7 +356,8 @@ fn view_list_controls_as_table_cells_report_row_rects() {
     let mut h = harness(
         (FormState::default(), Team::default(), Vec::new()),
         |ui, (state, value, rects)| {
-            let _: egui_mineral::form::FormResponse<Team> = Form::new("team", state, value)
+            let _: egui_mineral::form::FormResponse<Team> = Form::new("team", value)
+                .state(state)
                 .submit_control(false)
                 .show_with(ui, |f| crew_table(f, rects));
         },

@@ -347,7 +347,7 @@ fn form_grid_places_typed_form_fields_in_its_columns() {
     let mut h = harness(
         (FormState::default(), Account::default()),
         |ui, (state, value): &mut (FormState, Account)| {
-            Form::new("f", state, value).show(ui, |f| {
+            Form::new("f", value).state(state).show(ui, |f| {
                 f.within(FormGrid::new("g").stack_below(StackBelow::Never), |f| {
                     f.section("acct", "Account");
                     f.rest();
@@ -394,7 +394,7 @@ fn form_grid_labels_a_row_once_and_tables_align_columns() {
     let mut h = harness(
         (FormState::default(), Export::default()),
         |ui, (state, value): &mut (FormState, Export)| {
-            Form::new("f", state, value).submit_control(false).show(ui, |f| {
+            Form::new("f", value).state(state).submit_control(false).show(ui, |f| {
                 f.within(FormGrid::new("g").stack_below(StackBelow::Never), |f| {
                     f.labelled("Output", |f| {
                         f.within(Row::new("out"), |f| {
@@ -535,7 +535,7 @@ fn core_label_grid_places_form_fields_beside_their_labels() {
     let mut h = harness(
         (FormState::default(), Account::default()),
         |ui, (state, value): &mut (FormState, Account)| {
-            Form::new("f", state, value).show(ui, |f| {
+            Form::new("f", value).state(state).show(ui, |f| {
                 f.within(LabelGrid::new("g").stack_below(StackBelow::Never), |f| {
                     f.rest();
                 });
