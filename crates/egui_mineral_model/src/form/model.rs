@@ -7,7 +7,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::{Blank, FieldInput, FieldKind, FieldSpec, Required, ValidationError, Validator};
+use super::{Blank, FieldInput, FieldKind, FieldSpec, FormEdit, Required, ValidationError, Validator};
 use crate::{
     i18n::LocaleFormat,
     semantic::{KeyedSalt, Salt},
@@ -379,6 +379,11 @@ impl FieldPath {
         }
     }
 
+    /// Path of the root field `key`.
+    pub fn from_key(key: impl KeyName) -> Self {
+        Self::root(key.name())
+    }
+
     /// Path of the root field `name`, for fields named at runtime.
     pub fn named(name: &str) -> Self {
         Self::root(name)
@@ -514,8 +519,15 @@ pub trait FormModel: Sized {
     /// or `()`.
     type Context: Any;
 
+    /// Typed edit of this value, e.g. the `<Type>Edit` enum `#[derive(Form)]` generates: one variant per field,
+    /// nested and list fields wrapping their own edits.
+    type Edit: Clone + fmt::Debug + PartialEq;
+
     /// Checks fields through `v`; the first error of a field wins.
     fn validate(&self, v: &mut Validation<'_, Self>);
+
+    /// Typed edit of `edit` on this value at `at` (`None`: the form root); `None` for an edit of no declared field.
+    fn decode(&self, edit: &FormEdit, at: Option<&FieldPath>) -> Option<Self::Edit>;
 
     /// [`Self::validate`] outside a form: on load, in tests, server side.
     fn report(&self, locale: &dyn LocaleFormat) -> Report

@@ -348,7 +348,7 @@ fn view_list_controls_as_table_cells_report_row_rects() {
     let mut h = harness(
         (FormState::default(), Team::default(), Vec::new()),
         |ui, (state, value, rects)| {
-            let _: egui_mineral::form::FormResponse<()> = Form::new("team", state, value)
+            let _: egui_mineral::form::FormResponse<Team> = Form::new("team", state, value)
                 .submit_control(false)
                 .show_with(ui, |f| crew_table(f, rects));
         },

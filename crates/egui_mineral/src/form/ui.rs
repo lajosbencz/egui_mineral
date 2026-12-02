@@ -27,6 +27,7 @@ pub struct FieldCtx<'a, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kin
     changed: bool,
     // Focus left, a pick or a release ended the edit.
     ended: bool,
+    activated: bool,
     submit: bool,
     pending: bool,
     slot: LabelSlot,
@@ -129,6 +130,7 @@ impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
         }
         self.submit |= edit.submit;
         self.pending |= edit.pending;
+        self.activated |= edit.activate;
         r
     }
 
@@ -146,6 +148,7 @@ pub struct Interaction {
     blur: bool,
     submit: bool,
     pending: bool,
+    activate: bool,
 }
 
 impl Interaction {
@@ -156,6 +159,7 @@ impl Interaction {
             blur: false,
             submit: false,
             pending: false,
+            activate: false,
         }
     }
 
@@ -178,6 +182,12 @@ impl Interaction {
     /// Focus left the input: touches the field.
     pub const fn blur(mut self, lost: bool) -> Self {
         self.blur |= lost;
+        self
+    }
+
+    /// Click of a button field ([`Action`](super::Action)): an edit of the field that leaves the form clean.
+    pub const fn activate(mut self, clicked: bool) -> Self {
+        self.activate |= clicked;
         self
     }
 
@@ -921,6 +931,7 @@ impl<'a, K> Pass<'a, K> {
             refresh: false,
             changed: false,
             ended: false,
+            activated: false,
             submit: false,
             pending: false,
             slot: LabelSlot::Own,
@@ -951,6 +962,7 @@ impl<'a, K> Pass<'a, K> {
         let FieldCtx {
             changed,
             ended,
+            activated,
             submit,
             pending,
             ..
@@ -958,7 +970,12 @@ impl<'a, K> Pass<'a, K> {
         if changed {
             self.edits.push(FormEdit::Field(path.clone()));
         }
-        self.gesture |= self.state.track_gesture(path.id(), changed, ended);
+        if activated {
+            self.edits.push(FormEdit::Activated(path.clone()));
+        }
+        self.gesture |= self
+            .state
+            .track_gesture(path.id(), changed || activated, ended || activated);
         self.submit |= submit;
         if pending {
             self.pending = Some(path.clone());

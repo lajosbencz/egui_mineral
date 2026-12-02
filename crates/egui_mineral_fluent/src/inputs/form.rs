@@ -1,7 +1,7 @@
 use egui_mineral::date::Date;
 use egui_mineral::form::{
-    FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi, Interaction,
-    Label, LabelSlot, ListAction, ListControl, SubmitControl, kind,
+    Action, FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi,
+    Interaction, Label, LabelSlot, ListAction, ListControl, SubmitControl, kind,
 };
 use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::range::{Numeric, ScrubRate};
@@ -25,16 +25,16 @@ mod sealed {
 /// Shows a core [`Form`](struct@Form) with Fluent inputs ([`FieldWidget`] for each core [`kind`]), each control in a [`Field`]
 /// carrying its label, hint and error; sealed. The submit is a primary [`PushButton`] after the fields, form errors
 /// show in an error [`MessageBar`].
-pub trait FormExt<T>: sealed::Sealed {
+pub trait FormExt<T: FormModel>: sealed::Sealed {
     /// `add` places the fields.
     fn show<R>(
         self,
         ui: &mut MineralUi<'_, Fluent>,
         add: impl FnOnce(&mut FormUi<'_, '_, Fluent, T>) -> R,
-    ) -> FormResponse<R>;
+    ) -> FormResponse<T, R>;
 
     /// Every declared field in declaration order.
-    fn show_all(self, ui: &mut MineralUi<'_, Fluent>) -> FormResponse<()>
+    fn show_all(self, ui: &mut MineralUi<'_, Fluent>) -> FormResponse<T>
     where
         T: FormFields<Fluent>;
 }
@@ -44,7 +44,7 @@ impl<T: FormModel> FormExt<T> for Form<'_, T> {
         self,
         ui: &mut MineralUi<'_, Fluent>,
         add: impl FnOnce(&mut FormUi<'_, '_, Fluent, T>) -> R,
-    ) -> FormResponse<R> {
+    ) -> FormResponse<T, R> {
         self.show_with(ui, |f| {
             let r = add(f);
             f.footer();
@@ -52,7 +52,7 @@ impl<T: FormModel> FormExt<T> for Form<'_, T> {
         })
     }
 
-    fn show_all(self, ui: &mut MineralUi<'_, Fluent>) -> FormResponse<()>
+    fn show_all(self, ui: &mut MineralUi<'_, Fluent>) -> FormResponse<T>
     where
         T: FormFields<Fluent>,
     {
@@ -291,6 +291,29 @@ impl FieldWidget<kind::Text, String> for Fluent {
 }
 
 // In a label column the column carries the label, not the control. Mixed is the `mixed` dash.
+// A button with the field's label; a click activates the field.
+impl FieldWidget<kind::Action, Action> for Fluent {
+    type Props = ();
+
+    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Action, kind::Action>, (): &()) -> egui::Response {
+        let (salt, label, disabled) = (f.salt(), f.label().to_owned(), f.disabled());
+        f.edit(
+            || Action,
+            |_| {
+                let r = ui
+                    .mineral(PushButton::new(salt, label).disabled(disabled))
+                    .into_response();
+                let clicked = r.clicked();
+                (r, Interaction::typing().activate(clicked))
+            },
+        )
+    }
+
+    fn inline_label(_: &egui_mineral::form::FieldSpec<Action, kind::Action>) -> bool {
+        true
+    }
+}
+
 impl FieldWidget<kind::Check, bool> for Fluent {
     type Props = ();
 

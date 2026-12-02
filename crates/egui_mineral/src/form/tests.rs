@@ -123,7 +123,7 @@ fn derive_declares_keys_rules_and_presentation() {
     let _: FieldKey<Signup, String, kind::Text> = Signup::KEYS.email;
 }
 
-#[derive(Form)]
+#[derive(Default, Form)]
 struct Item {
     #[form(check = NumberRange::at_least(1.0))]
     qty: u32,
@@ -743,7 +743,7 @@ fn live(ui: &mut MineralUi<'_, TestKit>, app: &mut Live) {
             }
             assert!(f.submit().is_none(), "no submit control under submit_control(false)");
         });
-    app.edits = r.edits;
+    app.edits = r.paths;
     app.saw_mixed = saw;
 }
 
@@ -798,6 +798,11 @@ impl Manual {
 
 impl FormModel for Manual {
     type Context = ();
+    type Edit = FormEdit;
+
+    fn decode(&self, edit: &FormEdit, _: Option<&FieldPath>) -> Option<FormEdit> {
+        Some(edit.clone())
+    }
 
     fn validate(&self, v: &mut Validation<'_, Self>) {
         v.field(Self::NAME).required();
@@ -824,7 +829,7 @@ fn hand_written_impls_drive_a_form() {
                 clippy::redundant_closure_for_method_calls,
                 reason = "the method path is not general over the `FormUi` lifetimes"
             )]
-            let _: FormResponse = Form::new("m", state, value).show_with(ui, |f| f.rest());
+            let _: FormResponse<Manual> = Form::new("m", state, value).show_with(ui, |f| f.rest());
         },
         (FormState::default(), Manual { name: "a".into() }),
     );
@@ -838,7 +843,7 @@ fn filtered_out_errors_count_as_hidden_and_enter_needs_a_submit_control() {
     let mut h = harness(
         |ui, (state, value, press, control): &mut (FormState, Signup, bool, bool)| {
             let press = std::mem::take(press);
-            let _: FormResponse = Form::new("f", state, value)
+            let _: FormResponse<Signup> = Form::new("f", state, value)
                 .locale(Arc::new(en_us()))
                 .submit_control(*control)
                 .show_with(ui, |f| {
@@ -926,7 +931,7 @@ fn team(ui: &mut MineralUi<'_, TestKit>, app: &mut Team) {
             );
         }
     });
-    app.edits = r.edits;
+    app.edits = r.paths;
 }
 
 fn member(id: u32) -> Member {
@@ -1013,7 +1018,7 @@ struct Widths {
 
 fn widths(ui: &mut MineralUi<'_, TestKit>, app: &mut Widths) {
     let got = &mut app.got;
-    let _: FormResponse = Form::new("w", &mut app.state, &mut app.value).show_with(ui, |f| {
+    let _: FormResponse<Signup> = Form::new("w", &mut app.state, &mut app.value).show_with(ui, |f| {
         got.2 = f.ui().available_width();
         f.within(Row::new("row").gap(10.0), |f| {
             f.cell(Cell::new().width(50.0)).custom(Signup::KEYS.email, |ui, _| {
@@ -1573,7 +1578,7 @@ fn view_sets_fields_as_edits_and_places_unbound_layouts() {
     let mut h = harness(
         |ui, (state, value, edits, acts): &mut (FormState, Lens, Vec<FormEdit>, Vec<Act>)| {
             let r = Form::new("l", state, value).show_with(ui, lens_flip);
-            edits.extend(r.edits);
+            edits.extend(r.paths);
             acts.extend(r.inner);
         },
         (FormState::default(), Lens::default(), Vec::new(), Vec::new()),
@@ -1852,4 +1857,118 @@ fn typing_until_blur_is_one_gesture_and_a_pick_is_its_own() {
         ended: true,
     };
     assert_eq!(h.state().value.3, [began, ended, both]);
+}
+
+#[derive(Default, Form)]
+struct Panel {
+    #[form(label = "Title")]
+    title: String,
+    #[form(label = "Reset")]
+    reset: Action,
+    #[form(nested)]
+    main: Item,
+    #[form(list)]
+    rows: Vec<Item>,
+}
+
+fn bump(ui: &mut MineralUi<'_, TestKit>, c: &mut FieldCtx<'_, u32>) -> egui::Response {
+    c.edit(
+        || 0,
+        |v| {
+            *v += 1;
+            (
+                ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover()),
+                Interaction::commit(),
+            )
+        },
+    )
+}
+
+#[test]
+fn edits_come_back_typed_through_nested_values_lists_and_actions() {
+    type App = (FormState, Panel, bool, Vec<PanelEdit>);
+    let mut h = harness(
+        |ui, (state, value, go, seen): &mut App| {
+            let go = std::mem::take(go);
+            let r = Form::new("p", state, value).show_with(ui, |f| {
+                if !go {
+                    return;
+                }
+                f.custom(Panel::KEYS.title, |ui, c| {
+                    c.edit(String::new, |v| {
+                        v.push('x');
+                        (
+                            ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover()),
+                            Interaction::typing(),
+                        )
+                    })
+                });
+                f.custom(Panel::KEYS.reset, |ui, c| {
+                    c.edit(
+                        || Action,
+                        |_| {
+                            let r = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
+                            (r, Interaction::typing().activate(true))
+                        },
+                    )
+                });
+                f.nested(Panel::KEYS.main, |f| f.custom(Item::KEYS.qty, bump));
+                f.list(Panel::KEYS.rows, |f, item| {
+                    if item.index() == 0 {
+                        f.custom(Item::KEYS.qty, bump);
+                    } else {
+                        item.remove();
+                    }
+                });
+            });
+            seen.extend(r.edits);
+        },
+        (
+            FormState::default(),
+            Panel {
+                rows: vec![Item { qty: 1 }, Item { qty: 2 }],
+                ..Panel::default()
+            },
+            true,
+            Vec::new(),
+        ),
+    );
+    h.run();
+    assert_eq!(
+        h.state().value.3,
+        [
+            PanelEdit::Title,
+            PanelEdit::Reset,
+            PanelEdit::Main(ItemEdit::Qty),
+            PanelEdit::Rows(ListEdit::Item {
+                index: 0,
+                edit: ItemEdit::Qty
+            }),
+            PanelEdit::Rows(ListEdit::Removed { index: 1 }),
+        ]
+    );
+}
+
+#[test]
+fn a_clicked_action_leaves_the_form_clean() {
+    let mut h = harness(
+        |ui, (state, value, edits): &mut (FormState, Panel, Vec<PanelEdit>)| {
+            let r = Form::new("p", state, value).show_with(ui, |f| {
+                f.custom(Panel::KEYS.reset, |ui, c| {
+                    c.edit(
+                        || Action,
+                        |_| {
+                            let r = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
+                            (r, Interaction::typing().activate(true))
+                        },
+                    )
+                });
+            });
+            edits.extend(r.edits);
+        },
+        (FormState::default(), Panel::default(), Vec::new()),
+    );
+    h.run();
+    assert!(h.state().value.2.contains(&PanelEdit::Reset));
+    assert!(!h.state().value.0.is_dirty());
 }

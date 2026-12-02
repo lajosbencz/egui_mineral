@@ -3,6 +3,7 @@
 //! and the meta state a UI drives ([`FormState`]). `egui_mineral::form` renders them; [`VisitFields`] walks the
 //! declared fields for any other consumer.
 
+mod decode;
 mod input;
 mod model;
 mod spec;
@@ -10,6 +11,7 @@ mod state;
 mod validators;
 mod visit;
 
+pub use decode::{ListEdit, decode_field, decode_list, decode_nested, decode_variant};
 /// Declares a form on a struct with named fields: the keys in `T::KEYS`, one per field named as the field
 /// (`T::KEYS.start_date`, keyed `start-date`), of a generated `<Type>FormKeys` struct, and the [`FormModel`],
 /// [`FormKeys`] and [`VisitFields`] impls.
@@ -64,7 +66,7 @@ mod visit;
 /// }
 /// ```
 pub use egui_mineral_macros::Form;
-pub use input::{Blank, Choices, FieldInput, FieldKind, Label, NumberOptions, TextOptions, kind};
+pub use input::{Action, Blank, Choices, FieldInput, FieldKind, Label, NumberOptions, TextOptions, kind};
 pub use model::{
     FieldCheck, FieldId, FieldKey, FieldPath, FormModel, KeyName, ListKey, NestedKey, Report, Validation, VariantKey,
     nested_context,

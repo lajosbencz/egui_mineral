@@ -3,7 +3,7 @@ use std::{fmt, sync::Arc};
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
 use super::{
-    Blank, FieldCheck, FieldCtx, FieldInput, FieldKind, FieldPath, FieldSpec, FormFields, FormModel, FormUi,
+    Blank, FieldCheck, FieldCtx, FieldInput, FieldKind, FieldPath, FieldSpec, FormEdit, FormFields, FormModel, FormUi,
     Validation, Validator, kind,
 };
 use crate::{date::Date, i18n::LocaleFormat, select::Selection, widget::MineralUi};
@@ -258,13 +258,30 @@ impl Serialize for DynForm {
     }
 }
 
+/// Typed edit of a [`DynForm`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DynEdit {
+    /// Field with this key changed.
+    Field(String),
+}
+
 impl FormModel for DynForm {
     type Context = ();
+    type Edit = DynEdit;
 
     fn validate(&self, v: &mut Validation<'_, Self>) {
         for f in &self.fields {
             on_cell!(&f.input, c => c.validate(v, &f.key));
         }
+    }
+
+    fn decode(&self, edit: &FormEdit, at: Option<&FieldPath>) -> Option<DynEdit> {
+        let FormEdit::Field(p) = edit else { return None };
+        self.fields
+            .iter()
+            .find(|f| *p == at.map_or_else(|| FieldPath::named(&f.key), |a| a.then_named(&f.key)))
+            .map(|f| DynEdit::Field(f.key.clone()))
     }
 }
 

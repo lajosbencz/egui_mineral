@@ -115,6 +115,22 @@ pub mod kind {
     /// Slider over a range.
     #[derive(Debug)]
     pub enum Slider {}
+    /// Button of an [`Action`](super::Action) field.
+    #[derive(Debug)]
+    pub enum Action {}
+}
+
+/// Value of a button field: a click is an edit of the field ([`FormEdit::Activated`](super::FormEdit::Activated)),
+/// e.g. a variant of the derived edit type, but leaves the form clean and has no rules.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Action;
+
+impl FieldInput for Action {
+    type Kind = kind::Action;
+}
+
+impl FieldKind<Action> for kind::Action {
+    type Options = ();
 }
 
 /// [`FieldInput`] that can be blank, so it can be required. Numbers and dates always hold a value; a field that may

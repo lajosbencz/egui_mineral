@@ -483,7 +483,7 @@ type Live = (
     egui_mineral::form::FormState,
     Inspector,
     Vec<egui_mineral::form::FieldPath>,
-    Vec<egui_mineral::form::FormEdit>,
+    Vec<InspectorEdit>,
 );
 
 #[test]
@@ -522,19 +522,15 @@ fn form_applies_edits_live_with_mixed_disabled_and_sections() {
     h.press(Key::Enter);
     let (_, value, _, edits) = &h.state().value;
     assert_eq!(value.name, "ab");
-    assert_eq!(
-        edits,
-        &[egui_mineral::form::FormEdit::Field(Inspector::KEYS.name.into())],
-        "one edit per commit"
-    );
+    assert_eq!(edits, &[InspectorEdit::Name], "one edit per commit");
 }
 
 #[test]
 fn form_reports_typed_text_pending_until_committed() {
-    use egui_mineral::form::{FieldPath, Form, FormEdit, FormState};
+    use egui_mineral::form::{FieldPath, Form, FormState};
     use egui_mineral_material::text_inputs::FormExt;
 
-    type App = (FormState, Inspector, Option<FieldPath>, Vec<FormEdit>, bool);
+    type App = (FormState, Inspector, Option<FieldPath>, Vec<InspectorEdit>, bool);
     let mut h = harness(SCREEN, App::default(), |ui, (state, value, pending, edits, commit)| {
         if std::mem::take(commit) {
             egui_mineral::edit::commit_pending(ui.ctx());
@@ -557,7 +553,7 @@ fn form_reports_typed_text_pending_until_committed() {
     h.run();
     let (_, value, pending, edits, _) = &h.state().value;
     assert_eq!(value.name, "ab", "commit_pending writes the draft in the next show");
-    assert_eq!(edits, &[FormEdit::Field(Inspector::KEYS.name.into())]);
+    assert_eq!(edits, &[InspectorEdit::Name]);
     assert_eq!(*pending, None);
 }
 
@@ -867,9 +863,10 @@ fn a_keyed_list_sorted_on_every_edit_keeps_focus_on_the_edited_item() {
         stops: vec![stop(1, "aaa"), stop(2, "bb"), stop(3, "c")],
     };
     let mut h = harness(SCREEN, (FormState::default(), start), |ui, (state, value)| {
-        let _: egui_mineral::form::FormResponse = Form::new("s", state, value).submit_control(false).show(ui, |f| {
-            f.list(Stops::KEYS.stops, |f, _| f.rest());
-        });
+        let _: egui_mineral::form::FormResponse<Stops> =
+            Form::new("s", state, value).submit_control(false).show(ui, |f| {
+                f.list(Stops::KEYS.stops, |f, _| f.rest());
+            });
         // Longest name first: typing moves the edited item.
         value
             .stops
@@ -890,4 +887,26 @@ fn a_keyed_list_sorted_on_every_edit_keeps_focus_on_the_edited_item() {
         [(3, "cxyzw".into()), (1, "aaa".into()), (2, "bb".into())],
         "typing follows the item, not its old position"
     );
+}
+
+#[derive(Default, egui_mineral::form::Form)]
+struct Tool {
+    #[form(label = "Reset")]
+    reset: egui_mineral::form::Action,
+}
+
+#[test]
+fn an_action_field_is_a_button_whose_click_is_a_typed_edit() {
+    use egui_mineral::form::{Form, FormState};
+    use egui_mineral_material::text_inputs::FormExt;
+
+    type App = (FormState, Tool, Vec<ToolEdit>);
+    let mut h = harness(SCREEN, App::default(), |ui, (state, value, edits)| {
+        let r = Form::new("t", state, value).submit_control(false).show_all(ui);
+        edits.extend(r.edits);
+    });
+    h.run();
+    h.click("t-reset-button");
+    assert_eq!(h.state().value.2, [ToolEdit::Reset]);
+    assert!(!h.state().value.0.is_dirty(), "a click leaves the form clean");
 }

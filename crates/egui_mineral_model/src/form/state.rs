@@ -479,6 +479,10 @@ impl std::ops::BitOrAssign for EditGesture {
 pub enum FormEdit {
     /// Value of the field at this path changed.
     Field(FieldPath),
+    /// [`Action`](super::Action) field at this path clicked.
+    Activated(FieldPath),
+    /// Value at this path replaced as a whole, e.g. a list set by a button.
+    Replaced(FieldPath),
     /// Item inserted at `index` of the list at `list`.
     Inserted {
         /// Path of the list.

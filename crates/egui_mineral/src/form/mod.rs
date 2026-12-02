@@ -111,7 +111,7 @@ pub(crate) fn field_id(salt: &KeyedSalt) -> Id {
 
 type FormRule<'a, T> = Box<dyn Fn(&T, &mut Validation<'_, T>) + 'a>;
 
-pub use dynamic::{DynCell, DynField, DynForm, DynInput, DynRender, DynTable, DynWidgets};
+pub use dynamic::{DynCell, DynEdit, DynField, DynForm, DynInput, DynRender, DynTable, DynWidgets};
 pub use egui_mineral_model::form::*;
 pub use label_grid::{LabelGrid, LabelRows};
 pub use placement::{Cell, Column, Container, FormRow, LabelSlot, PlaceRender, Placement, Row, Table};
@@ -120,10 +120,9 @@ pub use ui::{
     ListControl, ListControls, ListItem, SubmitControl, TextRole, keys_of, layout, rest, show_field,
 };
 
-/// Returned by [`Form::show_with`].
-#[derive(Debug)]
+/// Returned by [`Form::show_with`] for a form over `T`.
 #[non_exhaustive]
-pub struct FormResponse<R = ()> {
+pub struct FormResponse<T: FormModel, R = ()> {
     /// Form container.
     pub response: egui::Response,
     /// What the fields closure returned.
@@ -132,10 +131,13 @@ pub struct FormResponse<R = ()> {
     pub submitted: bool,
     /// On a rejected submit: the first field in check order with an error, e.g. to switch to its wizard step.
     pub first_invalid: Option<FieldPath>,
-    /// User edits of this pass in order: field values once per commit for [`FieldSpec::commit_on_submit`] text,
-    /// else per edit, and list changes ([`FormUi::list`]). Apps that apply each change at once (inspectors,
-    /// settings) map them to their own edit or undo records.
-    pub edits: Vec<FormEdit>,
+    /// User edits of this pass in order, typed ([`FormModel::Edit`], e.g. the derived `<T>Edit`): field values
+    /// once per commit for [`FieldSpec::commit_on_submit`] text, else per edit, clicked [`Action`] fields and
+    /// list changes ([`FormUi::list`]). Apps that apply each change at once (inspectors, settings) match them
+    /// exhaustively into their own edit or undo records.
+    pub edits: Vec<T::Edit>,
+    /// [`Self::edits`] by path, including edits of fields outside `T`'s declaration ([`FormUi::bind`]).
+    pub paths: Vec<FormEdit>,
     /// Edit gesture steps of this pass, e.g. to record an undo step when one ends.
     pub gesture: EditGesture,
     /// Response id of each field widget shown, in order; [`Self::field_id`] looks one up.
@@ -146,13 +148,25 @@ pub struct FormResponse<R = ()> {
     pub pending: Option<FieldPath>,
 }
 
-impl<R> FormResponse<R> {
-    /// [`Self::edits`] holds a [`FormEdit::Field`] of `field`.
-    pub fn edited(&self, field: impl Into<FieldId>) -> bool {
-        let field = field.into();
-        self.edits
-            .iter()
-            .any(|e| matches!(e, FormEdit::Field(p) if p.id() == field))
+impl<T: FormModel, R: std::fmt::Debug> std::fmt::Debug for FormResponse<T, R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FormResponse")
+            .field("inner", &self.inner)
+            .field("submitted", &self.submitted)
+            .field("edits", &self.edits)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<T: FormModel, R> FormResponse<T, R> {
+    /// Field, nested value or list `key` of `T`, or a field inside it, was edited this pass.
+    pub fn edited(&self, key: impl KeyName<Owner = T>) -> bool {
+        self.edited_at(&FieldPath::from_key(key))
+    }
+
+    /// [`Self::edited`] by path, e.g. for a field of a list item or one bound outside the declaration.
+    pub fn edited_at(&self, path: &FieldPath) -> bool {
+        self.paths.iter().any(|e| e.path().starts_with(path))
     }
 
     /// Response id of the widget of `field` this pass (focus, scroll to it); `None` for a field not shown.
@@ -268,7 +282,7 @@ impl<'a, T: FormModel> Form<'a, T> {
         mut self,
         ui: &mut MineralUi<'_, K>,
         add: impl FnOnce(&mut FormUi<'_, '_, K, T>) -> R,
-    ) -> FormResponse<R> {
+    ) -> FormResponse<T, R> {
         let rt = ui.rt();
         let locale = self.locale.clone().unwrap_or_else(|| rt.core().i18n().format());
         let controls = ui::SubmitOptions {
@@ -320,13 +334,15 @@ impl<'a, T: FormModel> Form<'a, T> {
                 .flatten();
             (inner, submitted, first_invalid, edits, gesture, widgets, pending)
         });
-        let (inner, submitted, first_invalid, edits, gesture, widgets, pending) = scope.inner;
+        let (inner, submitted, first_invalid, paths, gesture, widgets, pending) = scope.inner;
+        let edits = paths.iter().filter_map(|e| self.value.decode(e, None)).collect();
         FormResponse {
             response: scope.response,
             inner,
             submitted,
             first_invalid,
             edits,
+            paths,
             gesture,
             widgets,
             pending,
