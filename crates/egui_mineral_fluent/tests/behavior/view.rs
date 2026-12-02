@@ -124,7 +124,7 @@ fn view_row_stretches_the_flagged_field() {
 }
 
 // Hand-written layout, placed from `view!` like a generated one.
-fn title_only(f: &mut FormUi<'_, '_, '_, Fluent, Team>) {
+fn title_only(f: &mut FormUi<'_, '_, Fluent, Team>) {
     f.show(Team::KEYS.title);
 }
 

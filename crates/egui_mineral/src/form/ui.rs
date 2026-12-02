@@ -277,7 +277,7 @@ impl<T> IntoActions<T> for Vec<T> {
 pub fn layout<K, R>(
     ui: &mut MineralUi<'_, K>,
     id_salt: impl Into<KeyedSalt>,
-    add: impl FnOnce(&mut FormUi<'_, '_, '_, K, ()>) -> R,
+    add: impl FnOnce(&mut FormUi<'_, '_, K, ()>) -> R,
 ) -> R {
     let salt = id_salt.into();
     let (mut state, report, options) = (
@@ -291,7 +291,7 @@ pub fn layout<K, R>(
     let mut pass = Pass::new(&salt, &mut state, &report, &[], &options);
     let mut unit = ();
     add(&mut FormUi {
-        ui,
+        ui: ui.reborrow(),
         pass: &mut pass,
         value: &mut unit,
         context: &(),
@@ -302,7 +302,7 @@ pub fn layout<K, R>(
 
 /// [`FormUi::rest`] as a function item, e.g. `form.show_with(ui, form::rest)`: a method path keeps the lifetimes of
 /// its impl and fails the closure bound.
-pub fn rest<K, T: FormFields<K>>(f: &mut FormUi<'_, '_, '_, K, T>) {
+pub fn rest<K, T: FormFields<K>>(f: &mut FormUi<'_, '_, K, T>) {
     f.rest();
 }
 
@@ -549,7 +549,7 @@ impl<'a, U: Default + 'a, G> ListControls<'a, U, G> {
 }
 
 /// Keys of the value `f` places, without naming its type (for generated layout code).
-pub fn keys_of<K, T: FormKeys>(_: &FormUi<'_, '_, '_, K, T>) -> T::Keys {
+pub fn keys_of<K, T: FormKeys>(_: &FormUi<'_, '_, K, T>) -> T::Keys {
     T::KEYS
 }
 
@@ -573,29 +573,29 @@ pub trait FormFields<K>: FormModel {
     fn field_count(&self) -> usize;
 
     /// Shows the field declared at `index` through `f`.
-    fn show_index(f: &mut FormUi<'_, '_, '_, K, Self>, index: usize);
+    fn show_index(f: &mut FormUi<'_, '_, K, Self>, index: usize);
 }
 
 impl<K, T> FormFields<K> for T
 where
-    T: for<'f, 's, 'a> VisitFields<FormUi<'f, 's, 'a, K, T>>,
+    T: for<'f, 'a> VisitFields<FormUi<'f, 'a, K, T>>,
 {
     fn field_count(&self) -> usize {
-        <T as VisitFields<FormUi<'_, '_, '_, K, T>>>::FIELD_COUNT
+        <T as VisitFields<FormUi<'_, '_, K, T>>>::FIELD_COUNT
     }
 
-    fn show_index(f: &mut FormUi<'_, '_, '_, K, Self>, index: usize) {
+    fn show_index(f: &mut FormUi<'_, '_, K, Self>, index: usize) {
         T::visit_index(f, index);
     }
 }
 
-impl<K: FieldWidget<Kd, V>, T, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for FormUi<'_, '_, '_, K, T> {
+impl<K: FieldWidget<Kd, V>, T, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for FormUi<'_, '_, K, T> {
     fn visit_field(&mut self, key: FieldKey<T, V, Kd>) {
         self.show(key);
     }
 }
 
-impl<K, T, U: FormFields<K>> VisitNested<T, U> for FormUi<'_, '_, '_, K, T> {
+impl<K, T, U: FormFields<K>> VisitNested<T, U> for FormUi<'_, '_, K, T> {
     fn visit_nested(&mut self, key: NestedKey<T, U>) {
         #[expect(
             clippy::redundant_closure_for_method_calls,
@@ -605,7 +605,7 @@ impl<K, T, U: FormFields<K>> VisitNested<T, U> for FormUi<'_, '_, '_, K, T> {
     }
 }
 
-impl<K, E, P: FormFields<K>> VisitVariant<E, P> for FormUi<'_, '_, '_, K, E> {
+impl<K, E, P: FormFields<K>> VisitVariant<E, P> for FormUi<'_, '_, K, E> {
     fn visit_variant(&mut self, key: VariantKey<E, P>) {
         #[expect(
             clippy::redundant_closure_for_method_calls,
@@ -616,7 +616,7 @@ impl<K, E, P: FormFields<K>> VisitVariant<E, P> for FormUi<'_, '_, '_, K, E> {
 }
 
 // Keyed `<form salt>-<field path>-section`; waits for the first field of its section shown.
-impl<K: FormKit, T> VisitSection<T> for FormUi<'_, '_, '_, K, T> {
+impl<K: FormKit, T> VisitSection<T> for FormUi<'_, '_, K, T> {
     fn visit_section(&mut self, key: impl KeyName<Owner = T>, title: Label) {
         let path = self.path(key);
         let key = StableId::of(self.form_salt(), (path.salt().clone(), "section"));
@@ -625,7 +625,7 @@ impl<K: FormKit, T> VisitSection<T> for FormUi<'_, '_, '_, K, T> {
     }
 }
 
-impl<K, T, U: FormFields<K>> VisitList<T, U> for FormUi<'_, '_, '_, K, T> {
+impl<K, T, U: FormFields<K>> VisitList<T, U> for FormUi<'_, '_, K, T> {
     fn visit_list(&mut self, key: ListKey<T, U>) {
         self.list(key, |f, _| f.rest());
     }
@@ -907,8 +907,8 @@ impl<'a, K> Pass<'a, K> {
 
 /// Places the fields of a form value `T` (the whole form, or a nested value or list item of it) and the content
 /// between them, in the current [`Container`].
-pub struct FormUi<'f, 's, 'a, K, T> {
-    pub(super) ui: &'f mut MineralUi<'s, K>,
+pub struct FormUi<'f, 'a, K, T> {
+    pub(super) ui: MineralUi<'f, K>,
     pub(super) pass: &'f mut Pass<'a, K>,
     pub(super) value: &'f mut T,
     // `T::Context`, or `()` for a nested value that declares none.
@@ -917,12 +917,12 @@ pub struct FormUi<'f, 's, 'a, K, T> {
     pub(super) placed: Vec<usize>,
 }
 
-crate::kit::opaque_debug!(FormUi<'_, '_, '_, K, T>);
+crate::kit::opaque_debug!(FormUi<'_, '_, K, T>);
 
-impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
+impl<'f, 'a, K, T> FormUi<'f, 'a, K, T> {
     /// Ui the fields are placed in, for content outside the container's placement.
-    pub fn ui(&mut self) -> &mut MineralUi<'s, K> {
-        self.ui
+    pub fn ui(&mut self) -> &mut MineralUi<'f, K> {
+        &mut self.ui
     }
 
     /// Form salt; field widgets derive their salts from it.
@@ -951,8 +951,8 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     }
 
     /// [`Self::ui`] and [`Self::value_mut`] at once, e.g. for app content that reads the value.
-    pub fn split(&mut self) -> (&mut MineralUi<'s, K>, &mut T) {
-        (self.ui, self.value)
+    pub fn split(&mut self) -> (&mut MineralUi<'f, K>, &mut T) {
+        (&mut self.ui, self.value)
     }
 
     /// Salt of content named `part` at this value: the form salt, the value's path and `part`, so list items get
@@ -989,7 +989,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     /// rows.
     pub fn end_row(&mut self) {
         if let Some(p) = self.pass.placement.as_deref_mut() {
-            p.end_row(self.ui);
+            p.end_row(&mut self.ui);
         }
     }
 
@@ -1035,10 +1035,10 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
 
     /// `add` on a [`FormUi`] over no value, in the same pass and container, e.g. a layout of buttons and text that
     /// binds no field.
-    pub fn unbound<R>(&mut self, add: impl FnOnce(&mut FormUi<'_, '_, '_, K, ()>) -> R) -> R {
+    pub fn unbound<R>(&mut self, add: impl FnOnce(&mut FormUi<'_, '_, K, ()>) -> R) -> R {
         let mut unit = ();
         let mut f = FormUi {
-            ui: &mut *self.ui,
+            ui: self.ui.reborrow(),
             pass: &mut *self.pass,
             value: &mut unit,
             context: &(),
@@ -1066,12 +1066,12 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         self.mark(key);
         let path = self.path(key);
         if !key.is_visible(self.value, self.context) {
-            return self.pass.hidden(self.ui, &path);
+            return self.pass.hidden(&mut self.ui, &path);
         }
         let spec = key.spec(self.value, self.context);
         let inline = inline(&spec);
         self.pass
-            .field(self.ui, &path, &spec, key.get_mut(self.value), inline, render)
+            .field(&mut self.ui, &path, &spec, key.get_mut(self.value), inline, render)
     }
 
     /// Field at the absolute `path` bound to `value` outside the declared fields, e.g. an enum variant's data or app
@@ -1084,14 +1084,14 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         value: &mut V,
         render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
     ) -> egui::Response {
-        self.pass.field(self.ui, &path.into(), spec, value, false, render)
+        self.pass.field(&mut self.ui, &path.into(), spec, value, false, render)
     }
 
     /// Fields of the nested value of `key`; `None` while hidden ([`NestedKey::show_if`]).
     pub fn nested<U: FormModel, R>(
         &mut self,
         key: NestedKey<T, U>,
-        add: impl FnOnce(&mut FormUi<'_, 's, 'a, K, U>) -> R,
+        add: impl FnOnce(&mut FormUi<'_, 'a, K, U>) -> R,
     ) -> Option<R> {
         self.mark(key);
         if !key.is_visible(self.value, self.context) {
@@ -1099,7 +1099,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         }
         let prefix = Some(self.path(key));
         Some(add(&mut FormUi {
-            ui: &mut *self.ui,
+            ui: self.ui.reborrow(),
             pass: &mut *self.pass,
             context: nested_context::<U>(self.context),
             value: key.get_mut(self.value),
@@ -1113,7 +1113,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     pub fn variant<P: FormModel, R>(
         &mut self,
         key: VariantKey<T, P>,
-        add: impl FnOnce(&mut FormUi<'_, 's, 'a, K, P>) -> R,
+        add: impl FnOnce(&mut FormUi<'_, 'a, K, P>) -> R,
     ) -> Option<R> {
         self.mark(key);
         if !key.is_visible(self.value, self.context) {
@@ -1123,7 +1123,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         let context = nested_context::<P>(self.context);
         let value = key.get_mut(self.value)?;
         Some(add(&mut FormUi {
-            ui: &mut *self.ui,
+            ui: self.ui.reborrow(),
             pass: &mut *self.pass,
             context,
             value,
@@ -1141,7 +1141,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     pub fn list<U: FormModel>(
         &mut self,
         key: ListKey<T, U>,
-        mut add: impl FnMut(&mut FormUi<'_, 's, 'a, K, U>, &mut ListItem),
+        mut add: impl FnMut(&mut FormUi<'_, 'a, K, U>, &mut ListItem),
     ) -> Vec<egui::Rect> {
         self.mark(key);
         if !key.is_visible(self.value, self.context) {
@@ -1159,7 +1159,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             let outer = self.pass.placed_rect.take();
             add(
                 &mut FormUi {
-                    ui: &mut *self.ui,
+                    ui: self.ui.reborrow(),
                     pass: &mut *self.pass,
                     value,
                     context,
@@ -1169,7 +1169,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
                 &mut item,
             );
             if let Some(p) = self.pass.placement.as_deref_mut() {
-                p.end_row(self.ui);
+                p.end_row(&mut self.ui);
             }
             let row = self.pass.placed_rect.take();
             rows.push(row.unwrap_or(egui::Rect::NOTHING));
@@ -1213,7 +1213,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         &mut self,
         key: ListKey<T, U>,
         controls: ListControls<'_, U, K::Glyph>,
-        mut add: impl FnMut(&mut FormUi<'_, '_, '_, K, U>, &mut ListItem),
+        mut add: impl FnMut(&mut FormUi<'_, '_, K, U>, &mut ListItem),
     ) -> Vec<egui::Rect>
     where
         K: FormKitControls,
@@ -1244,7 +1244,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             control.glyph.clone_from(glyph);
             control
         };
-        let controls = |f: &mut FormUi<'_, '_, '_, K, U>, item: &mut ListItem| {
+        let controls = |f: &mut FormUi<'_, '_, K, U>, item: &mut ListItem| {
             if reorder {
                 // Edge moves grey out instead of leaving, so every row keeps its cells.
                 let first = item.index() == 0;
@@ -1330,10 +1330,10 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     pub fn within(
         &mut self,
         container: impl Container<K>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>),
+        add: impl FnOnce(&mut FormUi<'_, '_, K, T>),
     ) -> egui::Response {
         if self.pass.filter.is_none() {
-            self.pass.flush(self.ui);
+            self.pass.flush(&mut self.ui);
         }
         self.place(FormRow::Full, |f, _| {
             let FormUi {
@@ -1347,7 +1347,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             container.contain(ui, |ui, placement| {
                 let mut inner = pass.reborrow(None, Some(placement));
                 let mut f = FormUi {
-                    ui,
+                    ui: ui.reborrow(),
                     pass: &mut inner,
                     value: &mut **value,
                     context: *context,
@@ -1368,11 +1368,11 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     pub fn filtered<R>(
         &mut self,
         keep: &mut dyn FnMut(&str) -> bool,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>) -> R,
+        add: impl FnOnce(&mut FormUi<'_, '_, K, T>) -> R,
     ) -> R {
         let mut inner = self.pass.reborrow(Some(keep), None);
         let mut f = FormUi {
-            ui: &mut *self.ui,
+            ui: self.ui.reborrow(),
             pass: &mut inner,
             value: &mut *self.value,
             context: self.context,
@@ -1400,7 +1400,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             label: self.pass.controls.label.as_deref(),
             enabled: !self.pass.state.submitting(),
         };
-        let r = self.pass.place(self.ui, FormRow::Full, |ui, _| {
+        let r = self.pass.place(&mut self.ui, FormRow::Full, |ui, _| {
             <K as FormKitControls>::submit(ui, &control)
         });
         self.pass.control = Some(self.pass.control.unwrap_or(false) | r.clicked());
@@ -1416,7 +1416,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         let salt = self.pass.salt;
         Some(
             self.pass
-                .place(self.ui, FormRow::Full, |ui, _| K::form_error(ui, salt, &error)),
+                .place(&mut self.ui, FormRow::Full, |ui, _| K::form_error(ui, salt, &error)),
         )
     }
 
@@ -1425,7 +1425,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     where
         K: FormKitControls,
     {
-        self.pass.place(self.ui, FormRow::Full, |ui, _| K::divider(ui))
+        self.pass.place(&mut self.ui, FormRow::Full, |ui, _| K::divider(ui))
     }
 
     /// Kit's button of `control` keyed [`Self::salt`]`(part)`; the caller applies it on a click, e.g. through
@@ -1440,7 +1440,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     {
         let salt = self.salt(part);
         self.pass
-            .place(self.ui, FormRow::Full, |ui, _| K::list_control(ui, salt, control))
+            .place(&mut self.ui, FormRow::Full, |ui, _| K::list_control(ui, salt, control))
     }
 
     /// [`Self::form_error`] then [`Self::submit`], as a kit's `show` ends a form.
@@ -1467,7 +1467,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         self.pass.heading = None;
         Some(
             self.pass
-                .place(self.ui, FormRow::Section, |ui, _| K::section(ui, key, &title)),
+                .place(&mut self.ui, FormRow::Section, |ui, _| K::section(ui, key, &title)),
         )
     }
 
@@ -1498,21 +1498,17 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     {
         let text = text.into().text(self.ui.i18n());
         self.pass
-            .place(self.ui, FormRow::Full, |ui, _| K::text(ui, &text, role))
+            .place(&mut self.ui, FormRow::Full, |ui, _| K::text(ui, &text, role))
     }
 
     /// Places what `add` places as one child named `label`: in the container's label column (a kit form grid)
     /// or under the label, e.g. a [`Row`](super::Row) of fields with [`Row::label_slot`](super::Row::label_slot).
-    pub fn labelled(
-        &mut self,
-        label: impl Into<Label>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>),
-    ) -> egui::Response
+    pub fn labelled(&mut self, label: impl Into<Label>, add: impl FnOnce(&mut FormUi<'_, '_, K, T>)) -> egui::Response
     where
         K: FormKit,
     {
         if self.pass.filter.is_none() {
-            self.pass.flush(self.ui);
+            self.pass.flush(&mut self.ui);
         }
         let text = label.into().text(self.ui.i18n());
         let row = FormRow::Field {
@@ -1535,7 +1531,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
                     })
                 }
                 LabelSlot::Own => f.child(egui::UiBuilder::new().layout(dir.column()), |f| {
-                    K::text(f.ui, &text, TextRole::Label);
+                    K::text(&mut f.ui, &text, TextRole::Label);
                     add(f);
                 }),
                 _ => f.child(egui::UiBuilder::new().layout(dir.column()), add),
@@ -1548,7 +1544,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     fn child<R>(
         &mut self,
         builder: egui::UiBuilder,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>) -> R,
+        add: impl FnOnce(&mut FormUi<'_, '_, K, T>) -> R,
     ) -> egui::InnerResponse<R> {
         let FormUi {
             ui,
@@ -1560,7 +1556,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         } = self;
         ui.scope_builder(builder, |ui| {
             let mut f = FormUi {
-                ui,
+                ui: ui.reborrow(),
                 pass: &mut **pass,
                 value: &mut **value,
                 context: *context,
@@ -1604,7 +1600,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     pub fn place(
         &mut self,
         row: FormRow<'_>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>, LabelSlot) -> egui::Response,
+        add: impl FnOnce(&mut FormUi<'_, '_, K, T>, LabelSlot) -> egui::Response,
     ) -> egui::Response {
         let cell = std::mem::take(&mut self.pass.cell);
         let placement = self.pass.placement.take();
@@ -1621,7 +1617,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         let render = |ui: &mut MineralUi<'_, K>, slot| {
             guard(disabled, ui, |ui| {
                 let mut f = FormUi {
-                    ui,
+                    ui: ui.reborrow(),
                     pass: &mut **pass,
                     value: &mut **value,
                     context: *context,

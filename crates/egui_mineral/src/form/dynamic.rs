@@ -332,12 +332,12 @@ impl<K: DynWidgets> FormFields<K> for DynForm {
         self.fields.len()
     }
 
-    fn show_index(f: &mut FormUi<'_, '_, '_, K, Self>, index: usize) {
+    fn show_index(f: &mut FormUi<'_, '_, K, Self>, index: usize) {
         f.show_dyn(index);
     }
 }
 
-impl<K: DynWidgets> FormUi<'_, '_, '_, K, DynForm> {
+impl<K: DynWidgets> FormUi<'_, '_, K, DynForm> {
     /// Field `key` in the kit widget of its kind; `None` for an unknown key or a kind the kit does not render.
     pub fn field(&mut self, key: &str) -> Option<egui::Response> {
         let index = self.value.fields.iter().position(|f| f.key == key)?;
@@ -353,7 +353,7 @@ impl<K: DynWidgets> FormUi<'_, '_, '_, K, DynForm> {
             .prefix
             .as_ref()
             .map_or_else(|| FieldPath::named(key), |p| p.then_named(key));
-        let (pass, ui) = (&mut *self.pass, &mut *self.ui);
+        let (pass, ui) = (&mut *self.pass, &mut self.ui);
         let t = &K::WIDGETS;
         let shown = match input {
             DynInput::Text(c) => t.text.map(|r| pass.field(ui, &path, &c.spec, &mut c.value, false, r)),

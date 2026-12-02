@@ -340,14 +340,15 @@ impl<K> Placement<K> for ColumnPlacement {
 /// Grid of columns under their headings: children fill it row by row, one cell each, and show their labels only
 /// as names ([`LabelSlot::External`]). A row ends at [`FormUi::end_row`](super::FormUi::end_row) (each item of a
 /// [`ListControls::cells`](super::ListControls::cells) list) or after [`Self::columns`] cells. Headings are
-/// [`Self::headings`], else the labels of the first row's fields. A column is as wide as its widest cell of the
-/// previous pass, a [`Cell::width`] or, with a [`Cell::stretch`] child, a share of the width left by weight.
-/// Cells align to the top. The first show discards to measure.
+/// [`Self::heading`]s, else the labels of the first row's fields; a table without rows draws nothing. A column is
+/// as wide as its widest cell of the previous pass, a [`Cell::width`] or, with a [`Cell::stretch`] child, a share
+/// of the width left by weight. Cells align to the top. The first show discards to measure.
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct Table {
     id_salt: Id,
-    headings: Option<Vec<Label>>,
+    // Per column; `None` takes the first row's field label.
+    headings: Vec<Option<Label>>,
     columns: Option<usize>,
     gap: Option<f32>,
     row_gap: Option<f32>,
@@ -359,7 +360,7 @@ impl Table {
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
         Self {
             id_salt: Id::unique(id_salt),
-            headings: None,
+            headings: Vec::new(),
             columns: None,
             gap: None,
             row_gap: None,
@@ -367,14 +368,26 @@ impl Table {
         }
     }
 
-    /// Column headings in reading order instead of the first row's field labels; also the column count.
+    /// Heading of `column` (from 0, in reading order) instead of its first row's field label.
+    pub fn heading(mut self, column: usize, heading: impl Into<Label>) -> Self {
+        if self.headings.len() <= column {
+            self.headings.resize(column + 1, None);
+        }
+        if let Some(h) = self.headings.get_mut(column) {
+            *h = Some(heading.into());
+        }
+        self
+    }
+
+    /// Headings of every column in reading order; also the column count unless [`Self::columns`] is set.
     pub fn headings(mut self, headings: impl IntoIterator<Item = impl Into<Label>>) -> Self {
-        self.headings = Some(headings.into_iter().map(Into::into).collect());
+        self.headings = headings.into_iter().map(|h| Some(h.into())).collect();
+        self.columns.get_or_insert(self.headings.len());
         self
     }
 
     /// Cells per row: a row ends after `columns` cells without [`FormUi::end_row`](super::FormUi::end_row);
-    /// default the [`Self::headings`] count, else rows end only there.
+    /// default [`Self::headings`]' count, else rows end only there.
     pub const fn columns(mut self, columns: usize) -> Self {
         self.columns = Some(columns);
         self
@@ -405,6 +418,7 @@ struct TableMemo {
     widths: Vec<f32>,
     weights: Vec<f32>,
     labels: Vec<String>,
+    empty: bool,
 }
 
 impl crate::kit::state::TempState for TableMemo {}
@@ -533,11 +547,15 @@ impl<K: FormKit> Container<K> for Table {
         let gap = self.gap.unwrap_or(ui.spacing().item_spacing.x);
         let row_gap = self.row_gap.unwrap_or(ui.spacing().item_spacing.y);
         let area = ui.available_rect_before_wrap();
-        let headings: Vec<String> = match &self.headings {
-            Some(h) => h.iter().map(|l| l.text(ui.i18n())).collect(),
-            None => last.as_ref().map_or_else(Vec::new, |m| m.labels.clone()),
-        };
-        let per_row = self.columns.or_else(|| self.headings.as_ref().map(Vec::len));
+        let labels = last.as_ref().map_or(&[][..], |m| &m.labels[..]);
+        let headings: Vec<String> = (0..self.headings.len().max(labels.len()))
+            .map(|c| match self.headings.get(c) {
+                Some(Some(h)) => h.text(ui.i18n()),
+                _ => labels.get(c).cloned().unwrap_or_default(),
+            })
+            .collect();
+        let per_row = self.columns;
+        let empty = last.as_ref().is_none_or(|m| m.empty);
         let count = per_row
             .or_else(|| last.as_ref().map(|m| m.widths.len()))
             .unwrap_or(0)
@@ -592,7 +610,7 @@ impl<K: FormKit> Container<K> for Table {
                 rows: None,
                 now: TableMemo::default(),
             };
-            if headings.iter().any(|h| !h.is_empty()) {
+            if !empty && headings.iter().any(|h| !h.is_empty()) {
                 place.heading_gap = Some(heading_gap);
                 for heading in &headings {
                     place.cell(ui, FormRow::Full, Cell::new(), |ui, _| {
@@ -604,15 +622,13 @@ impl<K: FormKit> Container<K> for Table {
             place.rows = Some(0);
             body(ui, &mut place);
             place.finish(ui, top);
-            // An empty body keeps the last headings.
-            if place.rows == Some(0)
-                && let Some(m) = &last
-            {
-                place.now.labels.clone_from(&m.labels);
-            }
+            place.now.empty = place.rows == Some(0);
             place.now
         });
         let now = out.inner;
+        if last.as_ref().is_some_and(|m| m.empty != now.empty) {
+            ctx.request_discard("form table headings shown or hidden");
+        }
         if last.as_ref() != Some(&now) {
             perf::store_size(&ctx, id, out.response.rect.size());
             now.store(&ctx, id);

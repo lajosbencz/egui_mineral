@@ -47,7 +47,7 @@
 //! [`FormUi::labelled`] names a group in the label column, [`FormUi::nested`], [`FormUi::variant`] and
 //! [`FormUi::list_with`] descend. A layout returns its actions as `Vec<A>`, which the caller reads from
 //! [`FormResponse::inner`]. A stylekit's `view!` writes the same calls as a template; each `fn` it declares is a
-//! plain `fn name(f: &mut FormUi<'_, '_, '_, Kit, T>, extra..) -> Vec<A>`, so templates and hand-written layouts
+//! plain `fn name(f: &mut FormUi<'_, '_, Kit, T>, extra..) -> Vec<A>`, so templates and hand-written layouts
 //! call each other. A layout over no value (`T = ()`) lays out buttons and text the same way, in a form through
 //! [`FormUi::unbound`] or on any `Ui` through [`layout`].
 //!
@@ -67,7 +67,7 @@
 //! - `cell.stretch`, `cell.stretch: weight`, `cell.width: points`, `cell.align: top|center|bottom|start|end` on any
 //!   child: its [`Cell`].
 //! - `Row`, `Column` (props `gap`, `label_slot: Own|External`), `Row(label)` under a [`FormUi::labelled`] label,
-//!   `Buttons` (a [`Row`] aligned to the end), `Table` (props `headings: [..]`, `columns: n`; headings default to the first row's field labels), `Spacer`, `Section(title)` (a heading; with children, [`FormUi::section_with`]),
+//!   `Buttons` (a [`Row`] aligned to the end), `Table` (props `headings: [..]`, `columns: n`, `.heading(column, label)`; headings default to the first row's field labels), `Spacer`, `Section(title)` (a heading; with children, [`FormUi::section_with`]),
 //!   `Text(text)`, `Note(text)` ([`FormUi::text`]), `Divider`, `Submit`, `FormError`; `Filtered(keep) { .. }`
 //!   ([`FormUi::filtered`]), `Enabled(cond) { .. }` ([`FormUi::enabled`]).
 //! - `Name(args..) { props, children }`: `Name::new(salt, args..)` with props as builder calls, a [`Container`]
@@ -265,7 +265,7 @@ impl<'a, T: FormModel> Form<'a, T> {
     pub fn show_with<K, R>(
         mut self,
         ui: &mut MineralUi<'_, K>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>) -> R,
+        add: impl FnOnce(&mut FormUi<'_, '_, K, T>) -> R,
     ) -> FormResponse<R> {
         let rt = ui.rt();
         let locale = self.locale.clone().unwrap_or_else(|| rt.core().i18n().format());
@@ -279,7 +279,7 @@ impl<'a, T: FormModel> Form<'a, T> {
             let start = self.report(locale.as_ref());
             let mut pass = ui::Pass::new(&self.salt, &mut *self.state, &start, self.mixed, &controls);
             let inner = add(&mut FormUi {
-                ui: &mut *ui,
+                ui: ui.reborrow(),
                 pass: &mut pass,
                 value: &mut *self.value,
                 context: self.context,

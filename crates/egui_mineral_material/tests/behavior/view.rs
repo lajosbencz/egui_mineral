@@ -183,7 +183,7 @@ fn view_branches_nest_and_add_with_a_value() {
 }
 
 // Hand-written layout, placed from `view!` like a generated one.
-fn title_only(f: &mut FormUi<'_, '_, '_, Material, Team>) {
+fn title_only(f: &mut FormUi<'_, '_, Material, Team>) {
     f.show(Team::KEYS.title);
 }
 

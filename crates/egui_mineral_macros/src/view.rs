@@ -1362,7 +1362,7 @@ fn layout_fn(input: &Input, c: &ViewFn, errors: &mut Vec<TokenStream2>) -> syn::
         }
     };
     let sig = Sig {
-        fu: quote!(#f: &mut #core::form::FormUi<'_, '_, '_, #kit, #ty>),
+        fu: quote!(#f: &mut #core::form::FormUi<'_, '_, #kit, #ty>),
         ret,
         doc,
     };
@@ -1538,7 +1538,7 @@ mod tests {
             "no scope: a layout over no value"
         );
         assert!(out("fn a(bind p: T) { c(p.x, 2) }").contains("nested"));
-        assert!(out("fn a(n: u8) { Text(\"x\") }").contains("FormUi < '_ , '_ , '_ , k :: K , () >"));
+        assert!(out("fn a(n: u8) { Text(\"x\") }").contains("FormUi < '_ , '_ , k :: K , () >"));
     }
 
     #[test]

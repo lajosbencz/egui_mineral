@@ -270,20 +270,20 @@ impl FieldInput for Date {
     type Kind = kind::Date;
 }
 
+impl<N: Numeric> FieldKind<N> for kind::Number {
+    type Options = NumberOptions;
+}
+
+impl<N: Numeric> FieldKind<N> for kind::Slider {
+    type Options = NumberOptions;
+}
+
+impl<N: Numeric> FieldKind<Option<N>> for kind::Number {
+    type Options = NumberOptions;
+}
+
 macro_rules! number_input {
     ($($t:ty),*) => {$(
-        impl FieldKind<$t> for kind::Number {
-            type Options = NumberOptions;
-        }
-
-        impl FieldKind<$t> for kind::Slider {
-            type Options = NumberOptions;
-        }
-
-        impl FieldKind<Option<$t>> for kind::Number {
-            type Options = NumberOptions;
-        }
-
         impl FieldInput for $t {
             type Kind = kind::Number;
         }

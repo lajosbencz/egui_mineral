@@ -1,7 +1,7 @@
 use egui_mineral::date::Date;
 use egui_mineral::form::{
     FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi, Label, LabelSlot,
-    ListAction, ListControl, NumberOptions, SubmitControl, kind,
+    ListAction, ListControl, SubmitControl, kind,
 };
 use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::range::{Numeric, ScrubRate};
@@ -30,7 +30,7 @@ pub trait FormExt<T>: sealed::Sealed {
     fn show<R>(
         self,
         ui: &mut MineralUi<'_, Fluent>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, Fluent, T>) -> R,
+        add: impl FnOnce(&mut FormUi<'_, '_, Fluent, T>) -> R,
     ) -> FormResponse<R>;
 
     /// Every declared field in declaration order.
@@ -43,7 +43,7 @@ impl<T: FormModel> FormExt<T> for Form<'_, T> {
     fn show<R>(
         self,
         ui: &mut MineralUi<'_, Fluent>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, Fluent, T>) -> R,
+        add: impl FnOnce(&mut FormUi<'_, '_, Fluent, T>) -> R,
     ) -> FormResponse<R> {
         self.show_with(ui, |f| {
             let r = add(f);
@@ -471,10 +471,7 @@ impl FieldWidget<kind::Date, Date> for Fluent {
 fn number<N: Numeric + FieldInput>(
     ui: &mut MineralUi<'_, Fluent>,
     f: &mut FieldCtx<'_, N, kind::Number>,
-) -> egui::Response
-where
-    kind::Number: FieldKind<N, Options = NumberOptions>,
-{
+) -> egui::Response {
     let label = f.label();
     let o = f.spec().options();
     let range = o.range_for::<N>();
@@ -540,10 +537,7 @@ number_widgets!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
 fn optional_number<N: Numeric>(
     ui: &mut MineralUi<'_, Fluent>,
     f: &mut FieldCtx<'_, Option<N>, kind::Number>,
-) -> egui::Response
-where
-    kind::Number: FieldKind<Option<N>, Options = NumberOptions>,
-{
+) -> egui::Response {
     let label = f.label();
     let o = f.spec().options();
     let range = o.range_for::<N>();
@@ -591,10 +585,7 @@ fn spin_dress<N: Numeric>(
 }
 
 // No mixed state: mixed shows the bound value.
-impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Fluent
-where
-    kind::Slider: FieldKind<N, Options = NumberOptions>,
-{
+impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Fluent {
     type Props = ();
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, N, kind::Slider>, (): &()) -> egui::Response {

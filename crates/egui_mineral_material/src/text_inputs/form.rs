@@ -4,7 +4,7 @@ use crate::msg;
 use egui_mineral::date::Date;
 use egui_mineral::form::{
     FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi, LabelSlot,
-    ListAction, ListControl, NumberOptions, SubmitControl, kind,
+    ListAction, ListControl, SubmitControl, kind,
 };
 use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::range::Numeric;
@@ -31,7 +31,7 @@ pub trait FormExt<T>: sealed::Sealed {
     fn show<R>(
         self,
         ui: &mut MineralUi<'_, Material>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, Material, T>) -> R,
+        add: impl FnOnce(&mut FormUi<'_, '_, Material, T>) -> R,
     ) -> FormResponse<R>;
 
     /// Every declared field in declaration order.
@@ -44,7 +44,7 @@ impl<T: FormModel> FormExt<T> for Form<'_, T> {
     fn show<R>(
         self,
         ui: &mut MineralUi<'_, Material>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, Material, T>) -> R,
+        add: impl FnOnce(&mut FormUi<'_, '_, Material, T>) -> R,
     ) -> FormResponse<R> {
         self.show_with(ui, |f| {
             let r = add(f);
@@ -446,10 +446,7 @@ impl FieldWidget<kind::Date, Date> for Material {
 fn number<N: Numeric + FieldInput>(
     ui: &mut MineralUi<'_, Material>,
     f: &mut FieldCtx<'_, N, kind::Number>,
-) -> egui::Response
-where
-    kind::Number: FieldKind<N, Options = NumberOptions>,
-{
+) -> egui::Response {
     let (error, label) = decor(ui, f);
     let o = f.spec().options();
     let d = Dress::of(f, error);
@@ -508,10 +505,7 @@ number_widgets!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
 fn optional_number<N: Numeric>(
     ui: &mut MineralUi<'_, Material>,
     f: &mut FieldCtx<'_, Option<N>, kind::Number>,
-) -> egui::Response
-where
-    kind::Number: FieldKind<Option<N>, Options = NumberOptions>,
-{
+) -> egui::Response {
     let (error, label) = decor(ui, f);
     let o = f.spec().options();
     let d = Dress::of(f, error);
@@ -562,10 +556,7 @@ fn number_field<N: Numeric>(
 }
 
 // MD3 sliders have no error or mixed state: the error or help text goes below. Without a range it spans `N`.
-impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Material
-where
-    kind::Slider: FieldKind<N, Options = NumberOptions>,
-{
+impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Material {
     type Props = ();
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, N, kind::Slider>, (): &()) -> egui::Response {
@@ -611,7 +602,7 @@ struct NumberExtras {
 
 #[cfg(feature = "extras")]
 impl NumberExtras {
-    fn of<V: FieldInput, Kd: FieldKind<V, Options = NumberOptions>>(
+    fn of<V: FieldInput, Kd: FieldKind<V, Options = egui_mineral::form::NumberOptions>>(
         ui: &MineralUi<'_, Material>,
         f: &FieldCtx<'_, V, Kd>,
     ) -> Self {

@@ -706,7 +706,7 @@ struct Live {
     saw_mixed: Vec<bool>,
 }
 
-fn live_fields(f: &mut FormUi<'_, '_, '_, TestKit, Probe>, saw: &mut Vec<bool>, typed: Option<&str>) {
+fn live_fields(f: &mut FormUi<'_, '_, TestKit, Probe>, saw: &mut Vec<bool>, typed: Option<&str>) {
     f.custom(Probe::KEYS.note, |ui, c| {
         saw.push(c.mixed());
         let ((), changed) = c.with_value(String::new, |v| {
@@ -1153,7 +1153,7 @@ fn view_passes_rust_through_and_matches_variants_with_guards_and_or_patterns() {
 }
 
 // Forms that apply each edit at once need no `FormKitControls`.
-fn settings<K: FormKit>(f: &mut FormUi<'_, '_, '_, K, Probe>) {
+fn settings<K: FormKit>(f: &mut FormUi<'_, '_, K, Probe>) {
     f.section("general", "General");
     f.form_error();
 }
@@ -1347,7 +1347,7 @@ fn a_table_spans_cells_and_spaces_its_rows() {
                 let seen_cells = seen.clone();
                 let t = f.within(table, |f| {
                     let seen = seen_cells;
-                    let cell = |f: &mut FormUi<'_, '_, '_, TestKit, Order>, span: usize, w: f32| {
+                    let cell = |f: &mut FormUi<'_, '_, TestKit, Order>, span: usize, w: f32| {
                         f.cell(Cell::new().span(span));
                         let r = f.content(|ui, _| ui.allocate_response(egui::vec2(w, 8.0), egui::Sense::hover()));
                         seen.borrow_mut().push(r.rect);
@@ -1756,7 +1756,7 @@ fn a_table_takes_headings_from_its_first_row_and_rows_from_list_items() {
     h.run();
     h.run();
     let table = h.state().value.2;
-    assert!(table.height() >= 10.0, "an empty list keeps its headings: {table:?}");
+    assert!(table.height() < 1.0, "an empty table draws nothing: {table:?}");
 }
 
 #[test]
@@ -1765,7 +1765,7 @@ fn a_table_with_a_column_count_breaks_rows_itself() {
         |ui, (state, value, seen): &mut (FormState, Order, Vec<egui::Rect>)| {
             seen.clear();
             Form::new("o", state, value).show_with(ui, |f| {
-                f.within(Table::new("t").columns(2), |f| {
+                f.within(Table::new("t").columns(2).heading(1, "Y"), |f| {
                     for _ in 0..4 {
                         let r = f.content(|ui, _| ui.allocate_response(egui::vec2(10.0, 8.0), egui::Sense::hover()));
                         seen.push(r.rect);
@@ -1790,4 +1790,6 @@ fn a_table_with_a_column_count_breaks_rows_itself() {
         "{r:?}"
     );
     assert!((r[0].left() - r[2].left()).abs() < 0.5, "{r:?}");
+    // TestKit headings are 10 high; one heading heads the row.
+    assert!(r[0].top() >= 10.0, "a sparse heading row: {r:?}");
 }
