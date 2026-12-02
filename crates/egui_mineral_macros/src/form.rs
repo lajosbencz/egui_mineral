@@ -339,7 +339,6 @@ struct Ctx<'a> {
     v: Ident,
     f: Ident,
     s: Ident,
-    c: Ident,
     // `#[form(context = ..)]`: conditions take `(&Self, &Context)`.
     context: Option<&'a Type>,
     messages: Option<&'a syn::Path>,
@@ -404,21 +403,11 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         .options
         .iter()
         .map(|(name, value)| quote_spanned!(name.span()=> .#name(#value)));
-    // With a context, spec expressions see it as `context`; a context of another type disables the field.
+    // With a context, spec expressions see it as `context`.
     let (context_param, spec) = match cx.context {
         Some(cty) => {
             let context = Ident::new("context", Span::call_site());
-            let c = &cx.c;
-            let fallback = humanize(raw);
-            (
-                quote!(, #context: &#cty),
-                quote! {
-                    spec_in_context(|#s, #c| match #c.downcast_ref::<#cty>() {
-                        ::core::option::Option::Some(#c) => Self::#spec_fn(#s, #c),
-                        ::core::option::Option::None => #form::FieldSpec::new(#fallback).disabled(true),
-                    })
-                },
-            )
+            (quote!(, #context: &#cty), quote!(spec_in_context(Self::#spec_fn)))
         }
         None => (quote!(), quote!(spec_with(Self::#spec_fn))),
     };
@@ -568,19 +557,15 @@ fn guard(out: &mut Out, cx: &Ctx<'_>, a: &FieldAttrs, ident: &Ident) {
         return;
     };
     let method = format_ident!("__show_if_{}", ident.to_string().trim_start_matches("r#"));
-    let s = &cx.s;
     let init = &key.init;
     key.init = if let Some(cty) = cx.context {
-        let c = &cx.c;
         let context = Ident::new("context", Span::call_site());
         out.specs.push(quote_spanned!(e.span()=>
             #[doc(hidden)]
             #[allow(clippy::unused_self)]
             fn #method(&self, #context: &#cty) -> bool { #e }
         ));
-        quote_spanned!(e.span()=> #init.show_if_in_context(|#s, #c| {
-            #c.downcast_ref::<#cty>().is_some_and(|#c| Self::#method(#s, #c))
-        }))
+        quote_spanned!(e.span()=> #init.show_if_in_context(Self::#method))
     } else {
         out.specs.push(quote_spanned!(e.span()=>
             #[doc(hidden)]
@@ -599,7 +584,10 @@ impl Ctx<'_> {
             || quote_spanned!(e.span()=> #e),
             |cx| {
                 let context = Ident::new("context", Span::call_site());
-                quote_spanned!(e.span()=> #v.context().is_some_and(|#context: &#cx| #e))
+                quote_spanned!(e.span()=> {
+                    let #context: &#cx = #v.context();
+                    #e
+                })
             },
         )
     }
@@ -624,7 +612,6 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
         v: Ident::new("v", Span::mixed_site()),
         f: Ident::new("f", Span::mixed_site()),
         s: Ident::new("s", Span::mixed_site()),
-        c: Ident::new("c", Span::mixed_site()),
         context: attrs.context.as_ref(),
         messages: attrs.messages.as_ref(),
         type_name: ty.to_string().trim_start_matches("r#").to_owned(),
@@ -884,6 +871,20 @@ fn expand_enum(
     let model = shared.model(&quote!(#(#checks)*), &edits);
     let visit = shared.visit(&bounds, keys.len(), &indices, &bodies);
     Ok(quote!(#keys_items #model #visit))
+}
+
+pub(crate) fn expand_context(input: &DeriveInput) -> syn::Result<TokenStream2> {
+    let root = type_attrs(&input.attrs)?.root.unwrap_or_else(crate::model_host);
+    let ty = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    Ok(quote! {
+        #[automatically_derived]
+        impl #impl_generics #root::form::Provide<Self> for #ty #ty_generics #where_clause {
+            fn provide(&self) -> &Self {
+                self
+            }
+        }
+    })
 }
 
 pub(crate) fn expand_pick(input: &DeriveInput) -> syn::Result<TokenStream2> {

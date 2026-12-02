@@ -1,10 +1,10 @@
-use std::any::Any;
+use std::fmt;
 
 use super::{
     Cell, Column, Container, EditGesture, FieldId, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState,
     FormEdit, FormKeys, FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey,
     Placement, Report, Row, ValidateOn, ValidationError, VariantKey, VisitField, VisitFields, VisitList, VisitNested,
-    VisitSection, VisitVariant, nested_context,
+    VisitSection, VisitVariant,
 };
 use crate::{
     i18n::DirectionExt as _,
@@ -607,7 +607,7 @@ impl<'a, U: Default + 'a, G> ListControls<'a, U, G> {
 }
 
 /// Keys of the value `f` places, without naming its type (for generated layout code).
-pub fn keys_of<K, T: FormKeys>(_: &FormUi<'_, '_, K, T>) -> T::Keys {
+pub fn keys_of<K, T: FormKeys + FormModel>(_: &FormUi<'_, '_, K, T>) -> T::Keys {
     T::KEYS
 }
 
@@ -647,13 +647,15 @@ where
     }
 }
 
-impl<K: FieldWidget<Kd, V>, T, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for FormUi<'_, '_, K, T> {
+impl<K: FieldWidget<Kd, V>, T: FormModel, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd>
+    for FormUi<'_, '_, K, T>
+{
     fn visit_field(&mut self, key: FieldKey<T, V, Kd>) {
         self.show(key);
     }
 }
 
-impl<K, T, U: FormFields<K>> VisitNested<T, U> for FormUi<'_, '_, K, T> {
+impl<K, T: FormModel, U: FormFields<K>> VisitNested<T, U> for FormUi<'_, '_, K, T> {
     fn visit_nested(&mut self, key: NestedKey<T, U>) {
         #[expect(
             clippy::redundant_closure_for_method_calls,
@@ -663,7 +665,7 @@ impl<K, T, U: FormFields<K>> VisitNested<T, U> for FormUi<'_, '_, K, T> {
     }
 }
 
-impl<K, E, P: FormFields<K>> VisitVariant<E, P> for FormUi<'_, '_, K, E> {
+impl<K, E: FormModel, P: FormFields<K>> VisitVariant<E, P> for FormUi<'_, '_, K, E> {
     fn visit_variant(&mut self, key: VariantKey<E, P>) {
         #[expect(
             clippy::redundant_closure_for_method_calls,
@@ -674,7 +676,7 @@ impl<K, E, P: FormFields<K>> VisitVariant<E, P> for FormUi<'_, '_, K, E> {
 }
 
 // Keyed `<form salt>-<field path>-section`; waits for the first field of its section shown.
-impl<K: FormKit, T> VisitSection<T> for FormUi<'_, '_, K, T> {
+impl<K: FormKit, T: FormModel> VisitSection<T> for FormUi<'_, '_, K, T> {
     fn visit_section(&mut self, key: impl KeyName<Owner = T>, title: Label) {
         let path = self.path(key);
         let key = StableId::of(self.form_salt(), (path.salt().clone(), "section"));
@@ -683,7 +685,7 @@ impl<K: FormKit, T> VisitSection<T> for FormUi<'_, '_, K, T> {
     }
 }
 
-impl<K, T, U: FormFields<K>> VisitList<T, U> for FormUi<'_, '_, K, T> {
+impl<K, T: FormModel, U: FormFields<K>> VisitList<T, U> for FormUi<'_, '_, K, T> {
     fn visit_list(&mut self, key: ListKey<T, U>) {
         self.list(key, |f, _| f.rest());
     }
@@ -987,19 +989,22 @@ impl<'a, K> Pass<'a, K> {
 
 /// Places the fields of a form value `T` (the whole form, or a nested value or list item of it) and the content
 /// between them, in the current [`Container`].
-pub struct FormUi<'f, 'a, K, T> {
+pub struct FormUi<'f, 'a, K, T: FormModel> {
     pub(super) ui: MineralUi<'f, K>,
     pub(super) pass: &'f mut Pass<'a, K>,
     pub(super) value: &'f mut T,
-    // `T::Context`, or `()` for a nested value that declares none.
-    pub(super) context: &'f dyn Any,
+    pub(super) context: &'f T::Context,
     pub(super) prefix: Option<FieldPath>,
     pub(super) placed: Vec<usize>,
 }
 
-crate::kit::opaque_debug!(FormUi<'_, '_, K, T>);
+impl<K, T: FormModel> fmt::Debug for FormUi<'_, '_, K, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FormUi").finish_non_exhaustive()
+    }
+}
 
-impl<'f, 'a, K, T> FormUi<'f, 'a, K, T> {
+impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     /// Ui the fields are placed in, for content outside the container's placement.
     pub fn ui(&mut self) -> &mut MineralUi<'f, K> {
         &mut self.ui
@@ -1181,7 +1186,7 @@ impl<'f, 'a, K, T> FormUi<'f, 'a, K, T> {
         Some(add(&mut FormUi {
             ui: self.ui.reborrow(),
             pass: &mut *self.pass,
-            context: nested_context::<U>(self.context),
+            context: key.context(self.context),
             value: key.get_mut(self.value),
             prefix,
             placed: Vec::new(),
@@ -1200,7 +1205,7 @@ impl<'f, 'a, K, T> FormUi<'f, 'a, K, T> {
             return None;
         }
         let prefix = Some(self.path(key));
-        let context = nested_context::<P>(self.context);
+        let context = key.context(self.context);
         let value = key.get_mut(self.value)?;
         Some(add(&mut FormUi {
             ui: self.ui.reborrow(),
@@ -1228,7 +1233,7 @@ impl<'f, 'a, K, T> FormUi<'f, 'a, K, T> {
             return Vec::new();
         }
         let path = self.path(key);
-        let context = nested_context::<U>(self.context);
+        let context = key.context(self.context);
         let items = key.get_mut(self.value);
         let len = items.len();
         let mut ops = Vec::new();
@@ -1374,7 +1379,7 @@ impl<'f, 'a, K, T> FormUi<'f, 'a, K, T> {
 
     /// Inserts `item` at `index` (clamped to the length) of list `key`, as a user edit
     /// ([`FormEdit::Inserted`]), e.g. from an add button.
-    pub fn insert<U>(&mut self, key: ListKey<T, U>, index: usize, item: U) {
+    pub fn insert<U: FormModel>(&mut self, key: ListKey<T, U>, index: usize, item: U) {
         let path = self.path(key);
         let items = key.get_mut(self.value);
         let index = index.min(items.len());

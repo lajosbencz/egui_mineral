@@ -2,8 +2,8 @@
 
 use egui_mineral_model::{
     form::{
-        FieldInput, FieldKey, FieldKind, Form, FormModel, KeyName, Label, ListKey, NestedKey, VariantKey, VisitField,
-        VisitFields, VisitList, VisitNested, VisitSection, VisitVariant,
+        FieldInput, FieldKey, FieldKind, Form, FormContext, FormModel, KeyName, Label, ListKey, NestedKey, VariantKey,
+        VisitField, VisitFields, VisitList, VisitNested, VisitSection, VisitVariant,
     },
     i18n::{Args, AsciiFormat, I18n, Locale, Localizer, locale},
 };
@@ -50,7 +50,7 @@ struct Texts<'a, T> {
     out: Vec<(String, Option<String>)>,
 }
 
-impl<T, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for Texts<'_, T> {
+impl<T: FormModel<Context = ()>, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for Texts<'_, T> {
     fn visit_field(&mut self, key: FieldKey<T, V, Kd>) {
         let spec = key.spec(self.value, &());
         let help = spec.supporting_label().and_then(|l| l.optional(self.i18n));
@@ -58,26 +58,26 @@ impl<T, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for Texts<'_, T> {
     }
 }
 
-impl<T, U> VisitNested<T, U> for Texts<'_, T> {
+impl<T: FormModel, U: FormModel> VisitNested<T, U> for Texts<'_, T> {
     fn visit_nested(&mut self, key: NestedKey<T, U>) {
         self.out.push((format!("nested {}", key.name()), None));
     }
 }
 
-impl<T> VisitSection<T> for Texts<'_, T> {
+impl<T: FormModel> VisitSection<T> for Texts<'_, T> {
     fn visit_section(&mut self, key: impl KeyName<Owner = T>, title: Label) {
         self.out
             .push((format!("section {} {}", key.name(), title.text(self.i18n)), None));
     }
 }
 
-impl<E, P> VisitVariant<E, P> for Texts<'_, E> {
+impl<E: FormModel, P: FormModel> VisitVariant<E, P> for Texts<'_, E> {
     fn visit_variant(&mut self, key: VariantKey<E, P>) {
         self.out.push((format!("variant {}", key.name()), None));
     }
 }
 
-impl<T, U> VisitList<T, U> for Texts<'_, T> {
+impl<T: FormModel, U: FormModel> VisitList<T, U> for Texts<'_, T> {
     fn visit_list(&mut self, key: ListKey<T, U>) {
         self.out.push((format!("list {}", key.name()), None));
     }
@@ -125,6 +125,7 @@ fn visitors_see_fields_in_declaration_order() {
     assert!(trip.report(&AsciiFormat::default()).is_valid());
 }
 
+#[derive(FormContext)]
 struct Role {
     admin: bool,
 }
@@ -249,10 +250,6 @@ fn spec_expressions_read_the_form_context() {
     assert_eq!(width.label().text(&i18n), "Width (mm)");
     let format = ExportForm::KEYS.format.spec(&f, &cx);
     assert_eq!(format.options().items().len(), 2);
-    assert!(
-        ExportForm::KEYS.width.spec(&f, &()).is_disabled(),
-        "a context of another type disables the field"
-    );
 }
 
 #[derive(Debug)]
@@ -280,4 +277,30 @@ fn message_labels_and_app_kind_options() {
     assert_eq!(spec.label(), &Label::Message("wizard-step"));
     assert_eq!(spec.supporting_label(), Some(&Label::Message("wizard-step-help")));
     assert_eq!(spec.options(), &StepOptions { count: 4 });
+}
+
+struct Shop {
+    owner: Role,
+}
+
+impl egui_mineral_model::form::Provide<Role> for Shop {
+    fn provide(&self) -> &Role {
+        &self.owner
+    }
+}
+
+#[derive(Default, Form)]
+#[form(context = Shop)]
+struct Storefront {
+    #[form(nested)]
+    owner: Owner,
+}
+
+#[test]
+fn a_nested_value_reads_the_part_of_the_context_its_parent_provides() {
+    let s = Storefront::default();
+    let report = |admin| s.report_with(&Shop { owner: Role { admin } }, &AsciiFormat::default());
+    let email = Storefront::KEYS.owner.then(Owner::KEYS.email);
+    assert!(report(true).error(email.clone()).is_some());
+    assert!(report(false).error(email).is_none());
 }

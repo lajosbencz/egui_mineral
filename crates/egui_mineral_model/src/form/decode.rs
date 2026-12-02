@@ -53,7 +53,7 @@ pub fn decode_field(edit: &FormEdit, at: Option<&FieldPath>, key: impl KeyName) 
 }
 
 /// Edit of the nested value `key` of `value` at `at`.
-pub fn decode_nested<T, U: FormModel>(
+pub fn decode_nested<T: FormModel, U: FormModel>(
     edit: &FormEdit,
     at: Option<&FieldPath>,
     key: NestedKey<T, U>,
@@ -67,7 +67,7 @@ pub fn decode_nested<T, U: FormModel>(
 }
 
 /// Edit of the active variant `key` of `value` at `at`.
-pub fn decode_variant<E, P: FormModel>(
+pub fn decode_variant<E: FormModel, P: FormModel>(
     edit: &FormEdit,
     at: Option<&FieldPath>,
     key: VariantKey<E, P>,
@@ -82,7 +82,7 @@ pub fn decode_variant<E, P: FormModel>(
 }
 
 /// Edit of the list `key` of `value` at `at`: a list change, or an edit inside one of its items.
-pub fn decode_list<T, U: FormModel>(
+pub fn decode_list<T: FormModel, U: FormModel>(
     edit: &FormEdit,
     at: Option<&FieldPath>,
     key: ListKey<T, U>,

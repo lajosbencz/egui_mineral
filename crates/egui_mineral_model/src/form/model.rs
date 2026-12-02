@@ -1,9 +1,4 @@
-use std::{
-    any::{Any, TypeId},
-    collections::HashSet,
-    fmt,
-    sync::Arc,
-};
+use std::{collections::HashSet, fmt, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
@@ -18,9 +13,8 @@ use crate::{
 /// [`Self::spec_with`].
 ///
 /// Conditions and specs come in two forms: on the form value (`show_if`, `spec_with`), or on the value and the
-/// form's [`FormModel::Context`] as `&dyn Any` (`show_if_in_context`, `spec_in_context`), which the form hands
-/// over as the `T::Context` it was given; `#[derive(Form)]` downcasts it for `#[form(context = ..)]` types.
-pub struct FieldKey<T, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kind> {
+/// form's [`FormModel::Context`] (`show_if_in_context`, `spec_in_context`).
+pub struct FieldKey<T: FormModel, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kind> {
     name: &'static str,
     index: usize,
     get: fn(&T) -> &V,
@@ -30,13 +24,13 @@ pub struct FieldKey<T, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kind
 }
 
 // Value computed from the form value, or from it and the form context.
-enum Computed<T, R> {
+enum Computed<T: FormModel, R> {
     Value(fn(&T) -> R),
-    Context(fn(&T, &dyn Any) -> R),
+    Context(fn(&T, &T::Context) -> R),
 }
 
-impl<T, R> Computed<T, R> {
-    fn get(&self, value: &T, context: &dyn Any) -> R {
+impl<T: FormModel, R> Computed<T, R> {
+    fn get(&self, value: &T, context: &T::Context) -> R {
         match self {
             Self::Value(f) => f(value),
             Self::Context(f) => f(value, context),
@@ -44,46 +38,62 @@ impl<T, R> Computed<T, R> {
     }
 }
 
-impl<T, R> Clone for Computed<T, R> {
+impl<T: FormModel, R> Clone for Computed<T, R> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<T, R> Copy for Computed<T, R> {}
+impl<T: FormModel, R> Copy for Computed<T, R> {}
+
+/// Context `C` of a nested value or list item, provided by the form context it lives in. Every context provides
+/// `()`; `#[derive(FormContext)]` makes a type provide itself, and an app impl projects a part of its context.
+pub trait Provide<C> {
+    /// `C` in this context.
+    fn provide(&self) -> &C;
+}
+
+impl<C> Provide<()> for C {
+    fn provide(&self) -> &() {
+        &()
+    }
+}
 
 /// Field of `T` holding a nested form value `U`, validated and shown with `U`'s own fields.
-pub struct NestedKey<T, U> {
+pub struct NestedKey<T: FormModel, U: FormModel> {
     name: &'static str,
     index: usize,
     get: fn(&T) -> &U,
     get_mut: fn(&mut T) -> &mut U,
+    provide: fn(&T::Context) -> &U::Context,
     visible: Option<Computed<T, bool>>,
 }
 
 /// Variant of the enum form value `E` holding a form value `P`: `#[derive(Form)]` on an enum generates one per
 /// payload variant. Only the active variant is validated and shown, its fields under the variant's key.
-pub struct VariantKey<E, P> {
+pub struct VariantKey<E: FormModel, P: FormModel> {
     name: &'static str,
     index: usize,
     get: fn(&E) -> Option<&P>,
     get_mut: fn(&mut E) -> Option<&mut P>,
+    provide: fn(&E::Context) -> &P::Context,
     visible: Option<Computed<E, bool>>,
 }
 
 /// Field of `T` holding a list of form values `U`. Item `i` lives under [`Self::at`]`(i)`, so the meta state of an
 /// item (dirty, touched, server errors) and its widget state follow its index; [`Self::keyed`] makes them follow the
 /// item when items are removed or reordered.
-pub struct ListKey<T, U> {
+pub struct ListKey<T: FormModel, U: FormModel> {
     name: &'static str,
     index: usize,
     get: fn(&T) -> &Vec<U>,
     get_mut: fn(&mut T) -> &mut Vec<U>,
+    provide: fn(&T::Context) -> &U::Context,
     visible: Option<Computed<T, bool>>,
     key: Option<fn(&U) -> Salt>,
 }
 
-impl<T, V: FieldInput, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
+impl<T: FormModel, V: FieldInput, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
     /// `name` keys the field (salt and agent key part) and labels it until [`Self::spec_with`]; `index` is its
     /// declaration order, the index [`VisitFields::visit_index`](super::VisitFields::visit_index) hands it out at.
     pub const fn new(name: &'static str, index: usize, get: fn(&T) -> &V, get_mut: fn(&mut T) -> &mut V) -> Self {
@@ -106,7 +116,7 @@ impl<T, V: FieldInput, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
 
     /// Presentation computed from the form value and the form context.
     #[must_use]
-    pub const fn spec_in_context(mut self, spec: fn(&T, &dyn Any) -> FieldSpec<V, Kd>) -> Self {
+    pub const fn spec_in_context(mut self, spec: fn(&T, &T::Context) -> FieldSpec<V, Kd>) -> Self {
         self.spec = Some(Computed::Context(spec));
         self
     }
@@ -121,23 +131,32 @@ impl<T, V: FieldInput, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
         (self.get_mut)(value)
     }
 
-    /// Presentation of the field, computed from `value` and the form `context` (`&()` for none).
-    pub fn spec(self, value: &T, context: &dyn Any) -> FieldSpec<V, Kd> {
+    /// Presentation of the field, computed from `value` and the form `context`.
+    pub fn spec(self, value: &T, context: &T::Context) -> FieldSpec<V, Kd> {
         self.spec
             .map_or_else(|| FieldSpec::new(self.name), |spec| spec.get(value, context))
     }
 }
 
-impl<T, U> NestedKey<T, U> {
-    /// `name` keys the field; `index` is its declaration order.
-    pub const fn new(name: &'static str, index: usize, get: fn(&T) -> &U, get_mut: fn(&mut T) -> &mut U) -> Self {
+impl<T: FormModel, U: FormModel> NestedKey<T, U> {
+    /// `name` keys the field; `index` is its declaration order. The form's context provides the nested one.
+    pub const fn new(name: &'static str, index: usize, get: fn(&T) -> &U, get_mut: fn(&mut T) -> &mut U) -> Self
+    where
+        T::Context: Provide<U::Context>,
+    {
         Self {
             name,
             index,
             get,
             get_mut,
+            provide: <T::Context as Provide<U::Context>>::provide,
             visible: None,
         }
+    }
+
+    /// Context of the nested value in the form `context`.
+    pub fn context(self, context: &T::Context) -> &U::Context {
+        (self.provide)(context)
     }
 
     /// Field `key` of the nested value.
@@ -156,22 +175,31 @@ impl<T, U> NestedKey<T, U> {
     }
 }
 
-impl<E, P> VariantKey<E, P> {
+impl<E: FormModel, P: FormModel> VariantKey<E, P> {
     /// `name` keys the variant; `index` is its declaration order among the payload variants; `get` and `get_mut`
-    /// are `Some` while the variant is active.
+    /// are `Some` while the variant is active. The form's context provides the variant's.
     pub const fn new(
         name: &'static str,
         index: usize,
         get: fn(&E) -> Option<&P>,
         get_mut: fn(&mut E) -> Option<&mut P>,
-    ) -> Self {
+    ) -> Self
+    where
+        E::Context: Provide<P::Context>,
+    {
         Self {
             name,
             index,
             get,
             get_mut,
+            provide: <E::Context as Provide<P::Context>>::provide,
             visible: None,
         }
+    }
+
+    /// Context of the variant's value in the form `context`.
+    pub fn context(self, context: &E::Context) -> &P::Context {
+        (self.provide)(context)
     }
 
     /// Field `key` of the variant's value.
@@ -190,22 +218,31 @@ impl<E, P> VariantKey<E, P> {
     }
 }
 
-impl<T, U> ListKey<T, U> {
-    /// `name` keys the field; `index` is its declaration order.
+impl<T: FormModel, U: FormModel> ListKey<T, U> {
+    /// `name` keys the field; `index` is its declaration order. The form's context provides the items'.
     pub const fn new(
         name: &'static str,
         index: usize,
         get: fn(&T) -> &Vec<U>,
         get_mut: fn(&mut T) -> &mut Vec<U>,
-    ) -> Self {
+    ) -> Self
+    where
+        T::Context: Provide<U::Context>,
+    {
         Self {
             name,
             index,
             get,
             get_mut,
+            provide: <T::Context as Provide<U::Context>>::provide,
             visible: None,
             key: None,
         }
+    }
+
+    /// Context of the items in the form `context`.
+    pub fn context(self, context: &T::Context) -> &U::Context {
+        (self.provide)(context)
     }
 
     /// Items keep their state by `key` (an id unique in the list, [`item_salt`](super::item_salt) of it) instead
@@ -248,7 +285,7 @@ impl<T, U> ListKey<T, U> {
 /// Path segment of a [`FieldKey`], [`NestedKey`], [`ListKey`] or [`VariantKey`]; sealed.
 pub trait KeyName: sealed::Sealed + Copy {
     /// Type the field belongs to.
-    type Owner;
+    type Owner: FormModel;
 
     /// Key text.
     fn name(self) -> &'static str;
@@ -256,8 +293,8 @@ pub trait KeyName: sealed::Sealed + Copy {
     /// Declaration order in its type.
     fn index(self) -> usize;
 
-    /// `show_if` condition of the key; `true` without one. `context` is the form's, `&()` for none.
-    fn is_visible(self, value: &Self::Owner, context: &dyn Any) -> bool;
+    /// `show_if` condition of the key; `true` without one.
+    fn is_visible(self, value: &Self::Owner, context: &<Self::Owner as FormModel>::Context) -> bool;
 }
 
 mod sealed {
@@ -266,9 +303,9 @@ mod sealed {
 
 macro_rules! key_common {
     ($key:ident<$t:ident $(, $p:ident $(: $bound:path)?)*>) => {
-        impl<$t $(, $p $(: $bound)?)*> sealed::Sealed for $key<$t $(, $p)*> {}
+        impl<$t: FormModel $(, $p $(: $bound)?)*> sealed::Sealed for $key<$t $(, $p)*> {}
 
-        impl<$t $(, $p $(: $bound)?)*> $key<$t $(, $p)*> {
+        impl<$t: FormModel $(, $p $(: $bound)?)*> $key<$t $(, $p)*> {
             /// While `visible` is `false` for the form value, the field is neither shown nor checked.
             #[must_use]
             pub const fn show_if(mut self, visible: fn(&$t) -> bool) -> Self {
@@ -278,13 +315,13 @@ macro_rules! key_common {
 
             /// [`Self::show_if`] on the form value and the form context.
             #[must_use]
-            pub const fn show_if_in_context(mut self, visible: fn(&$t, &dyn Any) -> bool) -> Self {
+            pub const fn show_if_in_context(mut self, visible: fn(&$t, &$t::Context) -> bool) -> Self {
                 self.visible = Some(Computed::Context(visible));
                 self
             }
         }
 
-        impl<$t $(, $p $(: $bound)?)*> KeyName for $key<$t $(, $p)*> {
+        impl<$t: FormModel $(, $p $(: $bound)?)*> KeyName for $key<$t $(, $p)*> {
             type Owner = $t;
 
             fn name(self) -> &'static str {
@@ -295,32 +332,32 @@ macro_rules! key_common {
                 self.index
             }
 
-            fn is_visible(self, value: &$t, context: &dyn Any) -> bool {
+            fn is_visible(self, value: &$t, context: &$t::Context) -> bool {
                 self.visible.is_none_or(|v| v.get(value, context))
             }
         }
 
-        impl<$t $(, $p $(: $bound)?)*> Clone for $key<$t $(, $p)*> {
+        impl<$t: FormModel $(, $p $(: $bound)?)*> Clone for $key<$t $(, $p)*> {
             fn clone(&self) -> Self {
                 *self
             }
         }
 
-        impl<$t $(, $p $(: $bound)?)*> Copy for $key<$t $(, $p)*> {}
+        impl<$t: FormModel $(, $p $(: $bound)?)*> Copy for $key<$t $(, $p)*> {}
 
-        impl<$t $(, $p $(: $bound)?)*> fmt::Debug for $key<$t $(, $p)*> {
+        impl<$t: FormModel $(, $p $(: $bound)?)*> fmt::Debug for $key<$t $(, $p)*> {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.debug_tuple(stringify!($key)).field(&self.name).finish()
             }
         }
 
-        impl<$t $(, $p $(: $bound)?)*> From<$key<$t $(, $p)*>> for FieldPath {
+        impl<$t: FormModel $(, $p $(: $bound)?)*> From<$key<$t $(, $p)*>> for FieldPath {
             fn from(key: $key<$t $(, $p)*>) -> Self {
                 Self::root(key.name)
             }
         }
 
-        impl<$t $(, $p $(: $bound)?)*> From<$key<$t $(, $p)*>> for FieldId {
+        impl<$t: FormModel $(, $p $(: $bound)?)*> From<$key<$t $(, $p)*>> for FieldId {
             fn from(key: $key<$t $(, $p)*>) -> Self {
                 FieldPath::from(key).id
             }
@@ -329,9 +366,9 @@ macro_rules! key_common {
 }
 
 key_common!(FieldKey<T, V: FieldInput, Kd: FieldKind<V>>);
-key_common!(NestedKey<T, U>);
-key_common!(ListKey<T, U>);
-key_common!(VariantKey<T, U>);
+key_common!(NestedKey<T, U: FormModel>);
+key_common!(ListKey<T, U: FormModel>);
+key_common!(VariantKey<T, U: FormModel>);
 
 /// Location of a field in the form value: field keys and list indices from the root.
 #[derive(Clone)]
@@ -515,9 +552,8 @@ impl Report {
 /// count.
 pub trait FormModel: Sized {
     /// App state the field conditions read besides the value (a role, feature flags), handed to the form
-    /// with the value; `()` for none. Nested values and list items get it when they declare the same type,
-    /// or `()`.
-    type Context: Any;
+    /// with the value; `()` for none. Nested values and list items get the context this one [`Provide`]s.
+    type Context;
 
     /// Typed edit of this value, e.g. the `<Type>Edit` enum `#[derive(Form)]` generates: one variant per field,
     /// nested and list fields wrapping their own edits.
@@ -545,17 +581,32 @@ pub trait FormModel: Sized {
     }
 }
 
+// No fields: content placed outside any value (`FormUi::unbound`).
+impl FormModel for () {
+    type Context = ();
+    type Edit = ();
+
+    fn validate(&self, _: &mut Validation<'_, Self>) {}
+
+    fn decode(&self, _: &FormEdit, _: Option<&FieldPath>) -> Option<Self::Edit> {
+        None
+    }
+}
+
 /// Collects the checks of a [`FormModel`] `T` into a [`Report`]; keys read their values from `T`.
-pub struct Validation<'a, T> {
+pub struct Validation<'a, T: FormModel> {
     value: &'a T,
-    // `T::Context`, or `()` for a nested value that declares none.
-    context: &'a dyn Any,
+    context: &'a T::Context,
     locale: &'a dyn LocaleFormat,
     prefix: Option<&'a FieldPath>,
     report: &'a mut Report,
 }
 
-crate::opaque_debug!(Validation<'_, T>);
+impl<T: FormModel> fmt::Debug for Validation<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Validation").finish_non_exhaustive()
+    }
+}
 
 impl<'a, T: FormModel> Validation<'a, T> {
     /// Checks of the form value `value` in `context` into `report`, e.g. app rules run after
@@ -564,16 +615,14 @@ impl<'a, T: FormModel> Validation<'a, T> {
         Self::under(value, context, locale, None, report)
     }
 
-    /// Form context the conditions read; `None` in a nested value whose context type differs from the form's.
-    pub fn context(&self) -> Option<&'a T::Context> {
-        self.context.downcast_ref()
+    /// Form context the conditions read.
+    pub fn context(&self) -> &'a T::Context {
+        self.context
     }
-}
 
-impl<'a, T> Validation<'a, T> {
     fn under(
         value: &'a T,
-        context: &'a dyn Any,
+        context: &'a T::Context,
         locale: &'a dyn LocaleFormat,
         prefix: Option<&'a FieldPath>,
         report: &'a mut Report,
@@ -657,7 +706,7 @@ impl<'a, T> Validation<'a, T> {
         }
         let path = self.path(key);
         let value = key.get(self.value);
-        let context = nested_context::<U>(self.context);
+        let context = key.context(self.context);
         value.validate(&mut Validation::under(
             value,
             context,
@@ -673,7 +722,7 @@ impl<'a, T> Validation<'a, T> {
             return;
         };
         let path = self.path(key);
-        let context = nested_context::<P>(self.context);
+        let context = key.context(self.context);
         value.validate(&mut Validation::under(
             value,
             context,
@@ -690,7 +739,7 @@ impl<'a, T> Validation<'a, T> {
         }
         let path = self.path(key);
         self.report.check(&path);
-        let context = nested_context::<U>(self.context);
+        let context = key.context(self.context);
         for (i, item) in key.get(self.value).iter().enumerate() {
             let at = key.item_under(&path, i, item);
             item.validate(&mut Validation::under(
@@ -702,22 +751,6 @@ impl<'a, T> Validation<'a, T> {
             ));
         }
     }
-}
-
-/// Context of a nested value or list item `U` in a form given `context`: the same one when `U` declares its type,
-/// else `()`; for form drivers placing nested values.
-pub fn nested_context<U: FormModel>(context: &dyn Any) -> &dyn Any {
-    if context.is::<U::Context>() {
-        return context;
-    }
-    if TypeId::of::<U::Context>() != TypeId::of::<()>() {
-        crate::sanitize::report(format_args!(
-            "nested form {} has context {}, the form gives another; its context conditions fail",
-            std::any::type_name::<U>(),
-            std::any::type_name::<U::Context>()
-        ));
-    }
-    &()
 }
 
 /// Checks of one field; the first failing check sets its error. Optional blank values skip [`Self::check`].
