@@ -1392,3 +1392,68 @@ fn a_required_pick_holds_its_value_and_empty_optional_text_is_none() {
     h.run();
     assert_eq!(h.state().value.1.role, Job::Dev);
 }
+
+#[derive(Clone, Default, egui_mineral::form::Form)]
+struct Step {
+    #[form(label = "Step")]
+    name: String,
+}
+
+#[derive(Default, egui_mineral::form::Form)]
+struct Recipe {
+    #[form(list)]
+    steps: Vec<Step>,
+}
+
+#[test]
+fn list_items_reorder_by_drag_and_lists_take_whole_and_added_items() {
+    use egui_mineral::form::{Form, FormState, ListControls, ListEdit};
+
+    type App = (FormState, Recipe, Vec<RecipeEdit>, bool);
+    let steps = ["a", "b", "c"].map(|n| Step { name: n.into() }).to_vec();
+    let value = Recipe { steps };
+    let mut h = harness(
+        (FormState::default(), value, Vec::new(), false),
+        |ui, (state, value, edits, reset): &mut App| {
+            let reset = std::mem::take(reset);
+            let r = Form::new("r", state, value).submit_control(false).show_with(ui, |f| {
+                let controls = ListControls::new().drag(true);
+                f.list_with(Recipe::KEYS.steps, controls, |f, _| f.rest());
+                f.list_add(Recipe::KEYS.steps, "Add step", Step::default);
+                if reset {
+                    f.set_list(Recipe::KEYS.steps, Vec::new());
+                }
+            });
+            edits.extend(r.edits);
+        },
+    );
+    h.run();
+    let handle = h.rect("r-steps-0-drag-button").center();
+    let below = h.rect("r-steps-2-drag-button").bottom() + 8.0;
+    let pointer = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.event(Event::PointerMoved(handle));
+    h.event(pointer(handle, true));
+    for y in [handle.y + 10.0, below] {
+        h.event(Event::PointerMoved(egui::pos2(handle.x, y)));
+    }
+    h.event(pointer(egui::pos2(handle.x, below), false));
+    h.run();
+    let names: Vec<_> = h.state().value.1.steps.iter().map(|s| s.name.clone()).collect();
+    assert_eq!(names, ["b", "c", "a"], "dropped after the last item");
+    assert!(
+        h.state()
+            .value
+            .2
+            .contains(&RecipeEdit::Steps(ListEdit::Moved { from: 0, to: 2 }))
+    );
+    h.click("r-steps-add-button");
+    assert_eq!(h.state().value.1.steps.len(), 4);
+    h.state_mut().value.3 = true;
+    h.run();
+    assert!(h.state().value.2.contains(&RecipeEdit::Steps(ListEdit::Replaced)));
+}

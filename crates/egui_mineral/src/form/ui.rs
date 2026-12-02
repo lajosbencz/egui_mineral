@@ -234,6 +234,8 @@ pub struct ListItem {
     index: usize,
     len: usize,
     op: Option<ListOp>,
+    dragging: bool,
+    dropped: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -262,12 +264,79 @@ impl ListItem {
     pub fn move_to(&mut self, index: usize) {
         self.op = Some(ListOp::Move(index.min(self.len.saturating_sub(1))));
     }
+
+    /// Makes `handle` (sensing drags) this item's drag handle: while it is dragged the list shows where the item
+    /// lands, and a release there moves it ([`FormEdit::Moved`]).
+    pub fn drag_handle(&mut self, handle: &egui::Response) {
+        self.dragging |= handle.dragged();
+        self.dropped |= handle.drag_stopped();
+    }
+
+    /// Places the kit item controls `controls` enables here: drag handle ([`ListControls::drag`]), move up and down
+    /// ([`ListControls::reorder`]), remove ([`ListControls::remove`]); for item layouts of the app's own inside
+    /// [`FormUi::list`].
+    pub fn controls<K: FormKitControls, U: FormModel, A>(
+        &mut self,
+        f: &mut FormUi<'_, '_, K, U>,
+        controls: &ListControls<'_, A, K::Glyph>,
+    ) {
+        let i18n = f.ui.i18n();
+        let looks = controls.looks.resolve(i18n, controls.add.as_ref().map(|(l, _)| l));
+        if controls.drag {
+            let r = f.list_control("drag", looks.control(ListAction::Drag));
+            let r =
+                f.ui.interact(r.rect, r.id.with("mineral::list_drag"), egui::Sense::click_and_drag());
+            self.drag_handle(&r.on_hover_cursor(egui::CursorIcon::Grab));
+        }
+        if controls.reorder {
+            // Edge moves grey out instead of leaving, so every row keeps its cells.
+            let first = self.index == 0;
+            if f.list_control("move-up", looks.control(ListAction::MoveUp).enabled(!first))
+                .clicked()
+                && !first
+            {
+                self.move_to(self.index.saturating_sub(1));
+            }
+            let last = self.index.saturating_add(1) >= self.len;
+            if f.list_control("move-down", looks.control(ListAction::MoveDown).enabled(!last))
+                .clicked()
+                && !last
+            {
+                self.move_to(self.index.saturating_add(1));
+            }
+        }
+        if controls.remove && f.list_control("remove", looks.control(ListAction::Remove)).clicked() {
+            self.remove();
+        }
+    }
+}
+
+// Where a dragged item lands: its index after the move and the y of the line between the items it lands at.
+fn drop_target(rows: &[egui::Rect], from: usize, y: f32) -> Option<(usize, f32)> {
+    let others: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .filter(|(i, r)| *i != from && r.is_positive())
+        .map(|(_, r)| *r)
+        .collect();
+    let to = others.iter().filter(|r| r.center().y < y).count();
+    let line = match to.checked_sub(1).and_then(|i| others.get(i)) {
+        Some(above) => match others.get(to) {
+            Some(below) => f32::midpoint(above.bottom(), below.top()),
+            None => above.bottom(),
+        },
+        None => others.first()?.top(),
+    };
+    Some((to, line))
 }
 
 /// Form chrome of a stylekit besides its [`FieldWidget`]s.
 pub trait FormKit: Sized {
     /// Heading of a form section with the agent `key`, e.g. from [`FormUi::section`].
     fn section(ui: &mut MineralUi<'_, Self>, key: StableId, title: &str) -> egui::Response;
+
+    /// Line at height `y` across `span` where a dragged list item lands ([`ListItem::drag_handle`]).
+    fn drop_indicator(ui: &mut MineralUi<'_, Self>, span: egui::Rangef, y: f32);
 
     /// Default gaps of the form containers ([`Row`](super::Row), [`Column`](super::Column),
     /// [`Table`](super::Table), [`LabelGrid`](super::LabelGrid)) and of a section body outside them.
@@ -483,6 +552,8 @@ pub enum ListAction {
     MoveUp,
     /// Moves the item one down.
     MoveDown,
+    /// Drag handle of the item ([`ListControls::drag`]); the core senses its drag.
+    Drag,
 }
 
 impl ListAction {
@@ -494,6 +565,7 @@ impl ListAction {
             Self::Remove => msg::LIST_REMOVE,
             Self::MoveUp => msg::LIST_MOVE_UP,
             Self::MoveDown => msg::LIST_MOVE_DOWN,
+            Self::Drag => msg::LIST_DRAG,
         })
     }
 }
@@ -571,6 +643,7 @@ struct PerAction<T> {
     remove: T,
     move_up: T,
     move_down: T,
+    drag: T,
 }
 
 impl<T> PerAction<T> {
@@ -580,6 +653,7 @@ impl<T> PerAction<T> {
             ListAction::Remove => &self.remove,
             ListAction::MoveUp => &self.move_up,
             ListAction::MoveDown => &self.move_down,
+            ListAction::Drag => &self.drag,
         }
     }
 
@@ -589,16 +663,40 @@ impl<T> PerAction<T> {
             ListAction::Remove => &mut self.remove,
             ListAction::MoveUp => &mut self.move_up,
             ListAction::MoveDown => &mut self.move_down,
+            ListAction::Drag => &mut self.drag,
         }
     }
+}
 
-    fn map<R>(self, mut f: impl FnMut(ListAction, T) -> R) -> PerAction<R> {
+impl<G: Clone> PerAction<Look<Label, G>> {
+    // Label, tooltip and glyph per action; `add` labels the add button unless it has its own.
+    fn resolve(&self, i18n: &crate::i18n::I18n, add: Option<&Label>) -> PerAction<(String, Option<String>, Option<G>)> {
+        let one = |action: ListAction| {
+            let look = self.get(action);
+            let label = match (&look.label, add) {
+                (Some(l), _) => l.text(i18n),
+                (None, Some(l)) if action == ListAction::Add => l.text(i18n),
+                _ => action.label(i18n),
+            };
+            (label, look.tooltip.as_ref().map(|t| t.text(i18n)), look.glyph.clone())
+        };
         PerAction {
-            add: f(ListAction::Add, self.add),
-            remove: f(ListAction::Remove, self.remove),
-            move_up: f(ListAction::MoveUp, self.move_up),
-            move_down: f(ListAction::MoveDown, self.move_down),
+            add: one(ListAction::Add),
+            remove: one(ListAction::Remove),
+            move_up: one(ListAction::MoveUp),
+            move_down: one(ListAction::MoveDown),
+            drag: one(ListAction::Drag),
         }
+    }
+}
+
+impl<G: Clone> PerAction<(String, Option<String>, Option<G>)> {
+    fn control(&self, action: ListAction) -> ListControl<'_, G> {
+        let (label, tooltip, glyph) = self.get(action);
+        let mut control = ListControl::new(action, label);
+        control.tooltip = tooltip.as_deref();
+        control.glyph.clone_from(glyph);
+        control
     }
 }
 
@@ -608,6 +706,7 @@ pub struct ListControls<'a, U, G> {
     divider: bool,
     remove: bool,
     reorder: bool,
+    drag: bool,
     cells: bool,
     add: Option<(Label, Box<dyn FnMut() -> U + 'a>)>,
     looks: PerAction<Look<Label, G>>,
@@ -628,6 +727,7 @@ impl<'a, U, G> ListControls<'a, U, G> {
             divider: false,
             remove: false,
             reorder: false,
+            drag: false,
             cells: false,
             add: None,
             looks: PerAction::default(),
@@ -649,6 +749,12 @@ impl<'a, U, G> ListControls<'a, U, G> {
     /// Move up and down buttons per item.
     pub fn reorder(mut self, reorder: bool) -> Self {
         self.reorder = reorder;
+        self
+    }
+
+    /// Drag handle per item ([`ListAction::Drag`]): drop the item between others to move it.
+    pub fn drag(mut self, drag: bool) -> Self {
+        self.drag = drag;
         self
     }
 
@@ -771,7 +877,7 @@ impl<K: FormKit, T: FormModel> VisitSection<T> for FormUi<'_, '_, K, T> {
     }
 }
 
-impl<K, T: FormModel, U: FormFields<K>> VisitList<T, U> for FormUi<'_, '_, K, T> {
+impl<K: FormKit, T: FormModel, U: FormFields<K>> VisitList<T, U> for FormUi<'_, '_, K, T> {
     fn visit_list(&mut self, key: ListKey<T, U>) {
         self.list(key, |f, _| f.rest());
     }
@@ -1322,7 +1428,10 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         &mut self,
         key: ListKey<T, U>,
         mut add: impl FnMut(&mut FormUi<'_, 'a, K, U>, &mut ListItem),
-    ) -> Vec<egui::Rect> {
+    ) -> Vec<egui::Rect>
+    where
+        K: FormKit,
+    {
         self.mark(key);
         if !key.is_visible(self.value, self.context) {
             return Vec::new();
@@ -1332,10 +1441,17 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         let items = key.get_mut(self.value);
         let len = items.len();
         let mut ops = Vec::new();
+        let mut drag = None;
         let mut rows = Vec::with_capacity(len);
         for (index, value) in items.iter_mut().enumerate() {
             let prefix = Some(key.item_under(&path, index, value));
-            let mut item = ListItem { index, len, op: None };
+            let mut item = ListItem {
+                index,
+                len,
+                op: None,
+                dragging: false,
+                dropped: false,
+            };
             let outer = self.pass.placed_rect.take();
             add(
                 &mut FormUi {
@@ -1358,6 +1474,21 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
                 (o, r) => o.or(r),
             };
             ops.extend(item.op.map(|op| (index, op)));
+            if item.dragging || item.dropped {
+                drag = Some((index, item.dropped));
+            }
+        }
+        if let Some((from, dropped)) = drag {
+            let pointer = self.ui.ctx().input(|i| i.pointer.latest_pos());
+            if let Some((to, line)) = pointer.and_then(|p| drop_target(&rows, from, p.y)) {
+                let span = rows.iter().fold(egui::Rect::NOTHING, |a, r| a.union(*r)).x_range();
+                K::drop_indicator(&mut self.ui, span, line);
+                if dropped && to != from {
+                    ops.retain(|(i, _)| *i != from);
+                    ops.push((from, ListOp::Move(to)));
+                    ops.sort_by_key(|(i, _)| *i);
+                }
+            }
         }
         // Later items first, so earlier indices stay valid.
         for (index, op) in ops.into_iter().rev() {
@@ -1398,50 +1529,10 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     where
         K: FormKitControls,
     {
-        let ListControls {
-            divider,
-            remove,
-            reorder,
-            cells,
-            add: append,
-            looks,
-        } = controls;
-        let i18n = self.ui.i18n();
-        let append = append.map(|(label, make)| (label.text(i18n), make));
-        // Per action: label, tooltip, glyph.
-        let looks = looks.map(|action, look| {
-            let label = match (look.label, &append) {
-                (Some(l), _) => l.text(i18n),
-                (None, Some((l, _))) if action == ListAction::Add => l.clone(),
-                _ => action.label(i18n),
-            };
-            (label, look.tooltip.map(|t| t.text(i18n)), look.glyph)
-        });
-        let control = |action: ListAction| {
-            let (label, tooltip, glyph) = looks.get(action);
-            let mut control = ListControl::new(action, label);
-            control.tooltip = tooltip.as_deref();
-            control.glyph.clone_from(glyph);
-            control
-        };
-        let controls = |f: &mut FormUi<'_, '_, K, U>, item: &mut ListItem| {
-            if reorder {
-                // Edge moves grey out instead of leaving, so every row keeps its cells.
-                let first = item.index() == 0;
-                let up = control(ListAction::MoveUp).enabled(!first);
-                if f.list_control("move-up", up).clicked() && !first {
-                    item.move_to(item.index().saturating_sub(1));
-                }
-                let last = item.index().saturating_add(1) >= item.count();
-                let down = control(ListAction::MoveDown).enabled(!last);
-                if f.list_control("move-down", down).clicked() && !last {
-                    item.move_to(item.index().saturating_add(1));
-                }
-            }
-            if remove && f.list_control("remove", control(ListAction::Remove)).clicked() {
-                item.remove();
-            }
-        };
+        let mut controls = controls;
+        let append = controls.add.take();
+        let (divider, cells) = (controls.divider, controls.cells);
+        let bare = !controls.remove && !controls.reorder && !controls.drag;
         let rows = self.list(key, |f, item| {
             if divider && item.index() > 0 {
                 f.cell(Cell::new().span(usize::MAX));
@@ -1449,10 +1540,10 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             }
             if cells {
                 add(f, item);
-                controls(f, item);
+                item.controls(f, &controls);
                 return;
             }
-            if !remove && !reorder {
+            if bare {
                 add(f, item);
                 return;
             }
@@ -1460,16 +1551,44 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             f.within(Row::new(row), |f| {
                 f.cell(Cell::new().stretch(1.0));
                 f.within(Column::new(), |f| add(f, item));
-                controls(f, item);
+                item.controls(f, &controls);
             });
         });
-        if let Some((_, mut make)) = append {
+        if let Some((label, mut make)) = append {
+            let looks = controls.looks.resolve(self.ui.i18n(), Some(&label));
             let part = format!("{}-add", key.name());
-            if self.list_control(part, control(ListAction::Add)).clicked() {
+            if self.list_control(part, looks.control(ListAction::Add)).clicked() {
                 self.insert(key, usize::MAX, make());
             }
         }
         rows
+    }
+
+    /// Kit add button for list `key` anywhere in the form, keyed `<list>-add`, labeled `label`: a click appends
+    /// what `make` returns ([`FormEdit::Inserted`]).
+    pub fn list_add<U: FormModel>(
+        &mut self,
+        key: ListKey<T, U>,
+        label: impl Into<Label>,
+        make: impl FnOnce() -> U,
+    ) -> egui::Response
+    where
+        K: FormKitControls,
+    {
+        let label = label.into().text(self.ui.i18n());
+        let part = format!("{}-add", key.name());
+        let r = self.list_control(part, ListControl::new(ListAction::Add, &label));
+        if r.clicked() {
+            self.insert(key, usize::MAX, make());
+        }
+        r
+    }
+
+    /// Replaces list `key` with `items` as one user edit ([`FormEdit::Replaced`]), e.g. a sort or a paste.
+    pub fn set_list<U: FormModel>(&mut self, key: ListKey<T, U>, items: Vec<U>) {
+        let path = self.path(key);
+        *key.get_mut(self.value) = items;
+        self.pass.list_edit(&path, FormEdit::Replaced(path.clone()));
     }
 
     /// Inserts `item` at `index` (clamped to the length) of list `key`, as a user edit

@@ -107,3 +107,4 @@ mineral-list-add = Add
 mineral-list-remove = Remove
 mineral-list-move-up = Move up
 mineral-list-move-down = Move down
+mineral-list-drag = Drag to reorder

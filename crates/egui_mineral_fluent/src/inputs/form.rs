@@ -68,6 +68,14 @@ impl egui_mineral::form::FormKit for Fluent {
         heading(ui, key, title)
     }
 
+    // Brand stroke, thick: Fluent has no list drop indicator (docs/divergences.md).
+    fn drop_indicator(ui: &mut MineralUi<'_, Self>, span: egui::Rangef, y: f32) {
+        use crate::{FluentExt as _, spec::ColorToken::ColorBrandStroke1, spec::tokens::geometry::STROKE_WIDTH_THICK};
+        let color = ui.tokens().color(ColorBrandStroke1);
+        ui.painter()
+            .hline(span, y, egui::Stroke::new(STROKE_WIDTH_THICK, color));
+    }
+
     // Field stack gap, section gap of a form, Field's horizontal label gap.
     fn spacing(ui: &MineralUi<'_, Self>) -> egui_mineral::form::FormSpacing {
         use crate::spec::tokens::geometry as g;
@@ -163,11 +171,12 @@ impl egui_mineral::form::FormKitControls for Fluent {
         salt: KeyedSalt,
         control: ListControl<'_, Self::Glyph>,
     ) -> egui::Response {
-        use crate::icons::{ICON_ADD, ICON_ARROW_DOWN, ICON_ARROW_UP, ICON_DELETE};
+        use crate::icons::{ICON_ADD, ICON_ARROW_DOWN, ICON_ARROW_UP, ICON_DELETE, ICON_RE_ORDER_DOTS_VERTICAL};
         let (icon, visible) = match control.action {
             ListAction::Add => (ICON_ADD, true),
             ListAction::MoveUp => (ICON_ARROW_UP, false),
             ListAction::MoveDown => (ICON_ARROW_DOWN, false),
+            ListAction::Drag => (ICON_RE_ORDER_DOTS_VERTICAL, false),
             _ => (ICON_DELETE, false),
         };
         let icon = control.glyph.unwrap_or_else(|| icon.into());

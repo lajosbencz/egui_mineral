@@ -554,6 +554,8 @@ impl FormKit for TestKit {
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
     }
 
+    fn drop_indicator(_: &mut MineralUi<'_, Self>, _: egui::Rangef, _: f32) {}
+
     fn spacing(ui: &MineralUi<'_, Self>) -> super::FormSpacing {
         super::FormSpacing::from_style(ui.spacing())
     }

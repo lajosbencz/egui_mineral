@@ -69,6 +69,12 @@ impl egui_mineral::form::FormKit for Material {
         heading(ui, key, title)
     }
 
+    // Primary 2dp line: MD3 has no list drop indicator (docs/divergences.md).
+    fn drop_indicator(ui: &mut MineralUi<'_, Self>, span: egui::Rangef, y: f32) {
+        let color = ui.tokens().role(crate::spec::ColorRole::Primary);
+        ui.painter().hline(span, y, egui::Stroke::new(2.0, color));
+    }
+
     // MD3 has no form spacing: egui's item spacing (docs/divergences.md).
     fn spacing(ui: &MineralUi<'_, Self>) -> egui_mineral::form::FormSpacing {
         egui_mineral::form::FormSpacing::from_style(ui.spacing())
@@ -133,12 +139,13 @@ impl egui_mineral::form::FormKitControls for Material {
         salt: KeyedSalt,
         control: ListControl<'_, Self::Glyph>,
     ) -> egui::Response {
-        use crate::icons::{ICON_ADD, ICON_ARROW_DOWNWARD, ICON_ARROW_UPWARD, ICON_DELETE};
+        use crate::icons::{ICON_ADD, ICON_ARROW_DOWNWARD, ICON_ARROW_UPWARD, ICON_DELETE, ICON_DRAG_INDICATOR};
         let icon = control.glyph.unwrap_or_else(|| {
             match control.action {
                 ListAction::Add => ICON_ADD,
                 ListAction::MoveUp => ICON_ARROW_UPWARD,
                 ListAction::MoveDown => ICON_ARROW_DOWNWARD,
+                ListAction::Drag => ICON_DRAG_INDICATOR,
                 _ => ICON_DELETE,
             }
             .into()
