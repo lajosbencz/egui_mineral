@@ -9,7 +9,7 @@ use crate::{
 #[derive(Clone, Debug)]
 pub struct Required;
 
-impl<V: Blank + ?Sized> Validator<V> for Required {
+impl<V: Blank> Validator<V> for Required {
     fn validate(&self, value: &V, _locale: &dyn LocaleFormat) -> Result<(), ValidationError> {
         if value.is_blank() {
             Err(ValidationError::localized(msg::REQUIRED))

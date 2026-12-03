@@ -262,6 +262,13 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
     Ok(out)
 }
 
+// Last path segment of `ty`, e.g. `Option` for `std::option::Option<T>`.
+fn outer_type(ty: &Type) -> Option<&'static str> {
+    let Type::Path(p) = ty else { return None };
+    let last = p.path.segments.last()?;
+    ["Option", "Selection"].into_iter().find(|n| last.ident == n)
+}
+
 // `Vec<Item>` -> `Item`.
 fn list_item(ty: &Type) -> Option<&Type> {
     let Type::Path(p) = ty else { return None };
@@ -312,6 +319,16 @@ struct Out {
     bounds: Vec<TokenStream2>,
     // A field opens a section: visitors need `VisitSection`.
     sectioned: bool,
+    edits: Vec<EditArm>,
+}
+
+// Variant of the generated `<Type>Edit` and its `decode` step.
+struct EditArm {
+    doc: String,
+    variant: Ident,
+    payload: Option<TokenStream2>,
+    // `Option` of the payload, or `bool` for a unit variant.
+    decode: TokenStream2,
 }
 
 struct Ctx<'a> {
@@ -322,7 +339,6 @@ struct Ctx<'a> {
     v: Ident,
     f: Ident,
     s: Ident,
-    c: Ident,
     // `#[form(context = ..)]`: conditions take `(&Self, &Context)`.
     context: Option<&'a Type>,
     messages: Option<&'a syn::Path>,
@@ -339,10 +355,13 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
     let (fty, ty) = (&field.ty, &cx.ty);
     let doc = format!("Form field `{key}`.");
     let spec_fn = format_ident!("__form_spec_{}", raw);
-    // A bare name is a core kind; a path names an app kind.
+    // A bare name is a core kind; a path names an app kind. `choices` makes any value a pick.
+    let picked = a.options.iter().any(|(name, _)| name == "choices");
     let kd = match &a.kind {
         Some(k) if k.get_ident().is_some_and(|k| BUILTIN_KINDS.iter().any(|b| k == b)) => quote!(#form::kind::#k),
         Some(k) => quote!(#k),
+        None if picked && outer_type(fty) == Some("Option") => quote!(#form::kind::OptionalPick),
+        None if picked && outer_type(fty) != Some("Selection") => quote!(#form::kind::Pick),
         None => quote!(<#fty as #form::FieldInput>::Kind),
     };
     let message = cx.messages.map(|m| {
@@ -384,21 +403,11 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         .options
         .iter()
         .map(|(name, value)| quote_spanned!(name.span()=> .#name(#value)));
-    // With a context, spec expressions see it as `context`; a context of another type disables the field.
+    // With a context, spec expressions see it as `context`.
     let (context_param, spec) = match cx.context {
         Some(cty) => {
             let context = Ident::new("context", Span::call_site());
-            let c = &cx.c;
-            let fallback = humanize(raw);
-            (
-                quote!(, #context: &#cty),
-                quote! {
-                    spec_in_context(|#s, #c| match #c.downcast_ref::<#cty>() {
-                        ::core::option::Option::Some(#c) => Self::#spec_fn(#s, #c),
-                        ::core::option::Option::None => #form::FieldSpec::new(#fallback).disabled(true),
-                    })
-                },
-            )
+            (quote!(, #context: &#cty), quote!(spec_in_context(Self::#spec_fn)))
         }
         None => (quote!(), quote!(spec_with(Self::#spec_fn))),
     };
@@ -433,6 +442,12 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
     out.bounds.push(quote!(__V: #form::VisitField<#ty, #fty, #kd>));
 }
 
+// `main_item` -> `MainItem`.
+fn edit_variant(ident: &Ident) -> Ident {
+    let raw = ident.to_string();
+    format_ident!("{}", pascal(&kebab(raw.trim_start_matches("r#"))), span = ident.span())
+}
+
 fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> syn::Result<()> {
     let Some(ident) = &field.ident else { return Ok(()) };
     let a = field_attrs(&field.attrs, ident.span())?;
@@ -455,7 +470,15 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
     let i = *index;
     *index = index.saturating_add(1);
     match a.shape {
-        Shape::Leaf => leaf(out, cx, field, ident, &a, &key, i),
+        Shape::Leaf => {
+            leaf(out, cx, field, ident, &a, &key, i);
+            out.edits.push(EditArm {
+                doc: format!("Field `{key}` changed or clicked."),
+                variant: edit_variant(ident),
+                payload: None,
+                decode: quote!(#form::decode_field(edit, at, Self::KEYS.#ident)),
+            });
+        }
         Shape::Nested => {
             out.keys.push(Key {
                 doc,
@@ -464,6 +487,12 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
                 init: quote!(#form::NestedKey::<#ty, #fty>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident)),
             });
             out.checks.push(quote!(#v.nested(Self::KEYS.#ident);));
+            out.edits.push(EditArm {
+                doc: format!("Edit inside `{key}`."),
+                variant: edit_variant(ident),
+                payload: Some(quote!(<#fty as #form::FormModel>::Edit)),
+                decode: quote!(#form::decode_nested(edit, at, Self::KEYS.#ident, self)),
+            });
             out.arms
                 .push((i, quote!(#form::VisitNested::visit_nested(#f, Self::KEYS.#ident);)));
             out.bounds.push(quote!(__V: #form::VisitNested<#ty, #fty>));
@@ -481,6 +510,12 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
                 init: quote!(#form::ListKey::<#ty, #item>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident) #keyed),
             });
             out.checks.push(quote!(#v.each(Self::KEYS.#ident);));
+            out.edits.push(EditArm {
+                doc: format!("Change of list `{key}` or of one of its items."),
+                variant: edit_variant(ident),
+                payload: Some(quote!(#form::ListEdit<<#item as #form::FormModel>::Edit>)),
+                decode: quote!(#form::decode_list(edit, at, Self::KEYS.#ident, self)),
+            });
             out.arms
                 .push((i, quote!(#form::VisitList::visit_list(#f, Self::KEYS.#ident);)));
             out.bounds.push(quote!(__V: #form::VisitList<#ty, #item>));
@@ -503,7 +538,9 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
 }
 
 // Kinds `kind = Name` resolves in the model's `kind` module; other names are app paths.
-const BUILTIN_KINDS: [&str; 8] = [
+const BUILTIN_KINDS: [&str; 10] = [
+    "Action",
+    "OptionalPick",
     "Text",
     "Check",
     "Switch",
@@ -520,19 +557,15 @@ fn guard(out: &mut Out, cx: &Ctx<'_>, a: &FieldAttrs, ident: &Ident) {
         return;
     };
     let method = format_ident!("__show_if_{}", ident.to_string().trim_start_matches("r#"));
-    let s = &cx.s;
     let init = &key.init;
     key.init = if let Some(cty) = cx.context {
-        let c = &cx.c;
         let context = Ident::new("context", Span::call_site());
         out.specs.push(quote_spanned!(e.span()=>
             #[doc(hidden)]
             #[allow(clippy::unused_self)]
             fn #method(&self, #context: &#cty) -> bool { #e }
         ));
-        quote_spanned!(e.span()=> #init.show_if_in_context(|#s, #c| {
-            #c.downcast_ref::<#cty>().is_some_and(|#c| Self::#method(#s, #c))
-        }))
+        quote_spanned!(e.span()=> #init.show_if_in_context(Self::#method))
     } else {
         out.specs.push(quote_spanned!(e.span()=>
             #[doc(hidden)]
@@ -551,7 +584,10 @@ impl Ctx<'_> {
             || quote_spanned!(e.span()=> #e),
             |cx| {
                 let context = Ident::new("context", Span::call_site());
-                quote_spanned!(e.span()=> #v.context().is_some_and(|#context: &#cx| #e))
+                quote_spanned!(e.span()=> {
+                    let #context: &#cx = #v.context();
+                    #e
+                })
             },
         )
     }
@@ -576,7 +612,6 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
         v: Ident::new("v", Span::mixed_site()),
         f: Ident::new("f", Span::mixed_site()),
         s: Ident::new("s", Span::mixed_site()),
-        c: Ident::new("c", Span::mixed_site()),
         context: attrs.context.as_ref(),
         messages: attrs.messages.as_ref(),
         type_name: ty.to_string().trim_start_matches("r#").to_owned(),
@@ -604,7 +639,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
     };
     let keys_doc = format!("Form keys of [`{ty}`], one per form field, named as the field; `{ty}::KEYS` holds them.");
     let keys = shared.keys(&keys_doc, &out.keys, &out.specs);
-    let model = shared.model(&quote!(#(#checks)*));
+    let model = shared.model(&quote!(#(#checks)*), &out.edits);
     let visit = shared.visit(&out.bounds, index, &indices, &bodies);
     Ok(quote!(#keys #model #visit))
 }
@@ -659,11 +694,40 @@ impl Shared<'_> {
         }
     }
 
-    // `FormModel` impl: `checks`, then the type's `check` rules.
-    fn model(&self, checks: &TokenStream2) -> TokenStream2 {
+    // `<Type>Edit`, and the `FormModel` impl: `checks`, then the type's `check` rules.
+    fn model(&self, checks: &TokenStream2, edits: &[EditArm]) -> TokenStream2 {
         let (input, form, v) = (self.input, self.form, self.v);
         let ty = &input.ident;
         let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+        let (vis, generics) = (&input.vis, &input.generics);
+        let edit_ty = format_ident!("{}Edit", ty);
+        let edit_doc = format!("Typed edit of [`{ty}`] as its form reports it, one variant per form field.");
+        let variants = edits.iter().map(|e| {
+            let (doc, var) = (&e.doc, &e.variant);
+            e.payload
+                .as_ref()
+                .map_or_else(|| quote!(#[doc = #doc] #var), |p| quote!(#[doc = #doc] #var(#p)))
+        });
+        // Generic params need a use; the variant is uninhabited, so matches by value skip it.
+        let marker = (!generics.params.is_empty()).then(|| {
+            quote!(#[doc(hidden)] __Marker(::core::convert::Infallible, ::core::marker::PhantomData<fn() -> #ty #ty_generics>),)
+        });
+        let decodes = edits.iter().map(|e| {
+            let (var, decode) = (&e.variant, &e.decode);
+            if e.payload.is_some() {
+                quote! {
+                    if let ::core::option::Option::Some(e) = #decode {
+                        return ::core::option::Option::Some(#edit_ty::#var(e));
+                    }
+                }
+            } else {
+                quote! {
+                    if #decode {
+                        return ::core::option::Option::Some(#edit_ty::#var);
+                    }
+                }
+            }
+        });
         let context = self.attrs.context.as_ref().map_or_else(|| quote!(()), |t| quote!(#t));
         let type_checks = self
             .attrs
@@ -672,12 +736,31 @@ impl Shared<'_> {
             .map(|c| quote_spanned!(c.span()=> (#c)(self, #v);));
         quote! {
             #[automatically_derived]
+            #[doc = #edit_doc]
+            #[derive(Clone, Debug, PartialEq)]
+            #vis enum #edit_ty #generics #where_clause {
+                #(#variants,)*
+                #marker
+            }
+
+            #[automatically_derived]
             impl #impl_generics #form::FormModel for #ty #ty_generics #where_clause {
                 type Context = #context;
+                type Edit = #edit_ty #ty_generics;
 
                 fn validate(&self, #v: &mut #form::Validation<'_, Self>) {
                     #checks
                     #(#type_checks)*
+                }
+
+                #[allow(unused_variables)]
+                fn decode(
+                    &self,
+                    edit: &#form::FormEdit,
+                    at: ::core::option::Option<&#form::FieldPath>,
+                ) -> ::core::option::Option<Self::Edit> {
+                    #(#decodes)*
+                    ::core::option::Option::None
                 }
             }
         }
@@ -734,6 +817,7 @@ fn expand_enum(
         Ident::new("s", Span::mixed_site()),
     );
     let (mut keys, mut checks, mut bodies, mut bounds) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut edits = Vec::new();
     for variant in &data.variants {
         let rename = variant_rename(variant)?;
         let payload = match &variant.fields {
@@ -765,6 +849,12 @@ fn expand_enum(
             init: quote!(#form::VariantKey::<#ty #ty_generics, #payload>::new(#key, #i, #pick, #pick)),
         });
         checks.push(quote!(#v.variant(Self::KEYS.#ident);));
+        edits.push(EditArm {
+            doc: format!("Edit inside variant `{key}`."),
+            variant: var.clone(),
+            payload: Some(quote!(<#payload as #form::FormModel>::Edit)),
+            decode: quote!(#form::decode_variant(edit, at, Self::KEYS.#ident, self)),
+        });
         bodies.push(quote!(#form::VisitVariant::visit_variant(#f, Self::KEYS.#ident);));
         bounds.push(quote!(__V: #form::VisitVariant<#ty #ty_generics, #payload>));
     }
@@ -778,9 +868,35 @@ fn expand_enum(
     let keys_doc = format!("Form keys of [`{ty}`], one per payload variant; `{ty}::KEYS` holds them.");
     let indices: Vec<_> = (0..keys.len()).collect();
     let keys_items = shared.keys(&keys_doc, &keys, &[]);
-    let model = shared.model(&quote!(#(#checks)*));
+    let model = shared.model(&quote!(#(#checks)*), &edits);
     let visit = shared.visit(&bounds, keys.len(), &indices, &bodies);
     Ok(quote!(#keys_items #model #visit))
+}
+
+pub(crate) fn expand_context(input: &DeriveInput) -> syn::Result<TokenStream2> {
+    let root = type_attrs(&input.attrs)?.root.unwrap_or_else(crate::model_host);
+    let ty = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    Ok(quote! {
+        #[automatically_derived]
+        impl #impl_generics #root::form::Provide<Self> for #ty #ty_generics #where_clause {
+            fn provide(&self) -> &Self {
+                self
+            }
+        }
+    })
+}
+
+pub(crate) fn expand_pick(input: &DeriveInput) -> syn::Result<TokenStream2> {
+    let root = type_attrs(&input.attrs)?.root.unwrap_or_else(crate::model_host);
+    let ty = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    Ok(quote! {
+        #[automatically_derived]
+        impl #impl_generics #root::form::FieldInput for #ty #ty_generics #where_clause {
+            type Kind = #root::form::kind::Pick;
+        }
+    })
 }
 
 fn variant_rename(variant: &syn::Variant) -> syn::Result<Option<String>> {

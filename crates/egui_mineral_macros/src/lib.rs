@@ -29,6 +29,7 @@
 mod form;
 mod key_salt;
 mod messages;
+#[cfg(feature = "view")]
 mod view;
 
 use proc_macro::TokenStream;
@@ -123,6 +124,26 @@ pub fn derive_key_salt(input: TokenStream) -> TokenStream {
 pub fn derive_form(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     form::expand(&input).unwrap_or_else(Error::into_compile_error).into()
+}
+
+/// Derives `FieldInput` with `kind::Pick`: the type is a form value picked from `choices`, and `Option` of it may
+/// be empty (`kind::OptionalPick`). Needs `Clone + PartialEq`; `#[form(crate = path)]` names the host crate.
+#[proc_macro_derive(Pick, attributes(form))]
+pub fn derive_pick(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    form::expand_pick(&input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Derives `Provide<Self>`: a form context type that nested values and list items declaring it receive.
+/// `#[form(crate = path)]` names the host crate.
+#[proc_macro_derive(FormContext, attributes(form))]
+pub fn derive_form_context(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    form::expand_context(&input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
 }
 
 /// Derives `Route` for an enum from `#[route("/path")]` attributes. The enum itself may carry
@@ -315,6 +336,7 @@ pub fn messages(input: TokenStream) -> TokenStream {
 }
 
 /// Compile-time form layout; documented at a stylekit's `view!`, which supplies `kit = ..; core = ..;`.
+#[cfg(feature = "view")]
 #[proc_macro]
 pub fn view(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as view::Input);

@@ -1,35 +1,28 @@
 use crate::Material;
-use crate::MaterialExt;
 use crate::MaterialUiExt as _;
 use crate::Rt;
 use crate::adaptive::Density;
-use crate::msg;
 use egui_mineral::i18n::DirectionExt as _;
-use egui_mineral::i18n::I18n;
 use egui_mineral::i18n::Sides;
-use egui_mineral::kit::state::TempState;
+use egui_mineral::kit::text::BareEdit;
 pub(crate) use egui_mineral::kit::text::submitted;
-use egui_mineral::kit::text::{BareEdit, TextSession};
-use egui_mineral::semantic::AgentKey;
 use egui_mineral::semantic::KeyedSalt;
 use egui_mineral::widget::MineralUi;
 use std::sync::Arc;
 
 use egui::{
-    Color32, EventFilter, FontId, Galley, Id, Painter, Pos2, Rangef, Rect, Response, Shape, Stroke, StrokeKind,
-    TextFormat, Ui, Vec2,
+    Color32, FontId, Galley, Id, Painter, Pos2, Rangef, Rect, Response, Shape, Stroke, StrokeKind, TextFormat, Ui,
+    Vec2,
     epaint::MarginF32,
     pos2,
     text::{LayoutJob, TextWrapping},
     vec2,
 };
-use egui_mineral::layout::{Constraints, Edge, Measure};
+use egui_mineral::layout::Measure;
 use egui_mineral::widget::Availability;
 use egui_mineral::{
-    edit::{EditBuffer, EditEvent},
     i18n::Direction,
-    semantic::{self, Action, NumericRange, Role, SemanticNode},
-    widget::{MineralWidget, WidgetFrame, WidgetResponse},
+    semantic::{self, SemanticNode},
 };
 
 use crate::widget::common;
@@ -53,6 +46,16 @@ pub enum TextFieldVariant {
     Filled,
     /// `OutlinedTextField`: outline with the label in its notch.
     Outlined,
+}
+
+/// Material look of a [`TextField`](super::TextField), set with [`TextFieldExt`](super::TextFieldExt).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct TextFieldStyle {
+    /// Container style.
+    pub variant: TextFieldVariant,
+    /// Type style of the value and affixes; `None` [`TypeScale::BodyLarge`].
+    pub text_style: Option<TypeScale>,
 }
 
 pub(crate) const INPUT_FONT: TypeScale = filled_text_field::INPUT_FONT;
@@ -181,8 +184,8 @@ impl FieldColors {
 
 // Editors that own arrow keys (list or stepper navigation) keep them from egui's focus navigation.
 #[cfg(feature = "extras")]
-pub(crate) const fn editor_keys(escape: bool) -> EventFilter {
-    EventFilter {
+pub(crate) const fn editor_keys(escape: bool) -> egui::EventFilter {
+    egui::EventFilter {
         tab: false,
         horizontal_arrows: true,
         vertical_arrows: true,
@@ -347,8 +350,6 @@ pub(crate) fn line_galley(p: &Painter, text: &str, scale: TypeScale, color: Colo
 
 pub use egui_mineral::layout::Elide;
 
-const ELLIPSIS: char = '\u{2026}';
-
 // One line of `text` at most `max_width` wide, `elide` choosing what overflow drops.
 pub(crate) fn elided_galley(
     p: &Painter,
@@ -358,38 +359,7 @@ pub(crate) fn elided_galley(
     max_width: f32,
     elide: Elide,
 ) -> Arc<Galley> {
-    if elide == Elide::End {
-        return line_galley(p, text, scale, color, max_width);
-    }
-    let format = scale.format(p.ctx(), color);
-    let layout = |s: String| p.layout_job(LayoutJob::single_section(s, format.clone()));
-    let full = layout(text.to_owned());
-    if full.size().x <= max_width {
-        return full;
-    }
-    let chars: Vec<char> = text.chars().collect();
-    let candidate = |kept: usize| -> String {
-        let (head, tail) = match elide {
-            Elide::Start => (0, kept),
-            _ => (kept.div_ceil(2), kept / 2),
-        };
-        chars[..head]
-            .iter()
-            .chain(std::iter::once(&ELLIPSIS))
-            .chain(&chars[chars.len() - tail..])
-            .collect()
-    };
-    // Largest kept count that fits; widths grow with it.
-    let (mut lo, mut hi) = (0, chars.len());
-    while lo < hi {
-        let mid = (lo + hi).div_ceil(2);
-        if layout(candidate(mid)).size().x <= max_width {
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    layout(candidate(lo))
+    egui_mineral::kit::paint::elided(p.ctx(), text, &scale.format(p.ctx(), color), max_width, elide)
 }
 
 // Compose bodyLarge, bodySmall, lerp(TextStyle)
@@ -427,9 +397,6 @@ pub(crate) struct DecorOut {
     pub span: egui::Rangef,
     /// Top of the first input line box.
     pub text_top: f32,
-    /// Label progress (0 expanded, 1 minimized).
-    #[cfg(feature = "extras")]
-    pub k: f32,
     pub colors: FieldColors,
 }
 
@@ -521,8 +488,6 @@ impl Decor<'_> {
         DecorOut {
             span: egui::Rangef::new(start, end),
             text_top,
-            #[cfg(feature = "extras")]
-            k,
             colors,
         }
     }
@@ -590,21 +555,6 @@ struct LabelLayout {
 }
 
 // Compose IconButton
-pub(crate) fn trailing_button(
-    ui: &mut MineralUi<'_, Material>,
-    field: Rect,
-    id: Id,
-    icon: Icon,
-    color: Color32,
-    disabled: bool,
-) -> Response {
-    let rt = ui.rt();
-    let slot = icon_slot(ui.density()) / 2.0;
-    let x = rt.i18n().direction().reversed().start_x(field, Rangef::point(slot));
-    slot_button(ui, pos2(x, field.center().y), id, icon, color, disabled)
-}
-
-// Compose IconButton
 pub(crate) fn slot_button(
     ui: &mut MineralUi<'_, Material>,
     center: Pos2,
@@ -650,36 +600,49 @@ pub(crate) fn emit_part(ctx: &egui::Context, r: &Response, node: impl FnOnce() -
     semantic::emit(ctx, Some(r.id), r.rect, node);
 }
 
+#[cfg(feature = "extras")]
 pub(crate) fn counter(rt: &Rt, count: usize, max: usize) -> String {
-    let f = rt.i18n().format();
-    rt.i18n().tr(msg::TextCounter {
-        count: f.count(count).into(),
-        max: f.count(max).into(),
-    })
+    egui_mineral::text::counter(rt.i18n(), count, max)
 }
 
+// Shared with the composites built on the field.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct FieldChrome {
-    pub variant: TextFieldVariant,
-    pub supporting: Option<String>,
-    pub error: Option<String>,
-    pub leading: Option<Icon>,
-    pub prefix: Option<String>,
-    pub suffix: Option<String>,
-    pub placeholder: Option<String>,
-    pub max_chars: Option<usize>,
-    pub text_style: Option<TypeScale>,
-    pub label_hidden: bool,
-    pub text_align: Option<Edge>,
-    pub tabular: bool,
-    pub tooltip: Option<String>,
+    pub(crate) style: TextFieldStyle,
+    pub(crate) dress: egui_mineral::text::TextDress,
 }
 
 impl FieldChrome {
-    pub(crate) fn show_tooltip(&self, rt: &Rt, response: &Response) {
-        if let Some(tip) = &self.tooltip {
-            crate::communication::PlainTooltip::new(tip.clone()).show(rt, response);
+    // Error message, else supporting text.
+    pub(crate) fn support_text(&self) -> Option<&str> {
+        self.dress.error.as_deref().or(self.dress.supporting.as_deref())
+    }
+
+    // Style and label visibility only, for a part field of a composite.
+    #[cfg(feature = "extras")]
+    pub(crate) fn label_only(&self) -> Self {
+        let mut dress = egui_mineral::text::TextDress::default();
+        dress.label_visible = self.dress.label_visible;
+        Self {
+            style: self.style,
+            dress,
         }
+    }
+}
+
+pub(crate) trait WithChrome {
+    fn chrome(self, chrome: FieldChrome) -> Self;
+}
+
+impl WithChrome for super::TextField<'_> {
+    fn chrome(self, chrome: FieldChrome) -> Self {
+        self.style(chrome.style).dress(chrome.dress)
+    }
+}
+
+pub(crate) fn show_tooltip(chrome: &FieldChrome, rt: &Rt, response: &Response) {
+    if let Some(tip) = &chrome.dress.tooltip {
+        crate::communication::PlainTooltip::new(tip.clone()).show(rt, response);
     }
 }
 
@@ -691,7 +654,7 @@ macro_rules! field_chrome_setters {
 
         /// Leading icon.
         pub fn icon(mut self, icon: impl Into<$crate::Icon>) -> Self {
-            self.chrome.leading = Some(icon.into());
+            self.chrome.dress.icon = Some(icon.into());
             self
         }
     };
@@ -703,13 +666,13 @@ macro_rules! field_chrome_setters {
 
         /// Hint shown while empty.
         pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-            self.$($path).+.placeholder = Some(placeholder.into());
+            self.$($path).+.dress.placeholder = Some(placeholder.into());
             self
         }
 
         /// Character limit, with a counter below the field.
         pub fn max_chars(mut self, max_chars: usize) -> Self {
-            self.$($path).+.max_chars = Some(max_chars);
+            self.$($path).+.dress.max_chars = Some(max_chars);
             self
         }
     };
@@ -720,25 +683,25 @@ macro_rules! field_chrome_setters {
         /// Type style of the value and affixes; default [`TypeScale::BodyLarge`]($crate::spec::TypeScale::BodyLarge).
         /// Lines past the first are spaced by its line height; the first keeps the 24dp line box.
         pub fn text_style(mut self, text_style: $crate::spec::TypeScale) -> Self {
-            self.$($path).+.text_style = Some(text_style);
+            self.$($path).+.style.text_style = Some(text_style);
             self
         }
 
         /// Text before the input, e.g. a currency sign.
         pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
-            self.$($path).+.prefix = Some(prefix.into());
+            self.$($path).+.dress.prefix = Some(prefix.into());
             self
         }
 
         /// Text after the input, e.g. a unit.
         pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
-            self.$($path).+.suffix = Some(suffix.into());
+            self.$($path).+.dress.suffix = Some(suffix.into());
             self
         }
 
         /// `false` hides the label but keeps it as the accessible name; default `true`.
         pub fn label_visible(mut self, label_visible: bool) -> Self {
-            self.$($path).+.label_hidden = !label_visible;
+            self.$($path).+.dress.label_visible = label_visible;
             self
         }
     };
@@ -746,14 +709,14 @@ macro_rules! field_chrome_setters {
         /// Reading-order edge the value aligns to, edited and displayed; default
         /// [`Edge::Start`]($crate::egui_mineral::layout::Edge::Start).
         pub fn text_align(mut self, text_align: $crate::egui_mineral::layout::Edge) -> Self {
-            self.chrome.text_align = Some(text_align);
+            self.chrome.dress.text_align = Some(text_align);
             self
         }
     };
     (variant) => {
         /// Default [`TextFieldVariant::Filled`]($crate::text_inputs::TextFieldVariant::Filled).
         pub fn variant(mut self, variant: $crate::text_inputs::TextFieldVariant) -> Self {
-            self.chrome.variant = variant;
+            self.chrome.style.variant = variant;
             self
         }
     };
@@ -762,270 +725,27 @@ macro_rules! field_chrome_setters {
 
         /// Helper text below the field; replaced by an error.
         pub fn supporting(mut self, supporting: impl Into<String>) -> Self {
-            self.chrome.supporting = Some(supporting.into());
+            self.chrome.dress.supporting = Some(supporting.into());
             self
         }
 
         /// [`PlainTooltip`]($crate::communication::PlainTooltip) on hover; also the field's accessible
         /// description.
         pub fn tooltip(mut self, text: impl Into<String>) -> Self {
-            self.chrome.tooltip = Some(text.into());
+            self.chrome.dress.tooltip = Some(text.into());
             self
         }
 
         $crate::widget::error_setters! {
             /// Error colors; `message` replaces the supporting text.
-            |s| s.chrome.error
+            |s| s.chrome.dress.error
         }
     };
 }
 pub(crate) use field_chrome_setters;
 
-#[cfg(feature = "extras")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Combo {
-    Collapsed,
-    Expanded,
-}
-
-/// MD3 text field over `egui::TextEdit`.
-#[derive(Debug)]
-#[must_use = "show with ui.mineral(..)"]
-pub struct TextField<'a> {
-    salt: KeyedSalt,
-    key: AgentKey,
-    label: String,
-    value: &'a mut String,
-    trailing: Option<(Icon, String)>,
-    password: bool,
-    reveal_toggle: bool,
-    revealed: bool,
-    rows: usize,
-    grow_rows: usize,
-    disabled: bool,
-    commit_on_submit: bool,
-    event_filter: Option<EventFilter>,
-    elide: Option<Elide>,
-    pub(crate) spin: Option<NumericRange>,
-    #[cfg(feature = "extras")]
-    pub(crate) combo: Option<Combo>,
-    pub(crate) active_descendant: Option<egui::Id>,
-    chrome: FieldChrome,
-}
-
-/// Events of [`TextField`], read from `WidgetResponse::output`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[non_exhaustive]
-pub struct TextFieldOutput {
-    /// Trailing icon clicked; see [`TextField::trailing_icon`].
-    pub trailing_clicked: bool,
-    /// Enter pressed in a single-line field.
-    pub submitted: bool,
-    /// Focus lost this frame.
-    pub blurred: bool,
-    /// End or flush of a buffered edit; always `None` without [`TextField::commit_on_submit`].
-    pub edit: Option<EditEvent>,
-    /// With [`TextField::commit_on_submit`]: typed text not yet written to the value.
-    pub pending: bool,
-}
-
 pub(crate) fn field_id(ui: &Ui, id_salt: &KeyedSalt) -> Id {
     ui.make_persistent_id(id_salt.id_salt())
-}
-
-impl<'a> TextField<'a> {
-    /// `label` is the floating label and accessible name; `value` is the bound text. Agent key `<id_salt>-field`.
-    pub fn new(id_salt: impl Into<KeyedSalt>, label: impl Into<String>, value: &'a mut String) -> Self {
-        let id_salt: KeyedSalt = id_salt.into();
-        let label = label.into();
-        Self {
-            chrome: FieldChrome::default(),
-            key: egui_mineral::agent_key!("field"),
-            salt: id_salt,
-            label,
-            value,
-            trailing: None,
-            password: false,
-            reveal_toggle: true,
-            revealed: false,
-            rows: 1,
-            grow_rows: 0,
-            disabled: false,
-            commit_on_submit: false,
-            event_filter: None,
-            elide: None,
-            spin: None,
-            #[cfg(feature = "extras")]
-            combo: None,
-            active_descendant: None,
-        }
-    }
-
-    crate::text_inputs::text_field::field_chrome_setters!();
-    crate::text_inputs::text_field::field_chrome_setters!(text);
-    crate::text_inputs::text_field::field_chrome_setters!(align);
-
-    /// Overflowing text keeps this part visible: a single-line value while unfocused, and the
-    /// supporting text. [`Elide::Start`] shows a path's file name. Default: the value scrolls
-    /// to its start and the supporting text elides its end.
-    pub fn elide(mut self, elide: Elide) -> Self {
-        self.elide = Some(elide);
-        self
-    }
-
-    /// Trailing icon button named `label`; reports [`TextFieldOutput::trailing_clicked`].
-    pub fn trailing_icon(mut self, icon: impl Into<Icon>, label: impl Into<String>) -> Self {
-        self.trailing = Some((icon.into(), label.into()));
-        self
-    }
-
-    /// Masks the input.
-    pub fn masked(mut self, masked: bool) -> Self {
-        self.password = masked;
-        self
-    }
-
-    /// Password fields only: eye button that unmasks the input; default `true`.
-    pub fn reveal_toggle(mut self, reveal_toggle: bool) -> Self {
-        self.reveal_toggle = reveal_toggle;
-        self
-    }
-
-    fn max_lines(&self) -> usize {
-        self.rows.saturating_add(self.grow_rows)
-    }
-
-    /// Visible lines, at least 1; default 1, above 1 the field is multiline.
-    pub fn rows(mut self, rows: usize) -> Self {
-        self.rows = egui_mineral::kit::sanitize::at_least(rows, 1.., "TextField rows");
-        self
-    }
-
-    /// Lines the field grows by past [`Self::rows`] before it scrolls; default 0.
-    pub fn grow_rows(mut self, grow_rows: usize) -> Self {
-        self.grow_rows = grow_rows;
-        self
-    }
-
-    crate::widget::setters! {
-        /// Greys out the field; the text is read-only.
-        disabled
-    }
-
-    /// Edits a draft that reaches the bound value on Enter (single line), focus loss or
-    /// [`edit::commit_pending`](egui_mineral::edit::commit_pending); Escape restores the value
-    /// from before the edit. Off, typing writes the bound value live.
-    pub fn commit_on_submit(mut self, commit_on_submit: bool) -> Self {
-        self.commit_on_submit = commit_on_submit;
-        self
-    }
-
-    /// Keys the editor keeps while focused; the rest move or drop focus.
-    pub fn event_filter(mut self, filter: EventFilter) -> Self {
-        self.event_filter = Some(filter);
-        self
-    }
-
-    crate::widget::setters! {
-        /// Replaces the `<id_salt>-field` agent key.
-        agent_key(key)
-    }
-
-    #[cfg(feature = "extras")]
-    pub(crate) fn with_agent_key(mut self, key: AgentKey) -> Self {
-        self.key = key;
-        self
-    }
-
-    // The input format hint when the chrome has no placeholder.
-    pub(crate) fn placeholder_or(mut self, hint: String) -> Self {
-        self.chrome.placeholder.get_or_insert(hint);
-        self
-    }
-
-    pub(crate) fn with_chrome(mut self, chrome: FieldChrome) -> Self {
-        self.chrome = chrome;
-        self
-    }
-
-    fn input_style(&self) -> TypeScale {
-        self.chrome.text_style.unwrap_or(INPUT_FONT)
-    }
-
-    fn labeled(&self) -> bool {
-        !self.chrome.label_hidden && !self.label.is_empty()
-    }
-
-    fn multiline(&self) -> bool {
-        self.max_lines() > 1
-    }
-
-    fn has_toggle(&self) -> bool {
-        self.password && self.reveal_toggle && !self.multiline()
-    }
-
-    fn has_trailing(&self) -> bool {
-        self.has_toggle() || self.trailing.is_some()
-    }
-
-    fn shown<'s>(&'s self, buffer: Option<&'s EditBuffer<String>>) -> &'s str {
-        match buffer {
-            Some(b) if self.commit_on_submit => b.draft(),
-            _ => self.value,
-        }
-    }
-
-    // Editor width in a `width` wide field: the span `paint_chrome` leaves beside the affixes.
-    fn text_width(&self, ui: &MineralUi<'_, Material>, width: f32) -> f32 {
-        let span = width
-            - content_inset(ui.density(), self.chrome.leading.is_some())
-            - content_inset(ui.density(), self.has_trailing());
-        span - affix_room(ui, &self.chrome, span)
-    }
-
-    fn lines(&self, ui: &MineralUi<'_, Material>, width: f32, buffer: &EditBuffer<String>) -> usize {
-        if self.grow_rows == 0 {
-            return self.rows;
-        }
-        let mut job = LayoutJob::single_section(
-            self.shown(Some(buffer)).to_owned(),
-            self.input_style().format(ui.ctx(), Color32::PLACEHOLDER),
-        );
-        job.wrap.max_width = self.text_width(ui, width).max(1.0);
-        let galley = ui.painter().layout_job(job);
-        galley.rows.len().clamp(self.rows, self.max_lines())
-    }
-
-    // Lines of a `height` tall field, the inverse of `field_height`.
-    fn lines_in(&self, density: Density, height: f32) -> usize {
-        if self.grow_rows == 0 {
-            return self.rows;
-        }
-        let extra = ((height - field_h(density, self.chrome.variant, self.labeled()))
-            / self.input_style().line_height())
-        .round()
-        .max(0.0);
-        #[expect(clippy::cast_sign_loss, reason = "max(0.0)")]
-        let extra = extra as usize;
-        extra.saturating_add(1).clamp(self.rows, self.max_lines())
-    }
-
-    fn field_height(&self, density: Density, lines: usize) -> f32 {
-        field_h(density, self.chrome.variant, self.labeled()) + (lines - 1) as f32 * self.input_style().line_height()
-    }
-
-    fn has_support_row(&self) -> bool {
-        self.chrome.supporting.is_some() || self.chrome.error.is_some() || self.chrome.max_chars.is_some()
-    }
-}
-
-struct EditorCx<'a> {
-    id: Id,
-    rect: Rect,
-    lines: usize,
-    focused: bool,
-    colors: &'a FieldColors,
-    t: &'a Tokens,
 }
 
 // Core frameless editor with field caret and selection colors.
@@ -1033,122 +753,7 @@ pub(crate) fn bare_edit(id: Id, rect: Rect, format: TextFormat, colors: &FieldCo
     BareEdit::new(id, rect, format, FieldColors::selection(t)).caret(colors.caret)
 }
 
-impl TextField<'_> {
-    fn show_editor(
-        &mut self,
-        ui: &mut MineralUi<'_, Material>,
-        buffer: &mut EditBuffer<String>,
-        session: &TextSession,
-        cx: &EditorCx<'_>,
-    ) -> Response {
-        let mask = self.password && !self.revealed;
-        let rows = self.multiline().then_some(cx.lines);
-        let (interactive, max_chars, event_filter) = (!self.disabled, self.chrome.max_chars, self.event_filter);
-        let style = self.input_style();
-        let text = session.text(self.value, buffer);
-        let align = self.chrome.text_align.unwrap_or(Edge::Start);
-        // The unfocused editor stays for clicks and Tab; an elided or tabular copy is painted over its
-        // transparent text.
-        let display = (!cx.focused && rows.is_none() && !mask)
-            .then(|| {
-                if self.chrome.tabular {
-                    let format = style.format(ui.ctx(), cx.colors.input);
-                    let mut job = egui_mineral::kit::paint::tabular_figures(ui.ctx(), text, &format);
-                    job.wrap = TextWrapping::truncate_at_width(cx.rect.width());
-                    return Some(ui.painter().layout_job(job));
-                }
-                self.elide
-                    .map(|e| elided_galley(ui.painter(), text, style, cx.colors.input, cx.rect.width(), e))
-                    .filter(|g| g.text() != text.as_str())
-            })
-            .flatten();
-        let color = if display.is_some() {
-            Color32::TRANSPARENT
-        } else {
-            cx.colors.input
-        };
-        if let Some(g) = &display {
-            let x = ui
-                .i18n()
-                .direction()
-                .measured_from(align)
-                .start_x(cx.rect, Rangef::new(0.0, 0.0 + g.size().x));
-            ui.painter()
-                .galley(pos2(x, cx.rect.top()), Arc::clone(g), Color32::PLACEHOLDER);
-        }
-        bare_edit(cx.id, cx.rect, style.format(ui.ctx(), color), cx.colors, cx.t)
-            .h_align(align)
-            .mask(mask)
-            .rows(rows)
-            .stick_to_bottom(cx.focused)
-            .session(session)
-            .show(ui, text, |mut edit| {
-                edit = edit.interactive(interactive);
-                if let Some(n) = max_chars {
-                    edit = edit.char_limit(n);
-                }
-                if let Some(f) = event_filter {
-                    edit = edit.event_filter(f);
-                }
-                edit
-            })
-    }
-
-    fn show_trailing(
-        &mut self,
-        ui: &mut MineralUi<'_, Material>,
-        field: Rect,
-        base: Id,
-        colors: &FieldColors,
-        out: &mut TextFieldOutput,
-    ) {
-        let rt = ui.rt();
-        let ctx = rt.ctx();
-        if self.has_toggle() {
-            let revealed = self.revealed;
-            let icon = if revealed {
-                ui.icons().visibility_off
-            } else {
-                ui.icons().visibility
-            };
-            let r = trailing_button(ui, field, trailing_id(base), icon, colors.trailing, self.disabled);
-            let revealed = if r.clicked() {
-                let flipped = !revealed;
-                flipped.store(ctx, reveal_id(base));
-                self.revealed = flipped;
-                if ctx.current_pass_index() == 0 {
-                    ctx.request_discard("password reveal toggled after the editor laid out");
-                }
-                flipped
-            } else {
-                revealed
-            };
-            emit_part(ctx, &r, || {
-                let msg = if revealed {
-                    msg::PASSWORD_HIDE
-                } else {
-                    msg::PASSWORD_SHOW
-                };
-                let mut n = SemanticNode::new(
-                    self.key.id(&self.salt).sub("reveal"),
-                    Role::Button,
-                    crate::tr(rt.i18n(), msg),
-                )
-                .clickable(Availability::disabled_if(self.disabled));
-                n.state.checked = Some(revealed.into());
-                n
-            });
-        } else if let Some((icon, label)) = &self.trailing {
-            let r = trailing_button(ui, field, trailing_id(base), *icon, colors.trailing, self.disabled);
-            out.trailing_clicked = r.clicked();
-            emit_part(ctx, &r, || {
-                SemanticNode::new(self.key.id(&self.salt).sub("trailing"), Role::Button, label)
-                    .clickable(Availability::disabled_if(self.disabled))
-            });
-        }
-    }
-}
-
+#[cfg(feature = "extras")]
 pub(crate) struct AffixCx<'a> {
     pub chrome: &'a FieldChrome,
     pub labeled: bool,
@@ -1170,16 +775,18 @@ impl DecorOut {
 }
 
 // Width the prefix and suffix take of a `span` wide content area.
+#[cfg(feature = "extras")]
 pub(crate) fn affix_room(ui: &MineralUi<'_, Material>, chrome: &FieldChrome, span: f32) -> f32 {
-    let style = chrome.text_style.unwrap_or(INPUT_FONT);
+    let style = chrome.style.text_style.unwrap_or(INPUT_FONT);
     let room = |s: &Option<String>| {
         s.as_deref().map_or(0.0, |s| {
             line_galley(ui.painter(), s, style, Color32::PLACEHOLDER, span).size().x + tf::AFFIX_PADDING
         })
     };
-    room(&chrome.prefix) + room(&chrome.suffix)
+    room(&chrome.dress.prefix) + room(&chrome.dress.suffix)
 }
 
+#[cfg(feature = "extras")]
 // Affixes and placeholder in the content span; the editor rect they leave.
 pub(crate) fn paint_affixes(ui: &MineralUi<'_, Material>, decor: &DecorOut, cx: &AffixCx<'_>) -> Rect {
     let AffixCx {
@@ -1191,7 +798,7 @@ pub(crate) fn paint_affixes(ui: &MineralUi<'_, Material>, decor: &DecorOut, cx: 
         lines,
     } = *cx;
     let rt = ui.rt();
-    let style = chrome.text_style.unwrap_or(INPUT_FONT);
+    let style = chrome.style.text_style.unwrap_or(INPUT_FONT);
     let colors = decor.colors;
     // Compose `placeholderOpacity` and `affixOpacity`: hidden under an expanded label.
     let shown_unfocused = !labeled;
@@ -1217,7 +824,7 @@ pub(crate) fn paint_affixes(ui: &MineralUi<'_, Material>, decor: &DecorOut, cx: 
         s.as_deref()
             .map(|s| line_galley(&p, s, style, colors.affix, decor.span.span()))
     };
-    let (prefix, suffix) = (affix(&chrome.prefix), affix(&chrome.suffix));
+    let (prefix, suffix) = (affix(&chrome.dress.prefix), affix(&chrome.dress.suffix));
     let room = |g: &Option<Arc<Galley>>| g.as_ref().map_or(0.0, |g| g.size().x + tf::AFFIX_PADDING);
     let (lead_room, trail_room) = (room(&prefix), room(&suffix));
     let Sides { left, right } = dir.sides(lead_room, trail_room);
@@ -1240,159 +847,12 @@ pub(crate) fn paint_affixes(ui: &MineralUi<'_, Material>, decor: &DecorOut, cx: 
             p.galley(pos2(x, decor.text_top), g, fade(colors.affix, affix_alpha));
         }
     }
-    if let (Some(ph), true) = (&chrome.placeholder, empty && placeholder_alpha > 0.0) {
+    if let (Some(ph), true) = (&chrome.dress.placeholder, empty && placeholder_alpha > 0.0) {
         let g = line_galley(&p, ph, style, colors.placeholder, text_rect.width());
         let x = dir.start_x(text_rect, Rangef::new(0.0, 0.0 + g.size().x));
         p.galley(pos2(x, text_rect.top()), g, fade(colors.placeholder, placeholder_alpha));
     }
     text_rect
-}
-
-impl MineralWidget for TextField<'_> {
-    type Kit = Material;
-    type State = EditBuffer<String>;
-    type Output = TextFieldOutput;
-
-    egui_mineral::kit::widget_meta!(salt, enabled, no_target, frame_sense);
-
-    /// `MIN_WIDTH` wide unless constrained.
-    fn layout(&self, ui: &MineralUi<'_, Material>, constraints: Constraints, buffer: &Self::State) -> Measure {
-        let w = constraints.constrain(vec2(tf::MIN_WIDTH, 0.0)).x;
-        let container = constraints.constrain(vec2(w, self.field_height(ui.density(), self.lines(ui, w, buffer))));
-        measure(container, self.chrome.variant, self.labeled(), self.has_support_row())
-    }
-
-    fn update(
-        &mut self,
-        ui: &mut MineralUi<'_, Material>,
-        frame: &WidgetFrame<'_>,
-        buffer: &mut EditBuffer<String>,
-    ) -> WidgetResponse<TextFieldOutput> {
-        let rt = ui.rt();
-        let t = ui.tokens();
-        let ctx = ui.ctx().clone();
-        let base = ui.make_persistent_id(self.salt.id_salt());
-        let edit_id = base.with("edit");
-        let field = frame.zones.visual;
-        let lines = self.lines_in(ui.density(), field.height());
-        let mut out = TextFieldOutput::default();
-        let focused = ctx.memory(|m| m.has_focus(edit_id));
-        let session = TextSession::begin(&ctx, edit_id, self.commit_on_submit, !self.disabled, self.value, buffer);
-        let empty = self.shown(Some(buffer)).is_empty();
-        let decor = Decor {
-            id: base,
-            variant: self.chrome.variant,
-            label: if self.labeled() { &self.label } else { "" },
-            focused,
-            floated: focused || !empty,
-            error: self.chrome.error.is_some(),
-            disabled: self.disabled,
-            leading: self.chrome.leading,
-            trailing: self.has_trailing(),
-        }
-        .paint(ui, field, &t);
-        let colors = decor.colors;
-        self.revealed = bool::load(&ctx, reveal_id(base));
-
-        let text_rect = paint_affixes(
-            ui,
-            &decor,
-            &AffixCx {
-                chrome: &self.chrome,
-                labeled: self.labeled(),
-                base,
-                focused,
-                empty,
-                lines,
-            },
-        );
-        let mut te = self.show_editor(
-            ui,
-            buffer,
-            &session,
-            &EditorCx {
-                id: edit_id,
-                rect: text_rect,
-                lines,
-                focused,
-                colors: &colors,
-                t: &t,
-            },
-        );
-        // After the editor: Tab order is registration order.
-        self.show_trailing(ui, field, base, &colors, &mut out);
-
-        if !focused && frame.response.clicked() {
-            ctx.memory_mut(|m| m.request_focus(edit_id));
-        }
-        let settled = session.end(&mut te, self.multiline(), self.value, buffer);
-        (out.edit, out.submitted, out.blurred, out.pending) =
-            (settled.edit, settled.submitted, settled.blurred, settled.pending);
-        let changed = settled.changed;
-
-        if self.has_support_row() {
-            let support = self.chrome.error.as_deref().or(self.chrome.supporting.as_deref());
-            let count = self
-                .chrome
-                .max_chars
-                .map(|n| counter(rt, self.shown(Some(buffer)).chars().count(), n));
-            paint_support(
-                ui,
-                field,
-                support,
-                count,
-                colors.supporting,
-                self.elide.unwrap_or_default(),
-            );
-        }
-        self.chrome.show_tooltip(rt, &te);
-
-        WidgetResponse::new(te, out).with_changed(changed)
-    }
-
-    fn semantics(
-        &self,
-        _: &I18n,
-        _: &WidgetResponse<TextFieldOutput>,
-        buffer: &EditBuffer<String>,
-    ) -> Option<SemanticNode> {
-        let revealed = self.revealed;
-        let role = match self.spin {
-            Some(_) => Role::SpinButton,
-            #[cfg(feature = "extras")]
-            None if self.combo.is_some() => Role::ComboBox,
-            _ if self.password => Role::PasswordInput,
-            _ if self.multiline() => Role::MultilineTextInput,
-            _ => Role::TextInput,
-        };
-        let shown = self.shown(Some(buffer));
-        let value = if self.password && !revealed {
-            "*".repeat(shown.chars().count())
-        } else {
-            shown.to_owned()
-        };
-        let mut node = SemanticNode::new(self.key.id(&self.salt), role, &self.label)
-            .value(value)
-            .editable(Availability::disabled_if(self.disabled));
-        node.state.invalid = self.chrome.error.is_some();
-        node.state.range = self.spin;
-        #[cfg(feature = "extras")]
-        {
-            node.state.expanded = self.combo.map(|c| c == Combo::Expanded);
-        }
-        node.active_descendant = self.active_descendant;
-        if !self.disabled {
-            node.actions.push(Action::ReplaceSelectedText);
-            if self.spin.is_some() {
-                node.actions.extend([Action::Increment, Action::Decrement]);
-            }
-            #[cfg(feature = "extras")]
-            if self.combo.is_some() {
-                node.actions.push(Action::Expand);
-            }
-        }
-        Some(node)
-    }
 }
 
 pub(crate) fn outline_with_gap(p: &Painter, rect: Rect, r: f32, gap: Option<(f32, f32)>, stroke: Stroke) {
@@ -1422,14 +882,6 @@ pub(crate) fn outline_with_gap(p: &Painter, rect: Rect, r: f32, gap: Option<(f32
     pts.extend(arc(pos2(rect.left() + r, rect.top() + r), std::f32::consts::PI));
     pts.push(pos2(g0.max(rect.left() + r), rect.top()));
     p.add(Shape::line(pts, stroke));
-}
-
-fn reveal_id(base: egui::Id) -> egui::Id {
-    base.with("reveal")
-}
-
-fn trailing_id(base: egui::Id) -> egui::Id {
-    base.with("trailing")
 }
 
 #[cfg(test)]

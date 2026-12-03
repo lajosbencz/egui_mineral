@@ -1,3 +1,9 @@
+//! Number editing: the edit state of a number field ([`NumberEdit`]) and the kit-neutral [`NumberField`] a
+//! stylekit shows through [`NumberChrome`].
+
+mod field;
+mod form;
+
 use egui::{Context, Id, Key, Response, Sense, Vec2};
 
 use crate::range::RangeModelExt as _;
@@ -7,6 +13,8 @@ use crate::{
     input::{InputContext, PointerKind},
     range::{RangeModel, Track},
 };
+
+pub use field::{NumberChrome, NumberField, NumberFieldOutput, StepButton, StepLayout};
 
 // Drag distance factor per modifier.
 const FINE: f64 = 10.0;
@@ -405,6 +413,24 @@ impl NumberPass<'_> {
         *self.edit.value.draft_mut() = Some(v);
         self.edit.text = (self.fmt)(v);
         self.edit.source = Some(source);
+    }
+}
+
+/// Fraction digits a field shows for `range`: its fraction digit count, else the decimals of its step or
+/// increment; `None` with significant digits and neither.
+pub fn fraction_digits(range: &RangeModel) -> Option<i16> {
+    let decimals = |s: f64| {
+        s.to_string()
+            .split_once('.')
+            .map_or(0, |(_, f)| i16::try_from(f.len()).map_or(6, |n| n.min(6)))
+    };
+    if let Some(d) = range.fraction_digit_count() {
+        return Some(i16::from(d));
+    }
+    match range.step_size().or(range.increment_size()) {
+        Some(s) => Some(decimals(s)),
+        None if range.significant_digits().is_some() => None,
+        None => Some(2),
     }
 }
 

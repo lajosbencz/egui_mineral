@@ -42,7 +42,7 @@ mod mirror {
         selection::{CheckButton, Chip, Switch},
         selection::{DatePicker, Menu, MenuItem, Select, SelectOption},
         spec::TypeScale,
-        text_inputs::{TextField, TextFieldVariant},
+        text_inputs::{TextField, TextFieldExt as _, TextFieldVariant},
     };
 
     use egui_mineral::{i18n::DirectionExt as _, widget::SizeExt};

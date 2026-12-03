@@ -1,7 +1,7 @@
 use egui_mineral_material::{
     icons::ICON_SEARCH,
     spec::{TypeScale, defaults::text_field, tokens::filled_text_field},
-    text_inputs::{TextField, TextFieldVariant},
+    text_inputs::{TextField, TextFieldExt as _, TextFieldVariant},
 };
 
 use crate::support::{Pass, min_interactive, render_zones};

@@ -101,12 +101,12 @@ impl<'a> TagsField<'a> {
     }
 
     fn labeled(&self) -> bool {
-        !self.chrome.label_hidden && !self.label.is_empty()
+        self.chrome.dress.label_visible && !self.label.is_empty()
     }
 
     fn content_width(&self, ui: &MineralUi<'_, Material>, w: f32) -> f32 {
         let density = ui.density();
-        let span = w - content_inset(density, self.chrome.leading.is_some()) - content_inset(density, false);
+        let span = w - content_inset(density, self.chrome.dress.icon.is_some()) - content_inset(density, false);
         span - text_field::affix_room(ui, &self.chrome, span)
     }
 
@@ -142,7 +142,7 @@ impl<'a> TagsField<'a> {
     }
 
     fn has_support(&self) -> bool {
-        self.chrome.supporting.is_some() || self.chrome.error.is_some() || self.max.is_some()
+        self.chrome.dress.supporting.is_some() || self.chrome.dress.error.is_some() || self.max.is_some()
     }
 
     fn full(&self) -> bool {
@@ -159,11 +159,16 @@ impl MineralWidget for TagsField<'_> {
 
     fn layout(&self, ui: &MineralUi<'_, Material>, c: Constraints, (): &Self::State) -> Measure {
         let w = c.constrain(vec2(tf::MIN_WIDTH, 0.0)).x;
-        let rows = ChipRows::new(ui, self.chrome.variant, self.labeled(), !self.tags.is_empty());
-        let h = rows.field_height(ui.density(), self.chrome.variant, self.labeled(), self.flow(ui, w).2);
+        let rows = ChipRows::new(ui, self.chrome.style.variant, self.labeled(), !self.tags.is_empty());
+        let h = rows.field_height(
+            ui.density(),
+            self.chrome.style.variant,
+            self.labeled(),
+            self.flow(ui, w).2,
+        );
         text_field::measure(
             c.constrain(vec2(w, h)),
-            self.chrome.variant,
+            self.chrome.style.variant,
             self.labeled(),
             self.has_support(),
         )
@@ -195,13 +200,13 @@ impl MineralWidget for TagsField<'_> {
 
         let decor = Decor {
             id: base,
-            variant: self.chrome.variant,
+            variant: self.chrome.style.variant,
             label: if self.labeled() { &self.label } else { "" },
             focused,
             floated: focused || !self.tags.is_empty() || !input.is_empty() || !self.labeled(),
-            error: self.chrome.error.is_some(),
+            error: self.chrome.dress.error.is_some(),
             disabled: self.disabled,
-            leading: self.chrome.leading,
+            leading: self.chrome.dress.icon,
             trailing: false,
         }
         .paint(ui, field, &t);
@@ -216,7 +221,7 @@ impl MineralWidget for TagsField<'_> {
         };
         let decor = decor.within(text_field::paint_affixes(ui, &decor, &affixes));
         let span = decor.span.span();
-        let rows = ChipRows::new(ui, self.chrome.variant, self.labeled(), !self.tags.is_empty());
+        let rows = ChipRows::new(ui, self.chrome.style.variant, self.labeled(), !self.tags.is_empty());
         let x_of = |x: f32, w: f32| dir.span_x(decor.span, Rangef::new(x, x + w));
 
         let removed = self.paint_chips(ui, &rows, field.top(), &x_of, &widths, &pos);
@@ -245,7 +250,11 @@ impl MineralWidget for TagsField<'_> {
         let te = text_field::bare_edit(
             edit_id,
             input_rect,
-            self.chrome.text_style.unwrap_or(INPUT_FONT).format(ctx, colors.input),
+            self.chrome
+                .style
+                .text_style
+                .unwrap_or(INPUT_FONT)
+                .format(ctx, colors.input),
             &colors,
             &t,
         )
@@ -268,20 +277,20 @@ impl MineralWidget for TagsField<'_> {
         tags::add(self.tags, done, self.max);
         out.added.extend(self.tags[start..].iter().cloned());
         if self.has_support() {
-            let s = self.chrome.error.as_deref().or(self.chrome.supporting.as_deref());
+            let s = self.chrome.support_text();
             let count = self.max.map(|m| text_field::counter(rt, self.tags.len(), m));
             text_field::paint_support(ui, field, s, count, colors.supporting, text_field::Elide::End);
         }
         input.store(ctx, input_id);
         let changed = self.tags.len() != before || !out.added.is_empty();
-        self.chrome.show_tooltip(rt, &te);
+        crate::text_inputs::text_field::show_tooltip(&self.chrome, rt, &te);
         WidgetResponse::new(te, out).with_changed(changed)
     }
 
     fn semantics(&self, _: &I18n, _: &WidgetResponse<TagsFieldOutput>, (): &()) -> Option<SemanticNode> {
         let mut n =
             SemanticNode::new(self.key.id(&self.salt), Role::TextInput, &self.label).value(self.tags.join(", "));
-        n.state.invalid = self.chrome.error.is_some();
+        n.state.invalid = self.chrome.dress.error.is_some();
         Some(n.editable(Availability::disabled_if(self.disabled)))
     }
 }

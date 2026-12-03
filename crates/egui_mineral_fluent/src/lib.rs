@@ -78,6 +78,7 @@
 //! | `spawn-wasm` | | wasm32 only: `WasmSpawner` over `spawn_local` (`egui_mineral/spawn-wasm`) |
 //! | `bundled-icons` | yes | Fluent UI System Icons resizable font (1.6 MB); without it use [`Fluent::from_icon_fonts`] |
 //! | `extras` | yes | The [`extras`] module (components beyond Fluent UI React v9) and its [`prelude`] re-exports |
+//! | `view` | yes | [`view!`] form layout templates (`egui_mineral/view`) |
 //! | `unstable-catalog` | | [`catalog`]: each component's category and React v9 styles file ([`catalog::CATALOG`]) |
 //! | `unstable-spec` | | Public [`spec::tokens`] and [`spec::defaults`]: the generated Fluent UI React v9 values, changed by every re-pin of the sources |
 //!
@@ -106,6 +107,11 @@
     not(feature = "extras"),
     doc = "",
     doc = "[`extras`]: https://docs.rs/egui_mineral_fluent/latest/egui_mineral_fluent/extras/index.html"
+)]
+#![cfg_attr(
+    not(feature = "view"),
+    doc = "",
+    doc = "[`view!`]: https://docs.rs/egui_mineral_fluent/latest/egui_mineral_fluent/macro.view.html"
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // docs/rules.md rule 10; tests may panic.
@@ -162,7 +168,7 @@ egui_mineral::i18n::messages!(
 /// grammar.
 ///
 /// ```
-/// use egui_mineral::form::{Form, FormState};
+/// use egui_mineral::form::Form;
 /// use egui_mineral_fluent::prelude::*;
 ///
 /// #[derive(Default, Form)]
@@ -192,7 +198,7 @@ egui_mineral::i18n::messages!(
 ///     }
 ///
 ///     pub fn team_form(bind t: Team) -> Act {
-///         Row { t.title { cell.stretch, icon_before: egui_mineral_fluent::icons::ICON_PEOPLE, } t.public }
+///         Row { t.title { cell.stretch, icon: egui_mineral_fluent::icons::ICON_PEOPLE, } t.public }
 ///         Section("Crew") {
 ///             Note("Everyone listed can edit the team.")
 ///             for m in t.members [divider, remove, reorder, append: "Add member"] {
@@ -207,13 +213,15 @@ egui_mineral::i18n::messages!(
 ///     }
 /// }
 ///
-/// fn team(ui: &mut FluentUi<'_>, state: &mut FormState, team: &mut Team) {
-///     let r = Form::new("team", state, team).show_with(ui, team_form);
+/// fn team(ui: &mut FluentUi<'_>, team: &mut Team) {
+///     let r = Form::new("team", team).show_with(ui, team_form);
 ///     if r.submitted || r.inner.contains(&Act::Cancel) {
 ///         // close
 ///     }
 /// }
 /// ```
+#[cfg(feature = "view")]
+#[cfg_attr(docsrs, doc(cfg(feature = "view")))]
 #[macro_export]
 macro_rules! view {
     ($($t:tt)*) => {

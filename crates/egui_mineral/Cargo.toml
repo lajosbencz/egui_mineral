@@ -40,6 +40,8 @@ spawn-tokio = ["dep:tokio"]
 spawn-wasm = ["dep:wasm-bindgen-futures"]
 # Chromium streams `save_file_writer` to disk (File System Access API); other browsers buffer.
 web-save-stream = ["platform-pickers"]
+# `view!` form layout templates, re-exported by the stylekits.
+view = ["egui_mineral_macros/view"]
 # Dioxus `subsecond` hot-patching, native only; command line only (`dx serve --hotpatch --features egui_mineral/unstable-hotpatch`).
 unstable-hotpatch = ["dep:subsecond", "dep:dioxus-devtools"]
 
@@ -84,6 +86,8 @@ wasm-bindgen-futures = { workspace = true, optional = true }
 
 [dev-dependencies]
 criterion.workspace = true
+# The form tests expand `view!`.
+egui_mineral_macros = { path = "../egui_mineral_macros", features = ["view"] }
 egui_kittest.workspace = true
 proptest.workspace = true
 serde_json.workspace = true

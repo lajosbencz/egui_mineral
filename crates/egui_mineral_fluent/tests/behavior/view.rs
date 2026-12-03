@@ -34,7 +34,7 @@ egui_mineral_fluent::view! {
     }
 
     fn team_form(bind t: Team) -> Act {
-        Row { t.title { cell.stretch, icon_before: egui_mineral_fluent::icons::ICON_PEOPLE, } t.public }
+        Row { t.title { cell.stretch, icon: egui_mineral_fluent::icons::ICON_PEOPLE, } t.public }
         for m in t.members [remove, reorder, append: "Add member"] {
             member_row(m)
         }
@@ -52,7 +52,7 @@ fn team() -> Harness<'static, State> {
     harness(
         (FormState::default(), Team::default(), None, false),
         |ui, (state, value, act, submitted)| {
-            let r = Form::new("team", state, value).show_with(ui, team_form);
+            let r = Form::new("team", value).state(state).show_with(ui, team_form);
             *act = act.or(r.inner.first().copied());
             *submitted |= r.submitted;
         },
@@ -67,7 +67,7 @@ fn add(h: &mut Harness<'_, State>, name: &str) {
     h.click("team-members-add-button");
     h.run();
     let n = h.state().value.1.members.len().saturating_sub(1);
-    h.click(&format!("team-members-{n}-name-input"));
+    h.click(&format!("team-members-{n}-name-field"));
     h.event(Event::Text(name.into()));
     h.run();
 }
@@ -107,7 +107,7 @@ fn view_submits_through_the_placed_submit_and_reports_actions() {
     h.run();
     h.click("team-submit-button");
     assert!(!h.state().value.3, "the required item name blocks");
-    h.click("team-members-0-name-input");
+    h.click("team-members-0-name-field");
     h.event(Event::Text("Ann".into()));
     h.click("team-submit-button");
     assert!(h.state().value.3);
@@ -118,13 +118,13 @@ fn view_submits_through_the_placed_submit_and_reports_actions() {
 #[test]
 fn view_row_stretches_the_flagged_field() {
     let h = team();
-    let (title, public) = (h.rect("team-title-input"), h.rect("team-public-checkbox"));
+    let (title, public) = (h.rect("team-title-field"), h.rect("team-public-checkbox"));
     assert!(title.width() > public.width() * 2.0, "{title:?} {public:?}");
     assert!(title.max.x <= public.min.x, "{title:?} {public:?}");
 }
 
 // Hand-written layout, placed from `view!` like a generated one.
-fn title_only(f: &mut FormUi<'_, '_, '_, Fluent, Team>) {
+fn title_only(f: &mut FormUi<'_, '_, Fluent, Team>) {
     f.show(Team::KEYS.title);
 }
 
@@ -143,7 +143,9 @@ fn view_form_dialog_submits_inside_and_closes_on_dismissal() {
     let mut h = harness(
         (FormState::default(), Team::default(), true, false),
         |ui, (state, value, open, submitted)| {
-            let r = Form::new("team", state, value).show_with(ui, |f| team_dialog(f, open));
+            let r = Form::new("team", value)
+                .state(state)
+                .show_with(ui, |f| team_dialog(f, open));
             if r.submitted {
                 *open = false;
                 *submitted = true;
@@ -151,7 +153,7 @@ fn view_form_dialog_submits_inside_and_closes_on_dismissal() {
         },
     );
     h.run();
-    h.click("team-title-input");
+    h.click("team-title-field");
     h.event(Event::Text("Core".into()));
     h.click("team-submit-button");
     h.run();
@@ -159,7 +161,7 @@ fn view_form_dialog_submits_inside_and_closes_on_dismissal() {
     assert!(*submitted && !*open, "the app closes on submitted");
     assert_eq!(value.title, "Core");
     assert!(
-        h.tree().find_key("team-title-input").is_none(),
+        h.tree().find_key("team-title-field").is_none(),
         "closed dialogs show no content"
     );
     h.state_mut().value.2 = true;
@@ -201,10 +203,12 @@ egui_mineral_fluent::view! {
 #[test]
 fn view_branches_nest_and_add_with_a_value() {
     let mut h = harness((FormState::default(), Profile::default()), |ui, (state, value)| {
-        Form::new("p", state, value).show_with(ui, |f| profile_form(f, "tags"));
+        Form::new("p", value)
+            .state(state)
+            .show_with(ui, |f| profile_form(f, "tags"));
     });
     assert!(
-        h.tree().find_key("p-lead-name-input").is_none(),
+        h.tree().find_key("p-lead-name-field").is_none(),
         "the else branch shows"
     );
     assert!(h.query_by_label("tags 0").is_some());
@@ -214,7 +218,7 @@ fn view_branches_nest_and_add_with_a_value() {
     h.click("p-advanced-checkbox");
     h.run();
     assert!(
-        h.tree().find_key("p-lead-name-input").is_some(),
+        h.tree().find_key("p-lead-name-field").is_some(),
         "the nested component shows"
     );
     let (submit, screen) = (h.rect("p-submit-button"), crate::support::SCREEN.x);
@@ -274,23 +278,25 @@ fn view_matches_enum_variants_and_filters_fields() {
             String::new(),
         ),
         |ui, (state, value, query)| {
-            Form::new("chk", state, value).show_with(ui, |f| checkout_form(f, query.clone()));
+            Form::new("chk", value)
+                .state(state)
+                .show_with(ui, |f| checkout_form(f, query.clone()));
         },
     );
     h.run();
     let shown = |h: &Harness<'_, _>, key: &str| h.tree().find_key(key).is_some();
-    assert!(shown(&h, "chk-note-input"), "an empty filter keeps every field");
+    assert!(shown(&h, "chk-note-field"), "an empty filter keeps every field");
     assert!(
-        shown(&h, "chk-payment-card-number-input"),
+        shown(&h, "chk-payment-card-number-field"),
         "the card arm binds the card"
     );
-    assert!(!shown(&h, "chk-payment-bank-iban-input"));
+    assert!(!shown(&h, "chk-payment-bank-iban-field"));
     h.state_mut().value.1.payment = Payment::Bank(Bank::default());
     h.state_mut().value.2 = "zzz".into();
     h.run();
-    assert!(shown(&h, "chk-payment-bank-iban-input"), "the bank arm binds the bank");
-    assert!(!shown(&h, "chk-payment-card-number-input"));
-    assert!(!shown(&h, "chk-note-input"), "the filter hides the note");
+    assert!(shown(&h, "chk-payment-bank-iban-field"), "the bank arm binds the bank");
+    assert!(!shown(&h, "chk-payment-card-number-field"));
+    assert!(!shown(&h, "chk-note-field"), "the filter hides the note");
     h.state_mut().value.1.payment = Payment::Cash;
     h.run();
     assert!(
@@ -317,14 +323,16 @@ fn view_enabled_greys_out_its_children() {
             true,
         ),
         |ui, (state, value, locked)| {
-            Form::new("chk", state, value).show_with(ui, |f| locked_note(f, *locked));
+            Form::new("chk", value)
+                .state(state)
+                .show_with(ui, |f| locked_note(f, *locked));
         },
     );
     h.run();
-    assert!(h.node("chk-note-input").state.disabled);
+    assert!(h.node("chk-note-field").state.disabled);
     h.state_mut().value.2 = false;
     h.run();
-    assert!(!h.node("chk-note-input").state.disabled);
+    assert!(!h.node("chk-note-field").state.disabled);
 }
 
 egui_mineral_fluent::view! {
@@ -348,7 +356,8 @@ fn view_list_controls_as_table_cells_report_row_rects() {
     let mut h = harness(
         (FormState::default(), Team::default(), Vec::new()),
         |ui, (state, value, rects)| {
-            let _: egui_mineral::form::FormResponse<()> = Form::new("team", state, value)
+            let _: egui_mineral::form::FormResponse<Team> = Form::new("team", value)
+                .state(state)
                 .submit_control(false)
                 .show_with(ui, |f| crew_table(f, rects));
         },
@@ -357,7 +366,7 @@ fn view_list_controls_as_table_cells_report_row_rects() {
     h.run();
     h.run();
     let (name, up, down, drop) = (
-        h.rect("team-members-0-name-input"),
+        h.rect("team-members-0-name-field"),
         h.rect("team-members-0-move-up-button"),
         h.rect("team-members-0-move-down-button"),
         h.rect("team-members-0-remove-button"),
@@ -385,4 +394,80 @@ fn view_list_controls_as_table_cells_report_row_rects() {
         rects[0].intersects(name) && rects[0].contains_rect(drop) && rects[1].top() >= rects[0].bottom(),
         "the field and its controls: {rects:?} {name:?}"
     );
+}
+
+struct Shift {
+    night: bool,
+}
+
+#[derive(Default, Form)]
+#[form(context = Shift)]
+struct Crew {
+    #[form(nested)]
+    lead: Member,
+    #[form(list)]
+    members: Vec<Member>,
+    #[form(label = "Public")]
+    public: bool,
+}
+
+egui_mineral_fluent::view! {
+    fn headed<T>(bind x: T, heading: String = "Lead".to_owned()) where T: egui_mineral::form::FormFields<Fluent> {
+        Section(heading)
+        ..x
+    }
+
+    fn crew_form(bind c: Crew, context s: Shift) {
+        headed(c[Crew::KEYS.lead]) { heading: "Boss".to_owned() }
+        if s.night { Note("Night shift") }
+        for (m, item) in c.members [drag, remove] {
+            Row { m.name { cell.stretch } Controls(item) }
+        }
+        ListAdd(c.members, "Add member") { make: || Member { name: "New".into() } }
+        InlineLabel
+        c.public
+        PushButton("Clear") { key: "clear", clicked => set c.members = Vec::new(), }
+    }
+}
+
+#[test]
+fn view_nodes_map_to_form_ui_fns() {
+    use egui_mineral::form::ListEdit;
+
+    type App = (Crew, Shift, Vec<CrewEdit>);
+    let mut h = harness(
+        (Crew::default(), Shift { night: true }, Vec::new()),
+        |ui, (value, shift, edits): &mut App| {
+            let r = Form::with_context("crew", value, shift)
+                .submit_control(false)
+                .show_with(ui, crew_form);
+            edits.extend(r.edits);
+        },
+    );
+    h.run();
+    assert!(h.query_by_label("Boss").is_some(), "the prop reaches the generic fn");
+    assert!(
+        h.rect("crew-lead-name-field").width() > 0.0,
+        "nested by its key expression"
+    );
+    assert!(h.query_by_label("Night shift").is_some(), "the typed context");
+    h.click("crew-members-add-button");
+    h.click("crew-members-add-button");
+    assert_eq!(h.state().value.0.members.len(), 2);
+    assert_eq!(h.state().value.0.members[0].name, "New");
+    assert!(
+        h.rect("crew-members-1-drag-button").width() > 0.0,
+        "the item places its controls"
+    );
+    h.click("crew-members-1-remove-button");
+    assert_eq!(h.state().value.0.members.len(), 1);
+    h.click("crew-members-add-button");
+    h.click("crew-clear-button");
+    assert_eq!(h.state().value.0.members, []);
+    let edits = &h.state().value.2;
+    assert!(
+        edits.contains(&CrewEdit::Members(ListEdit::Removed { index: 1 })),
+        "{edits:?}"
+    );
+    assert!(edits.contains(&CrewEdit::Members(ListEdit::Replaced)), "{edits:?}");
 }

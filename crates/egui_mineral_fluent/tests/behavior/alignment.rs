@@ -16,9 +16,9 @@ use egui_mineral_fluent::{
     },
     icons::ICON_ADD,
     inputs::{
-        Checkbox, Combobox, DatePicker, Dropdown, FieldLabel, InfoLabel, Input, ListOption, Radio, RadioGroup,
-        RadioLayout, RadioOption, RangeSlider, Rating, RatingDisplay, RatingSize, SearchBox, Select, Slider,
-        SpinButton, Swatch, SwatchPicker, SwatchSize, Switch, TagPicker, TagPickerSize, Textarea, TimePicker,
+        Checkbox, Combobox, DatePicker, Dropdown, FieldLabel, InfoLabel, ListOption, Radio, RadioGroup, RadioLayout,
+        RadioOption, RangeSlider, Rating, RatingDisplay, RatingSize, SearchBox, Select, Slider, SpinButton, Swatch,
+        SwatchPicker, SwatchSize, Switch, TagPicker, TagPickerSize, TextField, TextFieldExt as _, TimePicker,
     },
     navigation::{Breadcrumb, BreadcrumbItem, Tab, TabList, Toolbar, ToolbarButton},
     surfaces::Divider,
@@ -125,16 +125,25 @@ fn fields(size: Size) -> Vec<(String, Add)> {
     let n = |kind: &str| format!("{kind} {size:?}");
     vec![
         leaf(n("Input"), move |ui| {
-            ui.mineral(Input::new("c", "Name", &mut String::new()).size(size))
-                .zones()
+            ui.mineral(
+                TextField::new("c", "Name", &mut String::new())
+                    .label_visible(false)
+                    .size(size),
+            )
+            .zones()
         }),
         leaf(n("SearchBox"), move |ui| {
             ui.mineral(SearchBox::new("c", "Search", &mut String::new()).size(size))
                 .zones()
         }),
         leaf(n("Textarea"), move |ui| {
-            ui.mineral(Textarea::new("c", "Notes", &mut String::new()).size(size))
-                .zones()
+            ui.mineral(
+                TextField::new("c", "Notes", &mut String::new())
+                    .label_visible(false)
+                    .rows(2)
+                    .size(size),
+            )
+            .zones()
         }),
         leaf(n("Select"), move |ui| {
             ui.mineral(Select::optional("c", "Pet", &mut None).items(options()).size(size))

@@ -14,14 +14,15 @@ use egui_mineral::{
 
 use super::calendar::Calendar;
 use super::field::Validation;
-use super::input::Input;
-use super::textbox::{FieldOutput, InputAppearance};
+use super::text_field::{TextField, TextFieldExt as _};
+use super::textbox::InputAppearance;
 use crate::spec::ColorToken::{ColorNeutralBackground1, ColorTransparentStroke};
 use crate::{
     Fluent, FluentExt, Size,
     spec::{defaults::date_picker as dp, tokens::geometry as g},
     theme::Elevation,
 };
+use egui_mineral::text::TextFieldOutput;
 
 #[derive(Clone, Debug, Default)]
 struct DateText {
@@ -32,7 +33,7 @@ struct DateText {
 
 impl TempState for DateText {}
 
-/// Fluent `DatePicker`: an [`Input`] showing the picked day, opening a [`Calendar`] popup. Typed text parses with
+/// Fluent `DatePicker`: a [`TextField`](super::TextField) showing the picked day, opening a [`Calendar`] popup. Typed text parses with
 /// the locale's date order on blur or Enter.
 #[derive(Debug)]
 #[must_use = "show with ui.mineral(..)"]
@@ -133,7 +134,7 @@ impl<'a> DatePicker<'a> {
     }
 
     /// `contentBefore`: icon leading the text.
-    pub fn icon_before(mut self, icon: impl Into<egui_mineral::icon::Icon>) -> Self {
+    pub fn icon(mut self, icon: impl Into<egui_mineral::icon::Icon>) -> Self {
         self.before = Some(icon.into());
         self
     }
@@ -180,11 +181,11 @@ fn format(fmt: &dyn LocaleFormat, d: Option<Date>) -> String {
 
 impl Composite for DatePicker<'_> {
     type Kit = Fluent;
-    type Output = FieldOutput;
+    type Output = TextFieldOutput;
 
     kit::widget_meta!(salt);
 
-    fn compose(&mut self, ui: &mut MineralUi<'_, Fluent>, constraints: Constraints) -> WidgetResponse<FieldOutput> {
+    fn compose(&mut self, ui: &mut MineralUi<'_, Fluent>, constraints: Constraints) -> WidgetResponse<TextFieldOutput> {
         let rt = ui.rt();
         let ctx = rt.ctx();
         let fmt = rt.i18n().format();
@@ -198,18 +199,23 @@ impl Composite for DatePicker<'_> {
             st.shown = *self.value;
         }
         let before = st.text.clone();
-        let mut input = Input::new(input_salt, self.label.clone(), &mut st.text)
+        let invalid = self.validation == Some(super::Validation::Error);
+        let mut input = TextField::new(input_salt, self.label.clone(), &mut st.text)
             .appearance(self.appearance)
             .size(self.size)
-            .icon_after(ui.icons().calendar_month)
-            .validation(self.validation)
+            .label_visible(false)
+            .trailing_icon(
+                ui.icons().calendar_month,
+                crate::tr(rt.i18n(), crate::msg::DATE_PICKER_OPEN),
+            )
+            .invalid(invalid)
             .disabled(self.disabled)
             .agent_key(self.key.id(&self.salt));
         if let Some(p) = &self.placeholder {
             input = input.placeholder(p.clone());
         }
         if let Some(i) = self.before {
-            input = input.icon_before(i);
+            input = input.icon(i);
         }
         let out = ui.mineral(input.constrain(constraints));
         let output = *out.output();

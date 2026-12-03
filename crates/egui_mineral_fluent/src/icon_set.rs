@@ -30,6 +30,10 @@ pub struct IconSet {
     pub dismiss: Icon,
     /// `error_circle`.
     pub error_circle: Icon,
+    /// `eye`: reveals a masked text field.
+    pub eye: Icon,
+    /// `eye_off`: masks a revealed text field.
+    pub eye_off: Icon,
     /// `image_off`.
     pub image_off: Icon,
     /// `info`.
@@ -69,6 +73,8 @@ impl IconSet {
             chevron_up: Icon::from(icons::ICON_CHEVRON_UP),
             dismiss: Icon::from(icons::ICON_DISMISS),
             error_circle: Icon::from(icons::ICON_ERROR_CIRCLE),
+            eye: Icon::from(icons::ICON_EYE),
+            eye_off: Icon::from(icons::ICON_EYE_OFF),
             image_off: Icon::from(icons::ICON_IMAGE_OFF),
             info: Icon::from(icons::ICON_INFO),
             more_horizontal: Icon::from(icons::ICON_MORE_HORIZONTAL),

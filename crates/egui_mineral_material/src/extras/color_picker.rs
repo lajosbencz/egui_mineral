@@ -27,7 +27,7 @@ use egui_mineral::{
 use material_colors::{color::Rgb, hct::Hct};
 
 use crate::extras::NumberField;
-use crate::text_inputs::text_field::FieldChrome;
+use crate::text_inputs::text_field::{FieldChrome, WithChrome as _};
 use crate::text_inputs::{TextField, TextFieldVariant};
 use crate::widget::{
     common::{self, Interaction},
@@ -141,9 +141,10 @@ impl<'a> ColorPicker<'a> {
             swatches: Vec::new(),
             disabled: false,
             rgb_fields: false,
-            chrome: FieldChrome {
-                variant: TextFieldVariant::Outlined,
-                ..FieldChrome::default()
+            chrome: {
+                let mut c = FieldChrome::default();
+                c.style.variant = TextFieldVariant::Outlined;
+                c
             },
         }
     }
@@ -224,7 +225,7 @@ impl Composite for ColorPicker<'_> {
             hex = hex6(*self.color);
         }
         let field = TextField::new(self.salt.child("hex"), tr(rt.i18n(), msg::COLOR_HEX), &mut hex)
-            .with_chrome(self.chrome.clone())
+            .chrome(self.chrome.clone())
             .disabled(self.disabled)
             .agent_key(StableId::of(&self.salt, "hex-field"))
             .preferred_width(width - SWATCH - crate::adaptive::grid(4));
@@ -327,12 +328,7 @@ impl ColorPicker<'_> {
                                 RangeModel::new(0.0, 255.0).step(1.0),
                                 v,
                             )
-                            .with_field_chrome(FieldChrome {
-                                variant: self.chrome.variant,
-                                text_style: self.chrome.text_style,
-                                label_hidden: self.chrome.label_hidden,
-                                ..FieldChrome::default()
-                            })
+                            .chrome(self.chrome.label_only())
                             .step_buttons(false)
                             .scrub(egui_mineral::number::ScrubRate::Extent)
                             .disabled(self.disabled)

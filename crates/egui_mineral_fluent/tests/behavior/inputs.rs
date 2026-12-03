@@ -8,8 +8,8 @@ use egui_mineral_fluent::inputs::{Swatch, SwatchPicker};
 use egui_mineral_fluent::{
     egui_mineral::{number::ScrubRate, range::RangeModel},
     inputs::{
-        Checkbox, Combobox, Dropdown, Field, InfoLabel, Input, ListEntry, ListOption, OptionGroup, RadioGroup,
-        RadioOption, RangeSlider, Rating, SearchBox, Select, Slider, SpinButton, Switch, TimePicker, Validation,
+        Checkbox, Combobox, Dropdown, Field, InfoLabel, ListEntry, ListOption, OptionGroup, RadioGroup, RadioOption,
+        RangeSlider, Rating, SearchBox, Select, Slider, SpinButton, Switch, TextField, TimePicker, Validation,
     },
 };
 
@@ -165,7 +165,7 @@ fn optional_spin_button_clears_to_none_and_reports_clamps() {
     h.event(Event::Text("9".into()));
     h.press(Key::Enter);
     assert_eq!(h.state().value, (Some(5.0), true), "09 is past the bound");
-    h.click("s-spin-button");
+    h.click("s-field");
     h.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
     h.press(Key::Backspace);
     h.press(Key::Enter);
@@ -179,7 +179,7 @@ fn spin_button_scrubs_doublings_on_a_log_range() {
         ui.mineral(SpinButton::new("s", "Freq", range, v).scrub(ScrubRate::Pixels(20.0)));
     });
     h.run();
-    let from = h.rect("s-spin-button").left_center() + egui::vec2(12.0, 0.0);
+    let from = h.rect("s-field").left_center() + egui::vec2(12.0, 0.0);
     h.hover_at(from);
     h.drag_at(from);
     for dx in [8.0, 20.0, 40.0] {
@@ -202,7 +202,7 @@ fn spin_button_scrubs_and_selects_after_a_step() {
         );
     });
     h.run();
-    let from = h.rect("s-spin-button").left_center() + egui::vec2(12.0, 0.0);
+    let from = h.rect("s-field").left_center() + egui::vec2(12.0, 0.0);
     h.hover_at(from);
     h.drag_at(from);
     for dx in [8.0, 20.0, 40.0] {
@@ -234,10 +234,10 @@ fn rating_picks_by_click_and_keys() {
 #[test]
 fn input_takes_typed_text() {
     let mut h = harness(String::new(), |ui, text| {
-        ui.mineral(Input::new("i", "Name", text));
+        ui.mineral(TextField::new("i", "Name", text));
     });
     h.run();
-    h.click("i-input");
+    h.click("i-field");
     h.event(Event::Text("ab".into()));
     h.run();
     assert_eq!(h.state().value, "ab");
@@ -246,20 +246,20 @@ fn input_takes_typed_text() {
 #[test]
 fn buffered_input_commits_on_enter_and_reverts_on_escape() {
     let mut h = harness((String::from("a"), Vec::new()), |ui, (text, events)| {
-        let r = ui.mineral(Input::new("i", "Name", text).commit_on_submit(true));
+        let r = ui.mineral(TextField::new("i", "Name", text).commit_on_submit(true));
         events.extend(r.output().edit);
     });
     h.run();
-    h.click("i-input");
+    h.click("i-field");
     h.event(Event::Text("b".into()));
     h.run();
     assert_eq!(h.state().value.0, "a", "typing stays in the draft");
-    assert_eq!(h.node("i-input").value.as_deref(), Some("ab"));
+    assert_eq!(h.node("i-field").value.as_deref(), Some("ab"));
     h.press(Key::Enter);
     assert_eq!(h.state().value.0, "ab");
     assert_eq!(std::mem::take(&mut h.state_mut().value.1), [EditEvent::Committed]);
 
-    h.click("i-input");
+    h.click("i-field");
     h.event(Event::Text("c".into()));
     h.run();
     h.press(Key::Escape);
@@ -269,16 +269,35 @@ fn buffered_input_commits_on_enter_and_reverts_on_escape() {
 
 #[test]
 fn search_box_clears_by_escape_and_by_its_dismiss_button() {
-    let mut h = harness(String::from("abc"), |ui, text| {
-        ui.mineral(SearchBox::new("s", "Search", text));
+    let mut h = harness((String::from("abc"), false), |ui, (text, cleared)| {
+        *cleared |= ui
+            .mineral(SearchBox::new("s", "Search", text))
+            .output()
+            .trailing_clicked;
     });
     h.run();
-    assert!(h.tree().find_key("s-clear-button").is_none(), "hidden until focused");
+    assert!(
+        h.tree().find_key("s-search-box-trailing").is_none(),
+        "hidden until focused"
+    );
     h.click("s-search-box");
     h.run();
-    assert_eq!(h.node("s-clear-button").name, "Clear text");
-    h.click("s-clear-button");
-    assert_eq!(h.state().value, "");
+    assert_eq!(h.node("s-search-box-trailing").name, "Clear text");
+    h.click("s-search-box-trailing");
+    assert_eq!(
+        h.state().value,
+        (String::new(), true),
+        "the dismiss click is the trailing click"
+    );
+    assert!(h.focused("s-search-box"), "focus stays in the text");
+    assert_eq!(
+        h.node("s-search-box").role,
+        egui_mineral_fluent::egui_mineral::semantic::Role::SearchInput
+    );
+    h.event(Event::Text("x".to_owned()));
+    h.run();
+    h.press(Key::Escape);
+    assert_eq!(h.state().value.0, "");
 }
 
 #[test]
@@ -289,10 +308,14 @@ fn field_hands_its_state_to_the_control_and_names_its_messages() {
             .hint("Work address")
             .validation(Validation::Error, "Invalid")
             .show(ui, |ui, cx| {
-                ui.mineral(Input::new("f-in", "Email", text).validation(cx.validation))
+                ui.mineral(
+                    TextField::new("f-in", "Email", text)
+                        .label_visible(false)
+                        .invalid(cx.validation == Some(Validation::Error)),
+                )
             });
     });
-    assert!(h.node("f-in-input").state.invalid);
+    assert!(h.node("f-in-field").state.invalid);
     assert_eq!(h.node("f-validation-message").name, "Invalid");
     assert_eq!(h.node("f-hint").name, "Work address");
     assert_eq!(h.node("f-label").name, "Email");
@@ -400,6 +423,25 @@ fn combobox_hides_options_that_miss_the_typed_text() {
         .filter(|n| n.role == egui_mineral_fluent::egui_mineral::semantic::Role::ListBoxOption)
         .count();
     assert_eq!(options, 1);
+}
+
+#[test]
+fn combobox_chevron_toggles_the_list() {
+    let mut h = harness((Selection::<&str>::single(), String::new()), |ui, (sel, text)| {
+        ui.mineral(Combobox::multi("c", "Pet", sel, text).items(animals()));
+    });
+    h.run();
+    assert_eq!(h.node("c-combobox-trailing").name, "Show options");
+    h.click("c-combobox-trailing");
+    h.run();
+    assert_eq!(h.node("c-combobox").state.expanded, Some(true));
+    h.click("c-combobox-trailing");
+    h.run();
+    assert_eq!(h.node("c-combobox").state.expanded, Some(false));
+    h.click("c-combobox-trailing");
+    h.press(Key::Escape);
+    h.run();
+    assert_eq!(h.node("c-combobox").state.expanded, Some(false), "Escape closes");
 }
 
 #[test]
@@ -665,14 +707,14 @@ fn form_blocks_an_empty_required_field_then_submits() {
     let mut h = harness(
         (FormState::default(), Signup::default(), false),
         |ui, (state, value, submitted)| {
-            *submitted |= Form::new("signup", state, value).show_all(ui).submitted;
+            *submitted |= Form::new("signup", value).state(state).show_all(ui).submitted;
         },
     );
     h.run();
     assert_eq!(h.node("signup-name-field-hint").name, "Shown to others");
     h.click("signup-submit-button");
     assert!(!h.state().value.2);
-    assert_eq!(h.node("signup-name-input").role, Role::TextInput);
+    assert_eq!(h.node("signup-name-field").role, Role::TextInput);
     assert_eq!(
         h.node("signup-name-field-validation-message").name,
         "This field is required"
@@ -683,7 +725,9 @@ fn form_blocks_an_empty_required_field_then_submits() {
     assert!(h.state().value.2, "the value set from code submits");
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, egui_mineral::semantic::KeySalt)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, egui_mineral::semantic::KeySalt, egui_mineral::form::Pick,
+)]
 enum Job {
     Dev,
     Pm,
@@ -709,7 +753,7 @@ fn form_renders_declared_fields_and_submits_their_values() {
     let mut h = harness(
         (FormState::default(), Signup::default(), false),
         |ui, (state, value, submitted)| {
-            *submitted |= Form::new("signup", state, value).show_all(ui).submitted;
+            *submitted |= Form::new("signup", value).state(state).show_all(ui).submitted;
         },
     );
     h.run();
@@ -758,18 +802,18 @@ fn form_renders_every_core_kind() {
     }
 
     let mut h = harness((FormState::default(), Kinds::default()), |ui, (state, value)| {
-        Form::new("k", state, value).show_all(ui);
+        Form::new("k", value).state(state).show_all(ui);
     });
     h.run();
     for key in [
-        "k-name-input",
-        "k-bio-textarea",
+        "k-name-field",
+        "k-bio-field",
         "k-terms-checkbox",
         "k-notify-switch",
         "k-role-dropdown",
         "k-roles-dropdown",
         "k-start-date-picker",
-        "k-years-spin-button",
+        "k-years-field",
         "k-level-slider",
     ] {
         assert!(h.rect(key).width() > 0.0, "{key} shown");
@@ -825,11 +869,11 @@ fn form_labels_fields_from_app_string_ids() {
         if ui.i18n().localizer().is_none() {
             ui.i18n().set_localizer(Table(ui.i18n().locale())).expect("localizer");
         }
-        Form::new("k", state, value).show_all(ui);
+        Form::new("k", value).state(state).show_all(ui);
     });
     h.run();
     assert_eq!(h.node("k-start-date-field-hint").name, "Local time");
-    assert_eq!(h.node("k-start-date-input").name, "Departure");
+    assert_eq!(h.node("k-start-date-field").name, "Departure");
     assert_eq!(h.node("k-notify-checkbox").name, "Remind me");
     assert!(
         h.tree().find_key("k-notify-field-hint").is_none(),
@@ -853,10 +897,10 @@ fn form_number_field_binds_integers_and_validates_them() {
     let mut h = harness(
         (FormState::default(), Exp::default(), false),
         |ui, (state, value, submitted)| {
-            *submitted |= Form::new("f", state, value).show_all(ui).submitted;
+            *submitted |= Form::new("f", value).state(state).show_all(ui).submitted;
         },
     );
-    h.click("f-years-spin-button");
+    h.click("f-years-field");
     h.press(Key::ArrowUp);
     h.press(Key::ArrowUp);
     h.click("f-submit-button");
@@ -866,14 +910,14 @@ fn form_number_field_binds_integers_and_validates_them() {
     assert!(state.field(Exp::KEYS.years).and_then(|f| f.error()).is_some());
 }
 
-fn plugin_form() -> egui_mineral::form::DynForm {
+fn plugin_form() -> egui_mineral::form::DynSchema {
     use egui_mineral::{
-        form::{DynCell, DynField, DynForm, FieldSpec},
+        form::{DynCell, DynField, DynSchema, FieldSpec},
         range::RangeModel,
     };
 
     let jobs = [("dev".to_owned(), "Developer"), ("pm".to_owned(), "PM")];
-    DynForm::new([
+    DynSchema::new([
         DynField::new("name", DynCell::text(FieldSpec::new("Name")).required()),
         DynField::new("terms", DynCell::checkbox(FieldSpec::new("Accept"))),
         DynField::new("notify", DynCell::switch(FieldSpec::new("Notify"))),
@@ -888,35 +932,33 @@ fn plugin_form() -> egui_mineral::form::DynForm {
     ])
 }
 
-fn set_name(form: &mut egui_mineral::form::DynForm, name: &str) {
-    use egui_mineral::form::{DynField, DynInput};
-
-    if let Some(DynInput::Text(c)) = form.field_mut("name").map(DynField::input_mut) {
-        name.clone_into(c.value_mut());
-    }
+fn set_name(values: &mut egui_mineral::form::DynValues, name: &str) {
+    values.set("name", egui_mineral::form::DynValue::Text(name.into()));
 }
 
 #[test]
 fn dynamic_form_renders_every_kind_and_submits() {
-    use egui_mineral::form::{DynInput, Form, FormState};
+    use egui_mineral::form::{DynForm, DynValue, DynValues, Form, FormState};
     use egui_mineral_fluent::inputs::FormExt;
 
     let mut h = harness(
-        (FormState::default(), plugin_form(), false),
-        |ui, (state, value, submitted)| {
-            *submitted |= Form::new("p", state, value).show_all(ui).submitted;
+        (FormState::default(), DynValues::default(), false),
+        |ui, (state, values, submitted)| {
+            let schema = plugin_form();
+            let mut form = DynForm::new(&schema, values);
+            *submitted |= Form::new("p", &mut form).state(state).show_all(ui).submitted;
         },
     );
     h.run();
     for key in [
-        "p-name-input",
+        "p-name-field",
         "p-terms-checkbox",
         "p-notify-switch",
         "p-role-dropdown",
         "p-roles-dropdown",
         "p-start-date-picker",
         "p-level-slider",
-        "p-count-spin-button",
+        "p-count-field",
     ] {
         assert!(h.rect(key).width() > 0.0, "{key} shown");
     }
@@ -930,8 +972,7 @@ fn dynamic_form_renders_every_kind_and_submits() {
     h.click("p-submit-button");
     let (_, value, submitted) = &h.state().value;
     assert!(*submitted);
-    let role = value.field("role").map(egui_mineral::form::DynField::input);
-    assert!(matches!(role, Some(DynInput::Pick(c)) if c.value().as_deref() == Some("dev")));
+    assert_eq!(value.get("role"), Some(&DynValue::Pick(Some("dev".into()))));
 }
 
 #[derive(Default, egui_mineral::form::Form)]
@@ -956,27 +997,27 @@ type Live = (
     egui_mineral::form::FormState,
     Inspector,
     Vec<egui_mineral::form::FieldPath>,
-    Vec<egui_mineral::form::FormEdit>,
+    Vec<InspectorEdit>,
 );
 
 #[test]
 fn form_reports_typed_text_pending_until_committed() {
-    use egui_mineral::form::{FieldPath, Form, FormEdit, FormState};
+    use egui_mineral::form::{FieldPath, Form, FormState};
     use egui_mineral_fluent::inputs::FormExt;
 
-    type App = (FormState, Inspector, Option<FieldPath>, Vec<FormEdit>, bool);
+    type App = (FormState, Inspector, Option<FieldPath>, Vec<InspectorEdit>, bool);
     let mut h = harness(App::default(), |ui, (state, value, pending, edits, commit)| {
         if std::mem::take(commit) {
             egui_mineral::edit::commit_pending(ui.ctx());
         }
-        let r = Form::new("f", state, value).submit_control(false).show(ui, |f| {
+        let r = Form::new("f", value).state(state).submit_control(false).show(ui, |f| {
             f.show(Inspector::KEYS.name);
         });
         *pending = r.pending;
         edits.extend(r.edits);
     });
     h.run();
-    h.click("f-name-input");
+    h.click("f-name-field");
     h.event(Event::Text("ab".into()));
     h.run();
     assert_eq!(
@@ -988,7 +1029,7 @@ fn form_reports_typed_text_pending_until_committed() {
     h.run();
     let (_, value, pending, edits, _) = &h.state().value;
     assert_eq!(value.name, "ab", "commit_pending writes the draft in the next show");
-    assert_eq!(edits, &[FormEdit::Field(Inspector::KEYS.name.into())]);
+    assert_eq!(edits, &[InspectorEdit::Name]);
     assert_eq!(*pending, None);
 }
 
@@ -998,7 +1039,8 @@ fn form_applies_edits_live_with_mixed_disabled_and_sections() {
     use egui_mineral_fluent::inputs::FormExt;
 
     let mut h = harness(Live::default(), |ui, (state, value, mixed, edits)| {
-        let r = Form::new("f", state, value)
+        let r = Form::new("f", value)
+            .state(state)
             .mixed(mixed)
             .submit_control(false)
             .show(ui, |f| {
@@ -1015,7 +1057,7 @@ fn form_applies_edits_live_with_mixed_disabled_and_sections() {
     h.run();
     assert!(h.tree().find_key("f-submit-button").is_none(), "no submit control");
     assert_eq!(
-        h.node("f-name-input").value.as_deref(),
+        h.node("f-name-field").value.as_deref(),
         Some(""),
         "mixed text shows blank"
     );
@@ -1028,7 +1070,7 @@ fn form_applies_edits_live_with_mixed_disabled_and_sections() {
 
     h.state_mut().value.1.name.clear();
     h.state_mut().value.2.clear();
-    h.click("f-name-input");
+    h.click("f-name-field");
     h.event(Event::Text("ab".into()));
     h.run();
     assert_eq!(h.state().value.1.name, "", "the draft waits for Enter");
@@ -1036,11 +1078,7 @@ fn form_applies_edits_live_with_mixed_disabled_and_sections() {
     h.press(Key::Enter);
     let (_, value, _, edits) = &h.state().value;
     assert_eq!(value.name, "ab");
-    assert_eq!(
-        edits,
-        &[egui_mineral::form::FormEdit::Field(Inspector::KEYS.name.into())],
-        "one edit per commit"
-    );
+    assert_eq!(edits, &[InspectorEdit::Name], "one edit per commit");
 }
 
 #[test]
@@ -1055,9 +1093,9 @@ fn form_number_options_reach_the_spin_button() {
     }
 
     let mut h = harness((FormState::default(), Probe::default()), |ui, (state, value)| {
-        Form::new("f", state, value).show_all(ui);
+        Form::new("f", value).state(state).show_all(ui);
     });
-    h.click("f-size-spin-button");
+    h.click("f-size-field");
     h.press(Key::ArrowUp);
     assert_eq!(h.state().value.1.size, Some(0.0), "a step from blank lands nearest 0");
     h.press(Key::ArrowUp);
@@ -1079,10 +1117,10 @@ fn form_number_increment_and_scrub_reach_the_spin_button() {
     }
 
     let mut h = harness((FormState::default(), Probe::default()), |ui, (state, value)| {
-        Form::new("f", state, value).show_all(ui);
+        Form::new("f", value).state(state).show_all(ui);
     });
     h.run();
-    let from = h.rect("f-count-spin-button").left_center() + egui::vec2(12.0, 0.0);
+    let from = h.rect("f-count-field").left_center() + egui::vec2(12.0, 0.0);
     h.hover_at(from);
     h.drag_at(from);
     for dx in [10.0, 20.0, 40.0] {
@@ -1091,7 +1129,7 @@ fn form_number_increment_and_scrub_reach_the_spin_button() {
     h.drop_at(from + egui::vec2(40.0, 0.0));
     h.run();
     assert_eq!(h.state().value.1.count, 20.0, "40 points at 10 per increment of 5");
-    h.click("f-count-spin-button");
+    h.click("f-count-field");
     h.press(Key::ArrowUp);
     assert_eq!(h.state().value.1.count, 25.0, "an arrow moves one increment");
 }
@@ -1113,7 +1151,7 @@ fn form_field_ids_focus_the_field_widget() {
             ui.ctx().memory_mut(|m| m.request_focus(id));
             *focus = false;
         }
-        let r = Form::new("f", state, value).show_with(ui, |f| {
+        let r = Form::new("f", value).state(state).show_with(ui, |f| {
             f.rest();
             f.field_id(Login::KEYS.user)
         });
@@ -1153,15 +1191,15 @@ fn form_context_drives_show_if_and_enabled_if() {
     let mut h = harness(
         (FormState::default(), Account::default(), Role { admin: false }),
         |ui, (state, value, role)| {
-            Form::with_context("f", state, value, role).show_all(ui);
+            Form::with_context("f", value, role).state(state).show_all(ui);
         },
     );
     h.run();
-    assert!(h.tree().find_key("f-quota-input").is_none(), "hidden without the role");
+    assert!(h.tree().find_key("f-quota-field").is_none(), "hidden without the role");
     assert!(h.node("f-glow-switch").state.disabled, "disabled without the role");
     h.state_mut().value.2.admin = true;
     h.run();
-    assert!(h.tree().find_key("f-quota-input").is_some(), "shown for an admin");
+    assert!(h.tree().find_key("f-quota-field").is_some(), "shown for an admin");
     assert!(!h.node("f-glow-switch").state.disabled, "enabled for an admin");
 }
 
@@ -1184,7 +1222,7 @@ fn form_sections_head_the_first_field_shown() {
     let mut h = harness(
         (FormState::default(), Settings::default(), String::new()),
         |ui, (state, value, filter)| {
-            Form::new("f", state, value).show(ui, |f| {
+            Form::new("f", value).state(state).show(ui, |f| {
                 if filter.is_empty() {
                     f.rest();
                 } else {
@@ -1198,9 +1236,9 @@ fn form_sections_head_the_first_field_shown() {
         },
     );
     h.run();
-    assert!(h.tree().find_key("f-note-input").is_none());
+    assert!(h.tree().find_key("f-note-field").is_none());
     assert!(
-        h.rect("f-note-section").bottom() <= h.rect("f-dpi-input").top(),
+        h.rect("f-note-section").bottom() <= h.rect("f-dpi-field").top(),
         "a hidden opening field leaves the heading to the next one"
     );
     assert!(
@@ -1209,13 +1247,13 @@ fn form_sections_head_the_first_field_shown() {
     );
     h.state_mut().value.1.name = "a".into();
     h.run();
-    assert!(h.rect("f-note-section").bottom() <= h.rect("f-note-input").top());
+    assert!(h.rect("f-note-section").bottom() <= h.rect("f-note-field").top());
     assert!(h.tree().find_key("f-wipe-section").is_some(), "shown with its field");
     h.state_mut().value.2 = "Dpi".into();
     h.run();
-    assert!(h.tree().find_key("f-note-input").is_none());
+    assert!(h.tree().find_key("f-note-field").is_none());
     assert!(
-        h.rect("f-note-section").bottom() <= h.rect("f-dpi-input").top(),
+        h.rect("f-note-section").bottom() <= h.rect("f-dpi-field").top(),
         "a filter keeps the heading of a matching field"
     );
     assert!(h.tree().find_key("f-wipe-section").is_none());
@@ -1238,15 +1276,15 @@ fn form_enabled_greys_out_a_group() {
     let mut h = harness(
         (FormState::default(), Coating::default(), false),
         |ui, (state, value, enabled)| {
-            Form::new("f", state, value).show(ui, |f| {
+            Form::new("f", value).state(state).show(ui, |f| {
                 f.show(Coating::KEYS.name);
                 f.enabled(*enabled, egui_mineral::form::FormUi::rest);
             });
         },
     );
     h.run();
-    assert!(!h.node("f-name-input").state.disabled, "outside the group");
-    assert!(h.node("f-note-input").state.disabled);
+    assert!(!h.node("f-name-field").state.disabled, "outside the group");
+    assert!(h.node("f-note-field").state.disabled);
     assert!(h.node("f-glow-switch").state.disabled);
     h.click("f-glow-switch");
     assert!(!h.state().value.1.glow, "a disabled group takes no input");
@@ -1274,14 +1312,14 @@ fn form_context_reaches_spec_expressions() {
     let mut h = harness(
         (FormState::default(), Size::default(), Export { unit: "mm" }),
         |ui, (state, value, export)| {
-            Form::with_context("f", state, value, export).show_all(ui);
+            Form::with_context("f", value, export).state(state).show_all(ui);
         },
     );
     h.run();
-    assert_eq!(h.node("f-width-input").name, "Width (mm)");
+    assert_eq!(h.node("f-width-field").name, "Width (mm)");
     h.state_mut().value.2.unit = "in";
     h.run();
-    assert_eq!(h.node("f-width-input").name, "Width (in)");
+    assert_eq!(h.node("f-width-field").name, "Width (in)");
 }
 
 #[derive(Default, egui_mineral::form::Form)]
@@ -1313,16 +1351,17 @@ fn a_keyed_list_sorted_on_every_edit_keeps_focus_on_the_edited_item() {
         stops: vec![stop(1, "aaa"), stop(2, "bb"), stop(3, "c")],
     };
     let mut h = harness((FormState::default(), start), |ui, (state, value)| {
-        let _: egui_mineral::form::FormResponse = Form::new("s", state, value).submit_control(false).show(ui, |f| {
-            f.list(Stops::KEYS.stops, |f, _| f.rest());
-        });
+        let _: egui_mineral::form::FormResponse<Stops> =
+            Form::new("s", value).state(state).submit_control(false).show(ui, |f| {
+                f.list(Stops::KEYS.stops, |f, _| f.rest());
+            });
         // Longest name first: typing moves the edited item.
         value
             .stops
             .sort_by(|a, b| b.name.len().cmp(&a.name.len()).then(a.name.cmp(&b.name)));
     });
     h.run();
-    h.click("s-stops-2-name-input");
+    h.click("s-stops-2-name-field");
     h.event(Event::Text("xyz".into()));
     h.run();
     let names = |h: &crate::support::Harness<'_, (FormState, Stops)>| -> Vec<(u32, String)> {
@@ -1336,4 +1375,128 @@ fn a_keyed_list_sorted_on_every_edit_keeps_focus_on_the_edited_item() {
         [(3, "cxyzw".into()), (1, "aaa".into()), (2, "bb".into())],
         "typing follows the item, not its old position"
     );
+}
+
+#[derive(Default, egui_mineral::form::Form)]
+struct Tool {
+    #[form(label = "Reset")]
+    reset: egui_mineral::form::Action,
+}
+
+#[test]
+fn an_action_field_is_a_button_whose_click_is_a_typed_edit() {
+    use egui_mineral::form::{Form, FormState};
+    use egui_mineral_fluent::inputs::FormExt;
+
+    type App = (FormState, Tool, Vec<ToolEdit>);
+    let mut h = harness(App::default(), |ui, (state, value, edits)| {
+        let r = Form::new("t", value).state(state).submit_control(false).show_all(ui);
+        edits.extend(r.edits);
+    });
+    h.run();
+    h.click("t-reset-button");
+    assert_eq!(h.state().value.2, [ToolEdit::Reset]);
+    assert!(!h.state().value.0.is_dirty(), "a click leaves the form clean");
+}
+
+#[derive(egui_mineral::form::Form)]
+struct Profile {
+    #[form(label = "Nick")]
+    nick: Option<String>,
+    #[form(label = "Role", choices = JOBS)]
+    role: Job,
+}
+
+#[test]
+fn a_required_pick_holds_its_value_and_empty_optional_text_is_none() {
+    use egui_mineral::form::{Form, FormState};
+    use egui_mineral_fluent::inputs::FormExt;
+
+    let value = Profile {
+        nick: Some("x".into()),
+        role: Job::Pm,
+    };
+    let mut h = harness((FormState::default(), value), |ui, (state, value)| {
+        Form::new("p", value).state(state).submit_control(false).show_all(ui);
+    });
+    h.press(Key::Tab);
+    h.press(Key::Backspace);
+    h.run();
+    assert_eq!(h.state().value.1.nick, None, "cleared text is None");
+    h.event(Event::Text("ann".into()));
+    h.run();
+    assert_eq!(h.state().value.1.nick.as_deref(), Some("ann"));
+    h.click("p-role-dropdown");
+    h.run();
+    h.click("p-role-dropdown-dev-option");
+    h.run();
+    assert_eq!(h.state().value.1.role, Job::Dev);
+}
+
+#[derive(Clone, Default, egui_mineral::form::Form)]
+struct Step {
+    #[form(label = "Step")]
+    name: String,
+}
+
+#[derive(Default, egui_mineral::form::Form)]
+struct Recipe {
+    #[form(list)]
+    steps: Vec<Step>,
+}
+
+#[test]
+fn list_items_reorder_by_drag_and_lists_take_whole_and_added_items() {
+    use egui_mineral::form::{Form, FormState, ListControls, ListEdit};
+
+    type App = (FormState, Recipe, Vec<RecipeEdit>, bool);
+    let steps = ["a", "b", "c"].map(|n| Step { name: n.into() }).to_vec();
+    let value = Recipe { steps };
+    let mut h = harness(
+        (FormState::default(), value, Vec::new(), false),
+        |ui, (state, value, edits, reset): &mut App| {
+            let reset = std::mem::take(reset);
+            let r = Form::new("r", value)
+                .state(state)
+                .submit_control(false)
+                .show_with(ui, |f| {
+                    let controls = ListControls::new().drag(true);
+                    f.list_with(Recipe::KEYS.steps, controls, |f, _| f.rest());
+                    f.list_add(Recipe::KEYS.steps, "Add step", Step::default);
+                    if reset {
+                        f.set_list(Recipe::KEYS.steps, Vec::new());
+                    }
+                });
+            edits.extend(r.edits);
+        },
+    );
+    h.run();
+    let handle = h.rect("r-steps-0-drag-button").center();
+    let below = h.rect("r-steps-2-drag-button").bottom() + 8.0;
+    let pointer = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.event(Event::PointerMoved(handle));
+    h.event(pointer(handle, true));
+    for y in [handle.y + 10.0, below] {
+        h.event(Event::PointerMoved(egui::pos2(handle.x, y)));
+    }
+    h.event(pointer(egui::pos2(handle.x, below), false));
+    h.run();
+    let names: Vec<_> = h.state().value.1.steps.iter().map(|s| s.name.clone()).collect();
+    assert_eq!(names, ["b", "c", "a"], "dropped after the last item");
+    assert!(
+        h.state()
+            .value
+            .2
+            .contains(&RecipeEdit::Steps(ListEdit::Moved { from: 0, to: 2 }))
+    );
+    h.click("r-steps-add-button");
+    assert_eq!(h.state().value.1.steps.len(), 4);
+    h.state_mut().value.3 = true;
+    h.run();
+    assert!(h.state().value.2.contains(&RecipeEdit::Steps(ListEdit::Replaced)));
 }

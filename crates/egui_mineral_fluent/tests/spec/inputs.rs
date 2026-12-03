@@ -3,8 +3,8 @@ use egui_mineral_fluent::{
     FluentExt, Size,
     egui_mineral::range::RangeModel,
     inputs::{
-        Checkbox, Combobox, Dropdown, Input, InputAppearance, ListOption, Rating, RatingSize, Slider, SpinButton,
-        Switch, Textarea,
+        Checkbox, Combobox, Dropdown, InputAppearance, ListOption, Rating, RatingSize, Slider, SpinButton, Switch,
+        TextField, TextFieldExt as _,
     },
     spec::ColorToken,
     spec::{
@@ -77,9 +77,9 @@ fn input_heights_follow_the_field_heights() {
         (Size::Large, input::HEIGHT_LARGE),
     ] {
         let h = harness(String::new(), move |ui, text| {
-            ui.mineral(Input::new("i", "Name", text).size(size));
+            ui.mineral(TextField::new("i", "Name", text).size(size));
         });
-        assert_eq!(h.rect("i-input").height(), height, "{size:?}");
+        assert_eq!(h.rect("i-field").height(), height, "{size:?}");
     }
 }
 
@@ -87,7 +87,7 @@ fn input_heights_follow_the_field_heights() {
 fn filled_darker_input_fills_with_background3() {
     let p = render(|ui| {
         let mut text = String::new();
-        ui.mineral(Input::new("i", "Name", &mut text).appearance(InputAppearance::FilledDarker));
+        ui.mineral(TextField::new("i", "Name", &mut text).appearance(InputAppearance::FilledDarker));
     });
     let fill = p.one(p.rt.tokens().color(ColorToken::ColorNeutralBackground3));
     assert_eq!(fill.height(), input::HEIGHT_MEDIUM);
@@ -96,10 +96,10 @@ fn filled_darker_input_fills_with_background3() {
 #[test]
 fn textarea_two_rows_reach_the_minimum_height_plus_underline_room() {
     let h = harness(String::new(), |ui, text| {
-        ui.mineral(Textarea::new("t", "Notes", text));
+        ui.mineral(TextField::new("t", "Notes", text).rows(2));
     });
     let expected = textarea::MIN_HEIGHT_MEDIUM + textarea::FOCUS_UNDERLINE + 2.0 * geometry::STROKE_WIDTH_THIN;
-    assert_eq!(h.rect("t-textarea").height(), expected);
+    assert_eq!(h.rect("t-field").height(), expected);
 }
 
 #[test]
@@ -118,15 +118,16 @@ fn slider_cross_extent_follows_the_size() {
 }
 
 #[test]
-fn spin_button_height_follows_the_field_heights() {
+fn spin_button_height_follows_the_input_heights_without_large() {
     for (size, height) in [
-        (Size::Small, spin_button::HEIGHT_SMALL),
-        (Size::Medium, spin_button::HEIGHT_MEDIUM),
+        (Size::Small, input::HEIGHT_SMALL),
+        (Size::Medium, input::HEIGHT_MEDIUM),
+        (Size::Large, input::HEIGHT_MEDIUM),
     ] {
         let h = harness(1.0, move |ui, v| {
             ui.mineral(SpinButton::new("s", "Qty", RangeModel::new(0.0, 9.0), v).size(size));
         });
-        assert_eq!(h.rect("s-spin-button").height(), height, "{size:?}");
+        assert_eq!(h.rect("s-field").height(), height, "{size:?}");
     }
 }
 
@@ -313,16 +314,18 @@ fn date_picker_field_is_an_input_and_the_calendar_stays_closed() {
 }
 
 #[test]
-fn spin_button_paints_its_unit_after_the_value() {
+fn spin_button_paints_its_unit_at_the_end_before_the_step_buttons() {
+    let mut field = egui::Rect::NOTHING;
     let p = render(|ui| {
         let mut v = 12.0;
-        ui.mineral(SpinButton::new("s", "X", RangeModel::new(0.0, 99.0).step(1.0), &mut v).suffix("mm"));
+        let r = ui.mineral(SpinButton::new("s", "X", RangeModel::new(0.0, 99.0).step(1.0), &mut v).suffix("mm"));
+        field = r.zones().visual;
     });
     let (unit, value) = (p.text("mm"), p.text("12"));
     assert!(unit.left() >= value.right(), "{unit:?} {value:?}");
     assert!(
-        unit.left() - value.right() < 8.0,
-        "unit hugs the value: {unit:?} {value:?}"
+        unit.right() <= field.right() - spin_button::BUTTON_WIDTH,
+        "{unit:?} {field:?}"
     );
 }
 
@@ -334,7 +337,7 @@ fn field_label_width_sets_the_horizontal_label_column() {
             .label("Name")
             .axis(Axis::Horizontal)
             .label_width(100.0)
-            .show(ui, |ui, _| ui.mineral(Input::new("f-in", "Name", text)));
+            .show(ui, |ui, _| ui.mineral(TextField::new("f-in", "Name", text)));
     });
-    assert_eq!(h.rect("f-in-input").left() - h.rect("f-label").left(), 100.0);
+    assert_eq!(h.rect("f-in-field").left() - h.rect("f-label").left(), 100.0);
 }

@@ -1,26 +1,30 @@
-use crate::msg;
-use egui::{Pos2, Rangef, Rect, Sense, vec2};
-use egui_mineral::i18n::DirectionExt as _;
+use egui::Rect;
 use egui_mineral::{
-    i18n::{I18n, Sides},
-    kit,
-    layout::{Constraints, Measure, MinTarget},
-    semantic::{self, AgentKey, KeyedSalt, Role, SemanticNode, StableId},
-    widget::{Availability, MineralUi, MineralWidget, WidgetFrame, WidgetResponse},
+    kit::{self, state::TempState},
+    layout::Constraints,
+    semantic::{AgentKey, KeyedSalt},
+    widget::{Composite, MineralUi, SizeExt as _, WidgetResponse},
 };
 
-use super::textbox::{self, Chrome, Content, FieldOutput, Fill, InputAppearance};
-use crate::{
-    Fluent, FluentExt, Size,
-    spec::{
-        defaults::{input as inp, search_box as sb},
-        tokens::geometry as g,
-    },
-    widget::paint,
-};
+use super::text_field::{TextField, TextFieldStyle};
+use super::textbox::InputAppearance;
+use crate::{Fluent, FluentExt as _, Size, msg, spec::defaults::search_box as sb};
+use egui_mineral::text::TextFieldOutput;
 
-/// Fluent `SearchBox`: an [`Input`](super::Input) with a search icon and a dismiss button that clears the text
-/// while focused; Escape clears it too.
+// Field rect of the last pass, to keep the dismiss button through the press that takes focus off the text.
+#[derive(Clone, Copy)]
+struct LastRect(Rect);
+
+impl Default for LastRect {
+    fn default() -> Self {
+        Self(Rect::NOTHING)
+    }
+}
+
+impl TempState for LastRect {}
+
+/// Fluent `SearchBox`: a [`TextField`] with a search icon and a dismiss button that clears the text while focused;
+/// Escape clears it too.
 #[derive(Debug)]
 #[must_use = "show with ui.mineral(..)"]
 pub struct SearchBox<'a> {
@@ -28,22 +32,21 @@ pub struct SearchBox<'a> {
     key: AgentKey,
     label: String,
     value: &'a mut String,
-    appearance: InputAppearance,
-    size: Size,
+    style: TextFieldStyle,
     placeholder: Option<String>,
     disabled: bool,
 }
 
 impl<'a> SearchBox<'a> {
-    /// `label` is the accessible name; agent key `<id_salt>-search-box`, dismiss button `<id_salt>-clear-button`.
+    /// `label` is the accessible name; agent key `<id_salt>-search-box`, dismiss button
+    /// `<id_salt>-search-box-trailing`.
     pub fn new(id_salt: impl Into<KeyedSalt>, label: impl Into<String>, value: &'a mut String) -> Self {
         Self {
             salt: id_salt.into(),
             key: egui_mineral::agent_key!("search-box"),
             label: label.into(),
             value,
-            appearance: InputAppearance::Outline,
-            size: Size::Medium,
+            style: TextFieldStyle::default(),
             placeholder: None,
             disabled: false,
         }
@@ -51,13 +54,13 @@ impl<'a> SearchBox<'a> {
 
     /// Default [`InputAppearance::Outline`].
     pub fn appearance(mut self, appearance: InputAppearance) -> Self {
-        self.appearance = appearance;
+        self.style.appearance = appearance;
         self
     }
 
     /// Default [`Size::Medium`].
     pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
+        self.style.size = size;
         self
     }
 
@@ -76,158 +79,58 @@ impl<'a> SearchBox<'a> {
         /// Replaces the `<id_salt>-search-box` agent key.
         agent_key(key)
     }
-
-    fn chrome(&self) -> Chrome {
-        Chrome {
-            appearance: self.appearance,
-            size: self.size,
-            invalid: false,
-            disabled: self.disabled,
-        }
-    }
-
-    // react-search useSearchBoxStyles.styles.ts useRootStyles: horizontal padding; useDismissStyles: icon size.
-    fn root_pad(&self) -> f32 {
-        match self.size {
-            Size::Small => g::SPACING_HORIZONTAL_S_NUDGE,
-            Size::Medium => g::SPACING_HORIZONTAL_S,
-            Size::Large => g::SPACING_HORIZONTAL_M_NUDGE,
-        }
-    }
-
-    fn dismiss_icon(&self) -> f32 {
-        match self.size {
-            Size::Small => sb::DISMISS_ICON_SMALL,
-            Size::Medium => sb::DISMISS_ICON,
-            Size::Large => sb::DISMISS_ICON_LARGE,
-        }
-    }
 }
 
-impl MineralWidget for SearchBox<'_> {
+impl Composite for SearchBox<'_> {
     type Kit = Fluent;
-    type State = ();
-    type Output = FieldOutput;
+    type Output = TextFieldOutput;
 
-    kit::widget_meta!(salt, enabled, frame_sense);
+    kit::widget_meta!(salt);
 
-    fn min_target(&self, _: &MineralUi<'_, Self::Kit>) -> MinTarget {
-        MinTarget::None
-    }
-
-    fn layout(&self, _: &MineralUi<'_, Fluent>, c: Constraints, (): &()) -> Measure {
-        let width = if c.max.x.is_finite() {
-            c.max.x
-        } else {
-            inp::DEFAULT_WIDTH
-        };
-        c.constrain(vec2(width.min(sb::MAX_WIDTH), self.chrome().metrics().height))
-            .into()
-    }
-
-    fn update(
-        &mut self,
-        ui: &mut MineralUi<'_, Fluent>,
-        frame: &WidgetFrame<'_>,
-        (): &mut (),
-    ) -> WidgetResponse<FieldOutput> {
-        let rt = ui.rt();
-        let ctx = rt.ctx();
-        let t = ui.tokens();
-        let dir = ui.i18n().direction();
+    fn compose(&mut self, ui: &mut MineralUi<'_, Fluent>, constraints: Constraints) -> WidgetResponse<TextFieldOutput> {
+        let ctx = ui.ctx().clone();
         let base = ui.make_persistent_id(self.salt.id_salt());
-        let edit_id = base.with("edit");
-        let visual = frame.zones.visual;
-        let inner = visual.shrink(g::STROKE_WIDTH_THIN);
+        let field_salt = self.salt.child("field");
+        let edit_id = ui.make_persistent_id(field_salt.id_salt()).with("edit");
         let focused = ctx.memory(|m| m.has_focus(edit_id));
-        let mut m = self.chrome().metrics();
-        let root = self.root_pad();
-        m.root = root;
-        m.input = g::SPACING_HORIZONTAL_S_NUDGE;
-        m.gap = 0.0;
-        let icon = self.dismiss_icon();
-        let slot = Rect::from_center_size(
-            Pos2::new(
-                dir.reversed().start_x(inner, Rangef::new(root, root + icon)) + icon / 2.0,
-                inner.center().y,
-            ),
-            vec2(icon, icon),
-        );
-        let held =
-            ctx.pointer_interact_pos().is_some_and(|p| slot.contains(p)) && ctx.input(|i| i.pointer.primary_down());
-        let dismiss = !self.disabled && !self.value.is_empty() && (focused || held);
-        let end = root + if dismiss { g::SPACING_HORIZONTAL_M + icon } else { 0.0 };
-        let Sides { left, right } = dir.sides(root + m.icon + m.input, end);
-        let text = Rect::from_min_max(
-            Pos2::new(inner.left() + left, inner.top()),
-            Pos2::new((inner.right() - right).max(inner.left() + left), inner.bottom()),
-        );
-        let escape = focused && !self.disabled && kit::layer::consume_escape_from(ctx, edit_id);
+        let escape = !self.disabled && kit::layer::consume_escape_from(&ctx, edit_id);
         if escape {
             self.value.clear();
         }
-        let shown = textbox::show(
-            ui,
-            self.value,
-            &frame.response,
-            &Fill {
-                base,
-                frame: visual,
-                chrome: self.chrome(),
-                content: Content {
-                    before: Some(ui.icons().search),
-                    after: None,
-                },
-                placeholder: self.placeholder.as_deref(),
-                mask: false,
-                rows: None,
-                reserve_end: 0.0,
-                text_rect: Some(text),
-                metrics: Some(m),
-                session: None,
-            },
-        );
-        let mut changed = shown.response.changed() || escape;
-        if dismiss {
-            let r = ui.interact(
-                slot.expand(g::SPACING_HORIZONTAL_XS),
-                base.with("dismiss"),
-                Sense::click() - Sense::FOCUSABLE,
-            );
-            let color = t.color(crate::spec::ColorToken::ColorNeutralForeground3);
-            paint::icon(ui.painter(), slot.center(), ui.icons().dismiss, false, icon, color);
-            if r.clicked() {
-                self.value.clear();
-                changed = true;
-                ctx.memory_mut(|mem| mem.request_focus(edit_id));
-            }
-            semantic::emit(ctx, Some(r.id), r.rect, || {
-                SemanticNode::new(
-                    StableId::of(&self.salt, "clear-button"),
-                    Role::Button,
-                    crate::tr(rt.i18n(), msg::SEARCH_CLEAR),
-                )
-                .pressable(Availability::Enabled)
-            });
+        let last = LastRect::load(&ctx, base).0;
+        let pressing = ctx.input(|i| {
+            (i.pointer.primary_down() || i.pointer.primary_released())
+                && i.pointer.interact_pos().is_some_and(|p| last.contains(p))
+        });
+        let dismiss = !self.disabled && !self.value.is_empty() && (focused || pressing);
+        let mut field = TextField::new(field_salt, self.label.clone(), &mut *self.value)
+            .style(self.style)
+            .label_visible(false)
+            .icon(ui.icons().search)
+            .search(true)
+            .disabled(self.disabled)
+            .agent_key(self.key.id(&self.salt));
+        if let Some(p) = &self.placeholder {
+            field = field.placeholder(p.clone());
         }
-        let out = FieldOutput {
-            submitted: textbox::submitted(&shown.response),
-            blurred: shown.response.lost_focus(),
-            edit: None,
-            pending: false,
-        };
-        let mut response = shown.response;
+        if dismiss {
+            field = field.trailing_icon(ui.icons().dismiss, crate::tr(ui.i18n(), msg::SEARCH_CLEAR));
+        }
+        let bound = constraints.intersect(Constraints::loose(egui::vec2(sb::MAX_WIDTH, f32::INFINITY)));
+        let out = ui.mineral(field.constrain(bound));
+        LastRect(out.zones().visual).store(&ctx, base);
+        let o = *out.output();
+        let mut changed = out.changed() || escape;
+        if o.trailing_clicked {
+            self.value.clear();
+            changed = true;
+            ctx.memory_mut(|m| m.request_focus(edit_id));
+        }
+        let output = o;
+        let mut response = out.into_response();
         if changed && !response.changed() {
             response.mark_changed();
         }
-        WidgetResponse::new(response, out).with_changed(changed)
-    }
-
-    fn semantics(&self, _: &I18n, _: &WidgetResponse<FieldOutput>, (): &()) -> Option<SemanticNode> {
-        Some(
-            SemanticNode::new(self.key.id(&self.salt), Role::SearchInput, &self.label)
-                .value(self.value.clone())
-                .editable(Availability::disabled_if(self.disabled)),
-        )
+        WidgetResponse::new(response, output).with_changed(changed)
     }
 }

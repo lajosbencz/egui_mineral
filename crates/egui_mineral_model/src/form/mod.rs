@@ -3,6 +3,7 @@
 //! and the meta state a UI drives ([`FormState`]). `egui_mineral::form` renders them; [`VisitFields`] walks the
 //! declared fields for any other consumer.
 
+mod decode;
 mod input;
 mod model;
 mod spec;
@@ -10,6 +11,7 @@ mod state;
 mod validators;
 mod visit;
 
+pub use decode::{ListEdit, decode_field, decode_list, decode_nested, decode_variant};
 /// Declares a form on a struct with named fields: the keys in `T::KEYS`, one per field named as the field
 /// (`T::KEYS.start_date`, keyed `start-date`), of a generated `<Type>FormKeys` struct, and the [`FormModel`],
 /// [`FormKeys`] and [`VisitFields`] impls.
@@ -31,7 +33,8 @@ mod visit;
 ///   Pascal case, `{type-kebab}`, `{field-kebab}`; a field placeholder is required. `ids = "Label.{Type}.{Field}"`
 ///   labels `start_date` of `Signup` as `Label.Signup.StartDate`. Excludes `messages`.
 /// - `context = Type`: [`FormModel::Context`]; conditions and field option expressions read it as `context`.
-///   Under a context of another type a field shows disabled with its humanized name.
+///   Nested values and list items take the context their parent's [`Provide`]s: `()`, the same type
+///   (`#[derive(FormContext)]`), or a part the app projects with an `impl Provide<Part> for Type`.
 /// - `crate = path`: path of `egui_mineral_model` (or `egui_mineral`, which re-exports it).
 ///
 /// On a field:
@@ -63,15 +66,39 @@ mod visit;
 ///     name: String,
 /// }
 /// ```
-pub use egui_mineral_macros::Form;
-pub use input::{Blank, Choices, FieldInput, FieldKind, Label, NumberOptions, TextOptions, kind};
+/// A nested value's context must be one its parent's context [`Provide`]s:
+///
+/// ```compile_fail
+/// use egui_mineral_model::form::{Form, FormContext};
+///
+/// #[derive(FormContext)]
+/// struct Admin(bool);
+/// struct Guest;
+///
+/// #[derive(Default, Form)]
+/// #[form(context = Admin)]
+/// struct Inner {
+///     #[form(show_if = context.0)]
+///     name: String,
+/// }
+///
+/// #[derive(Default, Form)]
+/// #[form(context = Guest)]
+/// struct Outer {
+///     #[form(nested)]
+///     inner: Inner,
+/// }
+/// ```
+pub use egui_mineral_macros::{Form, FormContext, Pick};
+pub use input::{Action, Blank, Choices, FieldInput, FieldKind, Label, NumberOptions, OptionalKind, TextOptions, kind};
 pub use model::{
-    FieldCheck, FieldId, FieldKey, FieldPath, FormModel, KeyName, ListKey, NestedKey, Report, Validation, VariantKey,
-    nested_context,
+    FieldCheck, FieldId, FieldKey, FieldPath, FormModel, KeyName, ListKey, NestedKey, Provide, Report, Validation,
+    VariantKey,
 };
 pub use spec::{FieldSpec, FormKeys};
 pub use state::{
-    FieldState, FormEdit, FormPass, FormState, SubmitError, ValidateOn, ValidationError, Validator, item_salt,
+    EditGesture, FieldState, FormEdit, FormPass, FormState, SubmitError, ValidateOn, ValidationError, Validator,
+    item_salt,
 };
 pub use validators::{MaxLength, MinLength, NumberRange, Required};
 pub use visit::{VisitField, VisitFields, VisitList, VisitNested, VisitSection, VisitVariant};

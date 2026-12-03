@@ -13,6 +13,8 @@ pr_labels = ["release"]
 
 [changelog]
 protect_breaking_commits = true
+# The body ends in a newline: a blank line before the previous release.
+trim = false
 # release-plz default plus the changed commit scopes, the commit body and one `Migration:` line per
 # `BREAKING CHANGE:` footer.
 body = '''

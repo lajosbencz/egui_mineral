@@ -17,9 +17,11 @@ use egui_mineral::widget::MineralUi;
 use egui_mineral::widget::ShowIn as _;
 use egui_mineral::{
     anchor::{self, Anchor, Side},
-    date::{self, Date, DateBounds, DateRange, MonthGrid, Weekday, add_months, weekdays_from},
+    date::{
+        self, Date, DateBounds, DateEntryError, DateRange, MonthGrid, Weekday, add_months, segment_hint, weekdays_from,
+    },
     focus,
-    i18n::{DateFields, DateLength, Direction, LocaleFormat, NameWidth},
+    i18n::{DateFields, DateLength, DatePart, Direction, LocaleFormat, NameWidth},
     kit,
     overlay::Popup,
     semantic::{self, Role, SemanticNode, StableId},
@@ -28,7 +30,7 @@ use egui_mineral::{
 
 use crate::containment::dialog;
 use crate::selection::{PickerModalResponse, PickerResponse};
-use crate::text_inputs::text_field::FieldChrome;
+use crate::text_inputs::text_field::{FieldChrome, WithChrome as _};
 use crate::text_inputs::{TextField, TextFieldVariant};
 use crate::widget::{
     common::{self, Interaction},
@@ -247,13 +249,13 @@ macro_rules! config_builders {
 
         /// Helper text below the docked field and the modal input fields.
         pub fn supporting(mut self, supporting: impl Into<String>) -> Self {
-            self.cfg.chrome.supporting = Some(supporting.into());
+            self.cfg.chrome.dress.supporting = Some(supporting.into());
             self
         }
 
         crate::widget::error_setters! {
             /// Error state and text of the docked field and the modal input fields, in place of the supporting text.
-            |s| s.cfg.chrome.error
+            |s| s.cfg.chrome.dress.error
         }
 
         dialog::picker_label_setters!(cfg.labels);
@@ -370,11 +372,12 @@ impl Config {
         }
     }
 
-    fn field_chrome(&self, default: TextFieldVariant) -> FieldChrome {
-        FieldChrome {
-            variant: self.variant.unwrap_or(default),
-            ..self.chrome.clone()
-        }
+    // The app's placeholder outranks the input format `hint`.
+    fn field_chrome(&self, default: TextFieldVariant, hint: String) -> FieldChrome {
+        let mut c = self.chrome.clone();
+        c.style.variant = self.variant.unwrap_or(default);
+        c.dress.placeholder.get_or_insert(hint);
+        c
     }
 
     fn title_text(&self, rt: &Rt, range: bool) -> String {
@@ -447,12 +450,13 @@ impl Config {
             text = format_date(loc, *value);
         }
         // An unparsable entry outranks the app's error.
-        let error = self.text_error(rt, loc, &text).or_else(|| self.chrome.error.clone());
+        let error = self
+            .text_error(rt, loc, &text)
+            .or_else(|| self.chrome.dress.error.clone());
         let hint = input_hint(rt, loc);
         let field = TextField::new(field_salt, &self.label, &mut text)
-            .with_chrome(self.field_chrome(TextFieldVariant::Filled))
+            .chrome(self.field_chrome(TextFieldVariant::Filled, hint))
             .trailing_icon(ui.icons().calendar_month, crate::tr(rt.i18n(), msg::DATE_PICKER_OPEN))
-            .placeholder_or(hint)
             .maybe_error(error)
             .disabled(self.disabled);
         let out = ui.mineral(field);
@@ -785,8 +789,7 @@ impl Config {
                                 tr(rt.i18n(), msg.clone()),
                                 &mut work.texts[i],
                             )
-                            .with_chrome(self.field_chrome(TextFieldVariant::Outlined))
-                            .placeholder_or(hint.clone())
+                            .chrome(self.field_chrome(TextFieldVariant::Outlined, hint.clone()))
                             .maybe_error(error)
                             .preferred_width(field_w),
                         );
@@ -814,8 +817,8 @@ impl Config {
             return None;
         }
         match loc.parse_date(text) {
-            None => Some(tr(rt.i18n(), msg::DATE_INVALID)),
-            Some(d) if !self.limits().contains(d) => Some(tr(rt.i18n(), msg::DATE_OUT_OF_RANGE)),
+            None => Some(DateEntryError::Invalid.message(rt.i18n())),
+            Some(d) if !self.limits().contains(d) => Some(DateEntryError::OutOfRange.message(rt.i18n())),
             Some(_) => None,
         }
     }
@@ -1672,9 +1675,9 @@ fn format_date(loc: &dyn LocaleFormat, d: Option<Date>) -> String {
 fn input_hint(rt: &Rt, loc: &dyn LocaleFormat) -> String {
     let probe = Date::constant(2033, 11, 22);
     loc.ascii_digits(&loc.date(probe, DateFields::YearMonthDay, DateLength::Numeric))
-        .replace("2033", &tr(rt.i18n(), msg::DATE_HINT_YEAR))
-        .replace("11", &tr(rt.i18n(), msg::DATE_HINT_MONTH))
-        .replace("22", &tr(rt.i18n(), msg::DATE_HINT_DAY))
+        .replace("2033", &segment_hint(rt.i18n(), DatePart::Year))
+        .replace("11", &segment_hint(rt.i18n(), DatePart::Month))
+        .replace("22", &segment_hint(rt.i18n(), DatePart::Day))
 }
 
 // Compose DatePickerHeadline, yMMMd

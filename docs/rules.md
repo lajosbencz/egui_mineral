@@ -42,6 +42,8 @@ Other files cite them as `docs/rules.md rule N`.
     Locally derived ones may index, iterators are preferred over both.
 11. Every thread or task has an owner that joins or cancels it. The core spawns none, apps own them through their `Spawner` (futures) and `BlockingSpawner` (blocking OS calls).
     The adapters (`spawn::ThreadSpawner`, `spawn::TokioSpawner`, `spawn::WasmSpawner`) own the tasks they spawn: drop or `shutdown` cancels them. Their spawn calls are the only `#[expect(clippy::disallowed_methods, reason)]` of this rule, in `spawn.rs` only.
+12. `view!` is sugar, not a language: every node lowers to one `FormUi` (or `ListItem`) call with the same arguments.
+    The grammar grows only by naming a new `FormUi` fn, never with behavior of its own; anything else is a `{ .. }` Rust block or a plain layout fn.
 
 ## Enforcement
 

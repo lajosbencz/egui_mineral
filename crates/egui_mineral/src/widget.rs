@@ -371,6 +371,15 @@ impl<'a, K> MineralUi<'a, K> {
         Self { ui, rt, input }
     }
 
+    /// Shorter-lived handle on the same `Ui`; keeps the input read this pass.
+    pub fn reborrow(&mut self) -> MineralUi<'_, K> {
+        MineralUi {
+            ui: self.ui,
+            rt: self.rt,
+            input: self.input.clone(),
+        }
+    }
+
     /// Input of this pass, read once per `MineralUi` ([`Core::input`] locks per call).
     pub fn pass_input(&self) -> Rc<InputContext> {
         Rc::clone(self.input.get_or_init(|| Rc::new(self.rt.core().input())))
