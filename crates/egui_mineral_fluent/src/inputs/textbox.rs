@@ -24,7 +24,7 @@ use crate::{
     widget::{paint, tween},
 };
 
-/// Input `appearance` of [`Input`](super::Input), [`Textarea`](super::Textarea), [`SearchBox`](super::SearchBox)
+/// Input `appearance` of [`TextField`](super::TextField), [`SearchBox`](super::SearchBox)
 /// and [`SpinButton`](super::SpinButton).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -57,7 +57,7 @@ pub struct FieldOutput {
     pub submitted: bool,
     /// Focus left the field.
     pub blurred: bool,
-    /// End or flush of a buffered edit of [`Input`](super::Input) or [`Textarea`](super::Textarea) with
+    /// End or flush of a buffered edit with
     /// `commit_on_submit`; `None` otherwise.
     pub edit: Option<EditEvent>,
     /// With `commit_on_submit`: typed text not yet written to the value.

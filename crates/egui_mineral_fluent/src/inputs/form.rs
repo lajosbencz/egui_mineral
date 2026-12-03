@@ -12,9 +12,7 @@ use egui_mineral::widget::MineralUi;
 use crate::Fluent;
 use crate::actions::{ButtonAppearance, PushButton};
 use crate::feedback::{MessageBar, MessageBarIntent};
-use crate::inputs::{
-    Checkbox, DatePicker, Dropdown, Field, FieldContext, Input, Slider, SpinButton, Switch, Textarea, Validation,
-};
+use crate::inputs::{Checkbox, DatePicker, Dropdown, Field, FieldContext, Slider, SpinButton, Switch, Validation};
 use crate::msg;
 
 mod sealed {
@@ -246,105 +244,6 @@ impl egui_mineral::form::DynWidgets for Fluent {
         pick: Some(egui_mineral::form::show_field),
         multi_pick: Some(egui_mineral::form::show_field),
     };
-}
-
-// Input, or a Textarea past one row; masked is a password input. Enter in an Input submits. Mixed shows blank
-// with a "Mixed" placeholder.
-/// Placement options of a form text field, set with [`FormUi::show_with`]; single-line fields only.
-#[derive(Clone, Debug, Default)]
-#[must_use]
-pub struct TextProps {
-    before: Option<crate::Icon>,
-    after: Option<crate::Icon>,
-}
-
-impl TextProps {
-    /// Icon leading the text ([`Input::icon_before`]).
-    pub fn icon_before(mut self, icon: impl Into<crate::Icon>) -> Self {
-        self.before = Some(icon.into());
-        self
-    }
-
-    /// Icon trailing the text ([`Input::icon_after`]).
-    pub fn icon_after(mut self, icon: impl Into<crate::Icon>) -> Self {
-        self.after = Some(icon.into());
-        self
-    }
-}
-
-impl FieldWidget<kind::Text, String> for Fluent {
-    type Props = TextProps;
-
-    fn show(
-        ui: &mut MineralUi<'_, Self>,
-        f: &mut FieldCtx<'_, String, kind::Text>,
-        props: &TextProps,
-    ) -> egui::Response {
-        text(ui, f, props)
-    }
-}
-
-// Empty text binds `None`.
-impl FieldWidget<kind::Text, Option<String>> for Fluent {
-    type Props = TextProps;
-
-    fn show(
-        ui: &mut MineralUi<'_, Self>,
-        f: &mut FieldCtx<'_, Option<String>, kind::Text>,
-        props: &TextProps,
-    ) -> egui::Response {
-        text(ui, f, props)
-    }
-}
-
-fn text<V: TextValue>(
-    ui: &mut MineralUi<'_, Fluent>,
-    f: &mut FieldCtx<'_, V, kind::Text>,
-    props: &TextProps,
-) -> egui::Response
-where
-    kind::Text: FieldKind<V, Options = egui_mineral::form::TextOptions>,
-{
-    let spec = f.spec();
-    let o = spec.options();
-    let label = f.label();
-    let single = o.rows == 1;
-    let placeholder = placeholder(ui, f, o.placeholder.as_ref());
-    let commit = spec.commits_on_submit();
-    wrapped(ui, f, true, V::blank, |ui, salt, value, cx| {
-        let mut text = value.text();
-        let out = if single {
-            let mut input = Input::new(salt, label, &mut text)
-                .password(o.masked)
-                .commit_on_submit(commit)
-                .disabled(cx.disabled)
-                .validation(cx.validation);
-            if let Some(p) = placeholder {
-                input = input.placeholder(p);
-            }
-            if let Some(i) = &props.before {
-                input = input.icon_before(*i);
-            }
-            if let Some(i) = &props.after {
-                input = input.icon_after(*i);
-            }
-            let r = ui.mineral(input);
-            typed(ui, r.output().pending, r.into_response(), true)
-        } else {
-            let mut area = Textarea::new(salt, label, &mut text)
-                .rows(u8::try_from(o.rows).unwrap_or(u8::MAX))
-                .commit_on_submit(commit)
-                .disabled(cx.disabled)
-                .validation(cx.validation);
-            if let Some(p) = placeholder {
-                area = area.placeholder(p);
-            }
-            let r = ui.mineral(area);
-            typed(ui, r.output().pending, r.into_response(), false)
-        };
-        value.set_text(text);
-        out
-    })
 }
 
 // A button with the field's label; a click activates the field.
@@ -738,14 +637,6 @@ fn stepped(pending: bool, r: egui::Response) -> (egui::Response, Interaction) {
     (r, edit)
 }
 
-// Text commits on blur; Enter in a single-line input asks to submit.
-fn typed(ui: &MineralUi<'_, Fluent>, pending: bool, r: egui::Response, single: bool) -> (egui::Response, Interaction) {
-    let lost = r.lost_focus();
-    let enter = lost && single && ui.input(|i| i.key_pressed(egui::Key::Enter));
-    let edit = Interaction::typing().pending(pending).blur(lost).submit(enter);
-    (r, edit)
-}
-
 // Fluent Subtitle2, as a form grid section.
 pub(crate) fn heading(ui: &mut MineralUi<'_, Fluent>, key: StableId, title: &str) -> egui::Response {
     use crate::{FluentExt as _, spec::ColorToken::ColorNeutralForeground1, typography::TypeRamp};
@@ -764,42 +655,4 @@ pub(crate) fn heading(ui: &mut MineralUi<'_, Fluent>, key: StableId, title: &str
         SemanticNode::new(key, Role::Heading, title)
     });
     r
-}
-
-// Text field values: `String`, or `Option<String>` where empty text is `None`.
-trait TextValue: FieldInput
-where
-    kind::Text: FieldKind<Self, Options = egui_mineral::form::TextOptions>,
-{
-    fn blank() -> Self;
-    fn text(&self) -> String;
-    fn set_text(&mut self, text: String);
-}
-
-impl TextValue for String {
-    fn blank() -> Self {
-        Self::new()
-    }
-
-    fn text(&self) -> String {
-        self.clone()
-    }
-
-    fn set_text(&mut self, text: String) {
-        *self = text;
-    }
-}
-
-impl TextValue for Option<String> {
-    fn blank() -> Self {
-        None
-    }
-
-    fn text(&self) -> String {
-        self.clone().unwrap_or_default()
-    }
-
-    fn set_text(&mut self, text: String) {
-        *self = (!text.is_empty()).then_some(text);
-    }
 }

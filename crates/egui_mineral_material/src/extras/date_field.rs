@@ -264,8 +264,11 @@ impl MineralWidget for DateField<'_> {
         let w = c.constrain(vec2(tf::MIN_WIDTH, 0.0)).x;
         // The supporting row is always reserved: parse errors appear without a layout shift.
         text_field::measure(
-            c.constrain(vec2(w, field_h(ui.density(), self.chrome.variant, self.labeled()))),
-            self.chrome.variant,
+            c.constrain(vec2(
+                w,
+                field_h(ui.density(), self.chrome.style.variant, self.labeled()),
+            )),
+            self.chrome.style.variant,
             self.labeled(),
             true,
         )
@@ -335,7 +338,7 @@ impl MineralWidget for DateField<'_> {
 
         let decor = Decor {
             id: r.id,
-            variant: self.chrome.variant,
+            variant: self.chrome.style.variant,
             label: if self.labeled() { &self.label } else { "" },
             focused,
             floated: focused || !seg.is_empty() || !self.labeled(),
@@ -359,7 +362,7 @@ impl MineralWidget for DateField<'_> {
         let seg_rects = paint_segments(
             ui,
             &inner,
-            self.chrome.text_style.unwrap_or(INPUT_FONT),
+            self.chrome.style.text_style.unwrap_or(INPUT_FONT),
             &seg,
             focused.then_some(st.active),
             fmt.as_ref(),
@@ -380,7 +383,7 @@ impl MineralWidget for DateField<'_> {
 
         st.segments = Some(seg);
         st.last = *self.value;
-        self.chrome.show_tooltip(rt, &r);
+        crate::text_inputs::text_field::show_tooltip(&self.chrome, rt, &r);
         WidgetResponse::new(r, ()).with_changed(*self.value != before)
     }
 

@@ -67,7 +67,7 @@ fn add(h: &mut Harness<'_, State>, name: &str) {
     h.click("team-members-add-button");
     h.run();
     let n = h.state().value.1.members.len().saturating_sub(1);
-    h.click(&format!("team-members-{n}-name-input"));
+    h.click(&format!("team-members-{n}-name-field"));
     h.event(Event::Text(name.into()));
     h.run();
 }
@@ -107,7 +107,7 @@ fn view_submits_through_the_placed_submit_and_reports_actions() {
     h.run();
     h.click("team-submit-button");
     assert!(!h.state().value.3, "the required item name blocks");
-    h.click("team-members-0-name-input");
+    h.click("team-members-0-name-field");
     h.event(Event::Text("Ann".into()));
     h.click("team-submit-button");
     assert!(h.state().value.3);
@@ -118,7 +118,7 @@ fn view_submits_through_the_placed_submit_and_reports_actions() {
 #[test]
 fn view_row_stretches_the_flagged_field() {
     let h = team();
-    let (title, public) = (h.rect("team-title-input"), h.rect("team-public-checkbox"));
+    let (title, public) = (h.rect("team-title-field"), h.rect("team-public-checkbox"));
     assert!(title.width() > public.width() * 2.0, "{title:?} {public:?}");
     assert!(title.max.x <= public.min.x, "{title:?} {public:?}");
 }
@@ -153,7 +153,7 @@ fn view_form_dialog_submits_inside_and_closes_on_dismissal() {
         },
     );
     h.run();
-    h.click("team-title-input");
+    h.click("team-title-field");
     h.event(Event::Text("Core".into()));
     h.click("team-submit-button");
     h.run();
@@ -161,7 +161,7 @@ fn view_form_dialog_submits_inside_and_closes_on_dismissal() {
     assert!(*submitted && !*open, "the app closes on submitted");
     assert_eq!(value.title, "Core");
     assert!(
-        h.tree().find_key("team-title-input").is_none(),
+        h.tree().find_key("team-title-field").is_none(),
         "closed dialogs show no content"
     );
     h.state_mut().value.2 = true;
@@ -208,7 +208,7 @@ fn view_branches_nest_and_add_with_a_value() {
             .show_with(ui, |f| profile_form(f, "tags"));
     });
     assert!(
-        h.tree().find_key("p-lead-name-input").is_none(),
+        h.tree().find_key("p-lead-name-field").is_none(),
         "the else branch shows"
     );
     assert!(h.query_by_label("tags 0").is_some());
@@ -218,7 +218,7 @@ fn view_branches_nest_and_add_with_a_value() {
     h.click("p-advanced-checkbox");
     h.run();
     assert!(
-        h.tree().find_key("p-lead-name-input").is_some(),
+        h.tree().find_key("p-lead-name-field").is_some(),
         "the nested component shows"
     );
     let (submit, screen) = (h.rect("p-submit-button"), crate::support::SCREEN.x);
@@ -285,18 +285,18 @@ fn view_matches_enum_variants_and_filters_fields() {
     );
     h.run();
     let shown = |h: &Harness<'_, _>, key: &str| h.tree().find_key(key).is_some();
-    assert!(shown(&h, "chk-note-input"), "an empty filter keeps every field");
+    assert!(shown(&h, "chk-note-field"), "an empty filter keeps every field");
     assert!(
-        shown(&h, "chk-payment-card-number-input"),
+        shown(&h, "chk-payment-card-number-field"),
         "the card arm binds the card"
     );
-    assert!(!shown(&h, "chk-payment-bank-iban-input"));
+    assert!(!shown(&h, "chk-payment-bank-iban-field"));
     h.state_mut().value.1.payment = Payment::Bank(Bank::default());
     h.state_mut().value.2 = "zzz".into();
     h.run();
-    assert!(shown(&h, "chk-payment-bank-iban-input"), "the bank arm binds the bank");
-    assert!(!shown(&h, "chk-payment-card-number-input"));
-    assert!(!shown(&h, "chk-note-input"), "the filter hides the note");
+    assert!(shown(&h, "chk-payment-bank-iban-field"), "the bank arm binds the bank");
+    assert!(!shown(&h, "chk-payment-card-number-field"));
+    assert!(!shown(&h, "chk-note-field"), "the filter hides the note");
     h.state_mut().value.1.payment = Payment::Cash;
     h.run();
     assert!(
@@ -329,10 +329,10 @@ fn view_enabled_greys_out_its_children() {
         },
     );
     h.run();
-    assert!(h.node("chk-note-input").state.disabled);
+    assert!(h.node("chk-note-field").state.disabled);
     h.state_mut().value.2 = false;
     h.run();
-    assert!(!h.node("chk-note-input").state.disabled);
+    assert!(!h.node("chk-note-field").state.disabled);
 }
 
 egui_mineral_fluent::view! {
@@ -366,7 +366,7 @@ fn view_list_controls_as_table_cells_report_row_rects() {
     h.run();
     h.run();
     let (name, up, down, drop) = (
-        h.rect("team-members-0-name-input"),
+        h.rect("team-members-0-name-field"),
         h.rect("team-members-0-move-up-button"),
         h.rect("team-members-0-move-down-button"),
         h.rect("team-members-0-remove-button"),
@@ -447,7 +447,7 @@ fn view_nodes_map_to_form_ui_fns() {
     h.run();
     assert!(h.query_by_label("Boss").is_some(), "the prop reaches the generic fn");
     assert!(
-        h.rect("crew-lead-name-input").width() > 0.0,
+        h.rect("crew-lead-name-field").width() > 0.0,
         "nested by its key expression"
     );
     assert!(h.query_by_label("Night shift").is_some(), "the typed context");

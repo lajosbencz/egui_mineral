@@ -3,8 +3,8 @@ use egui_mineral_fluent::{
     FluentExt, Size,
     egui_mineral::range::RangeModel,
     inputs::{
-        Checkbox, Combobox, Dropdown, Input, InputAppearance, ListOption, Rating, RatingSize, Slider, SpinButton,
-        Switch, Textarea,
+        Checkbox, Combobox, Dropdown, InputAppearance, ListOption, Rating, RatingSize, Slider, SpinButton, Switch,
+        TextField, TextFieldExt as _,
     },
     spec::ColorToken,
     spec::{
@@ -77,9 +77,9 @@ fn input_heights_follow_the_field_heights() {
         (Size::Large, input::HEIGHT_LARGE),
     ] {
         let h = harness(String::new(), move |ui, text| {
-            ui.mineral(Input::new("i", "Name", text).size(size));
+            ui.mineral(TextField::new("i", "Name", text).size(size));
         });
-        assert_eq!(h.rect("i-input").height(), height, "{size:?}");
+        assert_eq!(h.rect("i-field").height(), height, "{size:?}");
     }
 }
 
@@ -87,7 +87,7 @@ fn input_heights_follow_the_field_heights() {
 fn filled_darker_input_fills_with_background3() {
     let p = render(|ui| {
         let mut text = String::new();
-        ui.mineral(Input::new("i", "Name", &mut text).appearance(InputAppearance::FilledDarker));
+        ui.mineral(TextField::new("i", "Name", &mut text).appearance(InputAppearance::FilledDarker));
     });
     let fill = p.one(p.rt.tokens().color(ColorToken::ColorNeutralBackground3));
     assert_eq!(fill.height(), input::HEIGHT_MEDIUM);
@@ -96,10 +96,10 @@ fn filled_darker_input_fills_with_background3() {
 #[test]
 fn textarea_two_rows_reach_the_minimum_height_plus_underline_room() {
     let h = harness(String::new(), |ui, text| {
-        ui.mineral(Textarea::new("t", "Notes", text));
+        ui.mineral(TextField::new("t", "Notes", text).rows(2));
     });
     let expected = textarea::MIN_HEIGHT_MEDIUM + textarea::FOCUS_UNDERLINE + 2.0 * geometry::STROKE_WIDTH_THIN;
-    assert_eq!(h.rect("t-textarea").height(), expected);
+    assert_eq!(h.rect("t-field").height(), expected);
 }
 
 #[test]
@@ -334,7 +334,7 @@ fn field_label_width_sets_the_horizontal_label_column() {
             .label("Name")
             .axis(Axis::Horizontal)
             .label_width(100.0)
-            .show(ui, |ui, _| ui.mineral(Input::new("f-in", "Name", text)));
+            .show(ui, |ui, _| ui.mineral(TextField::new("f-in", "Name", text)));
     });
-    assert_eq!(h.rect("f-in-input").left() - h.rect("f-label").left(), 100.0);
+    assert_eq!(h.rect("f-in-field").left() - h.rect("f-label").left(), 100.0);
 }

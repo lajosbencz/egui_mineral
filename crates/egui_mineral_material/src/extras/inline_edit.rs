@@ -132,7 +132,7 @@ impl InlineEdit<'_> {
         let t = rt.tokens();
         // A focused filled text field without its container.
         let colors = text_field::colors(
-            self.chrome.variant,
+            self.chrome.style.variant,
             FieldState {
                 focused: true,
                 ..FieldState::default()

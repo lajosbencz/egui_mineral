@@ -370,11 +370,12 @@ impl Config {
         }
     }
 
-    fn field_chrome(&self, default: TextFieldVariant) -> FieldChrome {
-        FieldChrome {
-            variant: self.variant.unwrap_or(default),
-            ..self.chrome.clone()
-        }
+    // The app's placeholder outranks the input format `hint`.
+    fn field_chrome(&self, default: TextFieldVariant, hint: String) -> FieldChrome {
+        let mut c = self.chrome.clone();
+        c.style.variant = self.variant.unwrap_or(default);
+        c.placeholder.get_or_insert(hint);
+        c
     }
 
     fn title_text(&self, rt: &Rt, range: bool) -> String {
@@ -450,9 +451,8 @@ impl Config {
         let error = self.text_error(rt, loc, &text).or_else(|| self.chrome.error.clone());
         let hint = input_hint(rt, loc);
         let field = TextField::new(field_salt, &self.label, &mut text)
-            .with_chrome(self.field_chrome(TextFieldVariant::Filled))
+            .dress(self.field_chrome(TextFieldVariant::Filled, hint))
             .trailing_icon(ui.icons().calendar_month, crate::tr(rt.i18n(), msg::DATE_PICKER_OPEN))
-            .placeholder_or(hint)
             .maybe_error(error)
             .disabled(self.disabled);
         let out = ui.mineral(field);
@@ -785,8 +785,7 @@ impl Config {
                                 tr(rt.i18n(), msg.clone()),
                                 &mut work.texts[i],
                             )
-                            .with_chrome(self.field_chrome(TextFieldVariant::Outlined))
-                            .placeholder_or(hint.clone())
+                            .dress(self.field_chrome(TextFieldVariant::Outlined, hint.clone()))
                             .maybe_error(error)
                             .preferred_width(field_w),
                         );

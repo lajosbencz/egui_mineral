@@ -2,16 +2,19 @@
 //! values ([`VisualState`], [`StateRamp`]), state-layer overlays ([`LayerOpacity`], [`overlay`]) and focus strokes
 //! ([`FocusStroke`]). Kits pass their token values in.
 
+use std::sync::Arc;
+
 use egui::{
-    Color32, Context, CornerRadius, Pos2, Rect, Stroke, StrokeKind, TextFormat,
+    Color32, Context, CornerRadius, Galley, Pos2, Rect, Stroke, StrokeKind, TextFormat,
     emath::Rot2,
     epaint::{RectShape, TextShape},
-    text::LayoutJob,
+    text::{LayoutJob, TextWrapping},
     vec2,
 };
 
 use crate::{
     icon::Glyph,
+    layout::Elide,
     widget::{Interaction, InteractionKind},
 };
 
@@ -247,6 +250,44 @@ pub fn tabular_figures(ctx: &Context, text: &str, format: &TextFormat) -> Layout
         job.append(c.encode_utf8(&mut buf), pad, format.clone());
     }
     job
+}
+
+/// One line of `text` in `format` at most `max_width` wide; `elide` picks the part an ellipsis replaces.
+pub fn elided(ctx: &Context, text: &str, format: &TextFormat, max_width: f32, elide: Elide) -> Arc<Galley> {
+    const ELLIPSIS: char = '\u{2026}';
+    if elide == Elide::End {
+        let mut job = LayoutJob::single_section(text.to_owned(), format.clone());
+        job.wrap = TextWrapping::truncate_at_width(max_width.max(0.0));
+        return ctx.fonts_mut(|f| f.layout_job(job));
+    }
+    let layout = |s: String| ctx.fonts_mut(|f| f.layout_job(LayoutJob::single_section(s, format.clone())));
+    let full = layout(text.to_owned());
+    if full.size().x <= max_width {
+        return full;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let candidate = |kept: usize| -> String {
+        let (head, tail) = match elide {
+            Elide::Start => (0, kept),
+            _ => (kept.div_ceil(2), kept / 2),
+        };
+        chars[..head]
+            .iter()
+            .chain(std::iter::once(&ELLIPSIS))
+            .chain(&chars[chars.len() - tail..])
+            .collect()
+    };
+    // Largest kept count that fits; widths grow with it.
+    let (mut lo, mut hi) = (0, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if layout(candidate(mid)).size().x <= max_width {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    layout(candidate(lo))
 }
 
 #[cfg(test)]

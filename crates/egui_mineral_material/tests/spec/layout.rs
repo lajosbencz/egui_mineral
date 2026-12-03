@@ -11,7 +11,7 @@ use egui_mineral_material::{
     icons::ICON_MAIL,
     scroll,
     spec::{defaults::text_field, tokens::linear_progress_indicator},
-    text_inputs::{TextField, TextFieldVariant},
+    text_inputs::{TextField, TextFieldExt as _, TextFieldVariant},
 };
 
 use crate::support::{MineralHarness, Mui, SCREEN, build, builder, harness, min_interactive, runtime, still};

@@ -438,12 +438,12 @@ impl<'a, K: ItemKey> Select<'a, K> {
     fn field_height(&self, ui: &MineralUi<'_, Material>, w: f32) -> f32 {
         let chips = self.chips();
         if chips.is_empty() {
-            return field_h(ui.density(), self.chrome.variant, self.shows_label());
+            return field_h(ui.density(), self.chrome.style.variant, self.shows_label());
         }
         let rows = chip_flow(&self.chip_widths(ui, &chips), self.content_width(ui.density(), w), 0.0).1;
-        ChipRows::new(ui, self.chrome.variant, self.shows_label(), true).field_height(
+        ChipRows::new(ui, self.chrome.style.variant, self.shows_label(), true).field_height(
             ui.density(),
-            self.chrome.variant,
+            self.chrome.style.variant,
             self.shows_label(),
             rows,
         )
@@ -546,7 +546,7 @@ impl<'a, K: ItemKey> Select<'a, K> {
         let labeled = self.shows_label();
         let decor = Decor {
             id: base,
-            variant: self.chrome.variant,
+            variant: self.chrome.style.variant,
             label: if labeled { &self.label } else { "" },
             focused,
             floated: focused || summary.as_ref().is_some_and(|s| !s.is_empty()) || !chips.is_empty(),
@@ -570,7 +570,7 @@ impl<'a, K: ItemKey> Select<'a, K> {
             ui.painter(),
             pos2(ax, field.center().y),
             ui.icons().arrow_drop_down,
-            text_field::trailing_icon_size(self.chrome.variant),
+            text_field::trailing_icon_size(self.chrome.style.variant),
             colors.trailing,
             turn,
         );
@@ -582,7 +582,7 @@ impl<'a, K: ItemKey> Select<'a, K> {
         } else if !chips.is_empty() {
             let widths = self.chip_widths(ui, &chips);
             let (pos, _) = chip_flow(&widths, decor.span.span(), 0.0);
-            let rows = ChipRows::new(ui, self.chrome.variant, labeled, true);
+            let rows = ChipRows::new(ui, self.chrome.style.variant, labeled, true);
             let mut removed = None;
             for (n, (&i, (row, x))) in chips.iter().zip(pos).enumerate() {
                 let x0 = dir.span_x(decor.span, Rangef::new(x, x + widths[n]));
@@ -683,7 +683,7 @@ impl<K: ItemKey> MineralWidget for Select<'_, K> {
         let support = self.chrome.supporting.is_some() || self.chrome.error.is_some();
         text_field::measure(
             c.constrain(vec2(w, self.field_height(ui, w))),
-            self.chrome.variant,
+            self.chrome.style.variant,
             self.shows_label(),
             support,
         )
@@ -701,7 +701,7 @@ impl<K: ItemKey> MineralWidget for Select<'_, K> {
         let (mut changed, moved) = self.drive_combo(ui.rt(), &r, state, pressed);
         changed |= self.paint_value(ui, frame, state);
         changed |= self.show_popup(ui, frame, state, moved, was_open);
-        self.chrome.show_tooltip(ui.rt(), &r);
+        crate::text_inputs::text_field::show_tooltip(&self.chrome, ui.rt(), &r);
         WidgetResponse::new(r, ()).with_changed(changed)
     }
 

@@ -539,7 +539,9 @@ fn form_grid_places_typed_form_fields_in_its_columns() {
         "the grid paints the label beside the field"
     );
     assert!(p.text("Accept").right() < p.rect("f-terms-checkbox").left());
-    assert_eq!(p.node("f-name-field").name, "Name*", "the field keeps its name");
+    let name = p.node("f-name-field");
+    assert_eq!(name.name, "Name", "the field keeps its name");
+    assert!(name.state.required);
     assert_eq!(p.node("f-acct").role, egui_mineral::semantic::Role::Heading);
 }
 
@@ -680,5 +682,7 @@ fn core_label_grid_places_form_fields_beside_their_labels() {
         "the column carries the checkbox label"
     );
     assert!((field.left() - check.left()).abs() < 1.0, "one control column");
-    assert_eq!(p.node("f-name-field").name, "Name*", "the field keeps its name");
+    let name = p.node("f-name-field");
+    assert_eq!(name.name, "Name", "the field keeps its name");
+    assert!(name.state.required);
 }

@@ -9,3 +9,6 @@ mineral-list-remove = Remove
 mineral-list-move-up = Move up
 mineral-list-move-down = Move down
 mineral-list-drag = Drag to reorder
+mineral-text-counter = { $count }/{ $max }
+mineral-password-show = Show password
+mineral-password-hide = Hide password

@@ -24,6 +24,7 @@ mod response_contract;
 mod route;
 mod selection;
 mod shell;
+mod text_field;
 mod tree_view;
 #[cfg(feature = "view")]
 mod view;

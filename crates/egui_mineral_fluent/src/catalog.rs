@@ -247,16 +247,10 @@ meta!(
     "react-infolabel/library/src/components/InfoLabel/useInfoLabelStyles.styles.ts"
 );
 meta!(
-    Input<'a>,
+    TextField<'a>,
     Inputs,
     "Input",
     "react-input/library/src/components/Input/useInputStyles.styles.ts"
-);
-meta!(
-    Textarea<'a>,
-    Inputs,
-    "Textarea",
-    "react-textarea/library/src/components/Textarea/useTextareaStyles.styles.ts"
 );
 meta!(
     SearchBox<'a>,
@@ -768,8 +762,7 @@ pub const CATALOG: &[ComponentMeta] = &[
     RatingDisplay::META,
     Field::META,
     InfoLabel::META,
-    <Input<'static>>::META,
-    <Textarea<'static>>::META,
+    <TextField<'static>>::META,
     <SearchBox<'static>>::META,
     <RadioGroup<'static, ()>>::META,
     <Dropdown<'static, ()>>::META,

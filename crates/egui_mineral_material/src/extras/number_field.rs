@@ -222,14 +222,13 @@ impl<'a, N: Numeric> NumberField<'a, N> {
     }
 
     fn field<'t>(&'t self, text: &'t mut String, v: Option<f64>) -> TextField<'t> {
-        let mut field = TextField::new(self.salt.child("field"), self.label.clone(), text)
-            .with_chrome(self.chrome.clone())
+        TextField::new(self.salt.child("field"), self.label.clone(), text)
+            .dress(self.chrome.clone())
             .disabled(self.disabled)
             // Arrows step the value and Escape cancels, so the editor keeps them.
             .event_filter(text_field::editor_keys(true))
-            .agent_key(StableId::of(&self.salt, "field"));
-        field.spin = Some(self.range.numeric(v.unwrap_or_else(|| self.range.snap(0.0))));
-        field
+            .agent_key(StableId::of(&self.salt, "field"))
+            .spin(Some(self.range.numeric(v.unwrap_or_else(|| self.range.snap(0.0)))))
     }
 
     fn row_metrics(&self, density: Density, foot: Option<Vec2>, total: f32, gap: f32) -> RowMetrics {
@@ -241,11 +240,11 @@ impl<'a, N: Numeric> NumberField<'a, N> {
                 field_w,
                 field_h(
                     density,
-                    self.chrome.variant,
+                    self.chrome.style.variant,
                     !self.label.is_empty() && !self.chrome.label_hidden,
                 ),
             ),
-            self.chrome.variant,
+            self.chrome.style.variant,
             !self.label.is_empty(),
             support,
         );
@@ -435,7 +434,7 @@ fn presses(rt: &Rt, b: Option<&WidgetResponse>) -> i64 {
 }
 
 struct Parts<'r> {
-    field: &'r WidgetResponse<text_field::TextFieldOutput>,
+    field: &'r WidgetResponse<egui_mineral::text::TextFieldOutput>,
     dec: Option<&'r WidgetResponse>,
     inc: Option<&'r WidgetResponse>,
     scrub: Option<&'r egui::Response>,

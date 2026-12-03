@@ -8,8 +8,8 @@ use egui_mineral_fluent::inputs::{Swatch, SwatchPicker};
 use egui_mineral_fluent::{
     egui_mineral::{number::ScrubRate, range::RangeModel},
     inputs::{
-        Checkbox, Combobox, Dropdown, Field, InfoLabel, Input, ListEntry, ListOption, OptionGroup, RadioGroup,
-        RadioOption, RangeSlider, Rating, SearchBox, Select, Slider, SpinButton, Switch, TimePicker, Validation,
+        Checkbox, Combobox, Dropdown, Field, InfoLabel, ListEntry, ListOption, OptionGroup, RadioGroup, RadioOption,
+        RangeSlider, Rating, SearchBox, Select, Slider, SpinButton, Switch, TextField, TimePicker, Validation,
     },
 };
 
@@ -234,10 +234,10 @@ fn rating_picks_by_click_and_keys() {
 #[test]
 fn input_takes_typed_text() {
     let mut h = harness(String::new(), |ui, text| {
-        ui.mineral(Input::new("i", "Name", text));
+        ui.mineral(TextField::new("i", "Name", text));
     });
     h.run();
-    h.click("i-input");
+    h.click("i-field");
     h.event(Event::Text("ab".into()));
     h.run();
     assert_eq!(h.state().value, "ab");
@@ -246,20 +246,20 @@ fn input_takes_typed_text() {
 #[test]
 fn buffered_input_commits_on_enter_and_reverts_on_escape() {
     let mut h = harness((String::from("a"), Vec::new()), |ui, (text, events)| {
-        let r = ui.mineral(Input::new("i", "Name", text).commit_on_submit(true));
+        let r = ui.mineral(TextField::new("i", "Name", text).commit_on_submit(true));
         events.extend(r.output().edit);
     });
     h.run();
-    h.click("i-input");
+    h.click("i-field");
     h.event(Event::Text("b".into()));
     h.run();
     assert_eq!(h.state().value.0, "a", "typing stays in the draft");
-    assert_eq!(h.node("i-input").value.as_deref(), Some("ab"));
+    assert_eq!(h.node("i-field").value.as_deref(), Some("ab"));
     h.press(Key::Enter);
     assert_eq!(h.state().value.0, "ab");
     assert_eq!(std::mem::take(&mut h.state_mut().value.1), [EditEvent::Committed]);
 
-    h.click("i-input");
+    h.click("i-field");
     h.event(Event::Text("c".into()));
     h.run();
     h.press(Key::Escape);
@@ -289,10 +289,14 @@ fn field_hands_its_state_to_the_control_and_names_its_messages() {
             .hint("Work address")
             .validation(Validation::Error, "Invalid")
             .show(ui, |ui, cx| {
-                ui.mineral(Input::new("f-in", "Email", text).validation(cx.validation))
+                ui.mineral(
+                    TextField::new("f-in", "Email", text)
+                        .label_visible(false)
+                        .maybe_error((cx.validation == Some(Validation::Error)).then(String::new)),
+                )
             });
     });
-    assert!(h.node("f-in-input").state.invalid);
+    assert!(h.node("f-in-field").state.invalid);
     assert_eq!(h.node("f-validation-message").name, "Invalid");
     assert_eq!(h.node("f-hint").name, "Work address");
     assert_eq!(h.node("f-label").name, "Email");
@@ -672,7 +676,7 @@ fn form_blocks_an_empty_required_field_then_submits() {
     assert_eq!(h.node("signup-name-field-hint").name, "Shown to others");
     h.click("signup-submit-button");
     assert!(!h.state().value.2);
-    assert_eq!(h.node("signup-name-input").role, Role::TextInput);
+    assert_eq!(h.node("signup-name-field").role, Role::TextInput);
     assert_eq!(
         h.node("signup-name-field-validation-message").name,
         "This field is required"
@@ -764,8 +768,8 @@ fn form_renders_every_core_kind() {
     });
     h.run();
     for key in [
-        "k-name-input",
-        "k-bio-textarea",
+        "k-name-field",
+        "k-bio-field",
         "k-terms-checkbox",
         "k-notify-switch",
         "k-role-dropdown",
@@ -831,7 +835,7 @@ fn form_labels_fields_from_app_string_ids() {
     });
     h.run();
     assert_eq!(h.node("k-start-date-field-hint").name, "Local time");
-    assert_eq!(h.node("k-start-date-input").name, "Departure");
+    assert_eq!(h.node("k-start-date-field").name, "Departure");
     assert_eq!(h.node("k-notify-checkbox").name, "Remind me");
     assert!(
         h.tree().find_key("k-notify-field-hint").is_none(),
@@ -909,7 +913,7 @@ fn dynamic_form_renders_every_kind_and_submits() {
     );
     h.run();
     for key in [
-        "p-name-input",
+        "p-name-field",
         "p-terms-checkbox",
         "p-notify-switch",
         "p-role-dropdown",
@@ -975,7 +979,7 @@ fn form_reports_typed_text_pending_until_committed() {
         edits.extend(r.edits);
     });
     h.run();
-    h.click("f-name-input");
+    h.click("f-name-field");
     h.event(Event::Text("ab".into()));
     h.run();
     assert_eq!(
@@ -1015,7 +1019,7 @@ fn form_applies_edits_live_with_mixed_disabled_and_sections() {
     h.run();
     assert!(h.tree().find_key("f-submit-button").is_none(), "no submit control");
     assert_eq!(
-        h.node("f-name-input").value.as_deref(),
+        h.node("f-name-field").value.as_deref(),
         Some(""),
         "mixed text shows blank"
     );
@@ -1028,7 +1032,7 @@ fn form_applies_edits_live_with_mixed_disabled_and_sections() {
 
     h.state_mut().value.1.name.clear();
     h.state_mut().value.2.clear();
-    h.click("f-name-input");
+    h.click("f-name-field");
     h.event(Event::Text("ab".into()));
     h.run();
     assert_eq!(h.state().value.1.name, "", "the draft waits for Enter");
@@ -1153,11 +1157,11 @@ fn form_context_drives_show_if_and_enabled_if() {
         },
     );
     h.run();
-    assert!(h.tree().find_key("f-quota-input").is_none(), "hidden without the role");
+    assert!(h.tree().find_key("f-quota-field").is_none(), "hidden without the role");
     assert!(h.node("f-glow-switch").state.disabled, "disabled without the role");
     h.state_mut().value.2.admin = true;
     h.run();
-    assert!(h.tree().find_key("f-quota-input").is_some(), "shown for an admin");
+    assert!(h.tree().find_key("f-quota-field").is_some(), "shown for an admin");
     assert!(!h.node("f-glow-switch").state.disabled, "enabled for an admin");
 }
 
@@ -1194,9 +1198,9 @@ fn form_sections_head_the_first_field_shown() {
         },
     );
     h.run();
-    assert!(h.tree().find_key("f-note-input").is_none());
+    assert!(h.tree().find_key("f-note-field").is_none());
     assert!(
-        h.rect("f-note-section").bottom() <= h.rect("f-dpi-input").top(),
+        h.rect("f-note-section").bottom() <= h.rect("f-dpi-field").top(),
         "a hidden opening field leaves the heading to the next one"
     );
     assert!(
@@ -1205,13 +1209,13 @@ fn form_sections_head_the_first_field_shown() {
     );
     h.state_mut().value.1.name = "a".into();
     h.run();
-    assert!(h.rect("f-note-section").bottom() <= h.rect("f-note-input").top());
+    assert!(h.rect("f-note-section").bottom() <= h.rect("f-note-field").top());
     assert!(h.tree().find_key("f-wipe-section").is_some(), "shown with its field");
     h.state_mut().value.2 = "Dpi".into();
     h.run();
-    assert!(h.tree().find_key("f-note-input").is_none());
+    assert!(h.tree().find_key("f-note-field").is_none());
     assert!(
-        h.rect("f-note-section").bottom() <= h.rect("f-dpi-input").top(),
+        h.rect("f-note-section").bottom() <= h.rect("f-dpi-field").top(),
         "a filter keeps the heading of a matching field"
     );
     assert!(h.tree().find_key("f-wipe-section").is_none());
@@ -1241,8 +1245,8 @@ fn form_enabled_greys_out_a_group() {
         },
     );
     h.run();
-    assert!(!h.node("f-name-input").state.disabled, "outside the group");
-    assert!(h.node("f-note-input").state.disabled);
+    assert!(!h.node("f-name-field").state.disabled, "outside the group");
+    assert!(h.node("f-note-field").state.disabled);
     assert!(h.node("f-glow-switch").state.disabled);
     h.click("f-glow-switch");
     assert!(!h.state().value.1.glow, "a disabled group takes no input");
@@ -1274,10 +1278,10 @@ fn form_context_reaches_spec_expressions() {
         },
     );
     h.run();
-    assert_eq!(h.node("f-width-input").name, "Width (mm)");
+    assert_eq!(h.node("f-width-field").name, "Width (mm)");
     h.state_mut().value.2.unit = "in";
     h.run();
-    assert_eq!(h.node("f-width-input").name, "Width (in)");
+    assert_eq!(h.node("f-width-field").name, "Width (in)");
 }
 
 #[derive(Default, egui_mineral::form::Form)]
@@ -1319,7 +1323,7 @@ fn a_keyed_list_sorted_on_every_edit_keeps_focus_on_the_edited_item() {
             .sort_by(|a, b| b.name.len().cmp(&a.name.len()).then(a.name.cmp(&b.name)));
     });
     h.run();
-    h.click("s-stops-2-name-input");
+    h.click("s-stops-2-name-field");
     h.event(Event::Text("xyz".into()));
     h.run();
     let names = |h: &crate::support::Harness<'_, (FormState, Stops)>| -> Vec<(u32, String)> {

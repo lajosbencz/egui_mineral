@@ -292,19 +292,19 @@ fn form_grid_aligns_controls_past_the_widest_label() {
             g.section("conn", "Connection");
             g.field(
                 egui_mineral_fluent::inputs::Field::new("host").label("Host"),
-                |ui, _| ui.mineral(egui_mineral_fluent::inputs::Input::new("host", "Host", a)),
+                |ui, _| ui.mineral(egui_mineral_fluent::inputs::TextField::new("host", "Host", a)),
             );
             g.field(
                 egui_mineral_fluent::inputs::Field::new("db")
                     .label("Database name")
                     .required(true),
-                |ui, _| ui.mineral(egui_mineral_fluent::inputs::Input::new("db", "Database name", b)),
+                |ui, _| ui.mineral(egui_mineral_fluent::inputs::TextField::new("db", "Database name", b)),
             );
             g.full(|ui| ui.mineral(PushButton::new("save", "Save")));
         });
     });
     h.run();
-    let (host, db) = (h.rect("host-input"), h.rect("db-input"));
+    let (host, db) = (h.rect("host-field"), h.rect("db-field"));
     assert_eq!(host.left(), db.left(), "one control column");
     assert!(host.left() > h.rect("db-label").right(), "past the widest label");
     assert!(
@@ -316,16 +316,16 @@ fn form_grid_aligns_controls_past_the_widest_label() {
 
 #[test]
 fn form_grid_stacks_fields_vertically_when_narrow() {
-    use egui_mineral_fluent::inputs::{Field, Input};
+    use egui_mineral_fluent::inputs::{Field, TextField};
     let mut h = harness(String::new(), |ui, a| {
         FormGrid::new("g").show(ui, |g| {
             g.field(Field::new("host").label("Host"), |ui, _| {
-                ui.mineral(Input::new("host", "Host", a))
+                ui.mineral(TextField::new("host", "Host", a))
             });
         });
     });
     h.run();
-    let (label, input) = (h.rect("host-label"), h.rect("host-input"));
+    let (label, input) = (h.rect("host-label"), h.rect("host-field"));
     assert!(label.bottom() <= input.top(), "label above the control");
     assert!((label.left() - input.left()).abs() < 1.0, "one start edge");
 }
@@ -356,7 +356,7 @@ fn form_grid_places_typed_form_fields_in_its_columns() {
         },
     );
     h.run();
-    let (input, check) = (h.rect("f-name-input"), h.rect("f-terms-checkbox"));
+    let (input, check) = (h.rect("f-name-field"), h.rect("f-terms-checkbox"));
     assert!(
         h.get_by_role_and_label(egui::accesskit::Role::Label, "Name")
             .rect()
@@ -412,7 +412,7 @@ fn form_grid_labels_a_row_once_and_tables_align_columns() {
         },
     );
     h.run();
-    let (folder, file) = (h.rect("f-folder-input"), h.rect("f-file-input"));
+    let (folder, file) = (h.rect("f-folder-field"), h.rect("f-file-field"));
     assert!(
         h.get_by_role_and_label(egui::accesskit::Role::Label, "Output")
             .rect()
@@ -422,8 +422,8 @@ fn form_grid_labels_a_row_once_and_tables_align_columns() {
     );
     assert!((folder.top() - file.top()).abs() < 1.0, "the row's fields share a line");
     assert!(h.tree().find_key("f-folder-field-label").is_none(), "fields named only");
-    let (px, x) = (h.get_by_label("Px").rect(), h.rect("f-x-input"));
-    let (py, y) = (h.get_by_label("Py").rect(), h.rect("f-y-input"));
+    let (px, x) = (h.get_by_label("Px").rect(), h.rect("f-x-field"));
+    let (py, y) = (h.get_by_label("Py").rect(), h.rect("f-y-field"));
     assert!(
         px.bottom() <= x.top() && py.bottom() <= y.top(),
         "headings above their cells"
@@ -544,7 +544,7 @@ fn core_label_grid_places_form_fields_beside_their_labels() {
     );
     h.run();
     h.run();
-    let (input, check) = (h.rect("f-name-input"), h.rect("f-terms-checkbox"));
+    let (input, check) = (h.rect("f-name-field"), h.rect("f-terms-checkbox"));
     let gap = h.ctx.global_style().spacing.item_spacing.x;
     assert!(
         input.left() >= 8.0 + gap - 0.5,

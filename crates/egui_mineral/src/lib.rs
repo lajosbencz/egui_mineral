@@ -252,6 +252,7 @@ pub mod table;
 pub mod tags;
 #[cfg(test)]
 mod test_support;
+pub mod text;
 /// Timed message queue.
 pub mod toast;
 /// Semantic color tones stylekits map to their roles.

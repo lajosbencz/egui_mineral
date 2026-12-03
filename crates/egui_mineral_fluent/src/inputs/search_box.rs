@@ -19,7 +19,7 @@ use crate::{
     widget::paint,
 };
 
-/// Fluent `SearchBox`: an [`Input`](super::Input) with a search icon and a dismiss button that clears the text
+/// Fluent `SearchBox`: a [`TextField`](super::TextField) look with a search icon and a dismiss button that clears the text
 /// while focused; Escape clears it too.
 #[derive(Debug)]
 #[must_use = "show with ui.mineral(..)"]
