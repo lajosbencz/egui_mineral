@@ -1,17 +1,14 @@
-use std::borrow::Cow;
-
 use egui::{Align, Id, Rangef, Rect, Response, Sense, UiBuilder, pos2, vec2};
 
-use super::{Cell, Container, FormKit, FormRow, LabelSlot, PlaceRender, Placement, TextRole};
+use super::{Cell, Container, FormKit, FormRow, LabelSlot, PlaceRender, Placement};
 use crate::i18n::DirectionExt as _;
 use crate::layout::{FormRows, StackBelow};
 use crate::widget::{AsResponse, MineralUi};
 
-/// Two-column form [`Container`] for any [`FormKit`]: labels ([`FormKit::text`], [`TextRole::Label`]) in a
-/// column as wide as the widest label, controls beside them; below [`Self::stack_below`] labels stack above their
-/// controls. Fields hide their own label ([`LabelSlot::External`]) and are named by the column's label; widgets
-/// with an [inline label](super::FieldWidget::inline_label) take the control column. A required field's label
-/// ends with `*`.
+/// Two-column form [`Container`] for any [`FormKit`]: labels ([`FormKit::label`]) in a column as wide as the
+/// widest label, controls beside them; below [`Self::stack_below`] labels stack above their controls. Fields hide
+/// their own label ([`LabelSlot::External`]) and are named by the column's label; widgets with an
+/// [inline label](super::FieldWidget::inline_label) take the control column. Gaps default to [`FormKit::spacing`].
 #[derive(Clone, Debug)]
 #[must_use = "show with FormUi::within or LabelGrid::begin"]
 pub struct LabelGrid {
@@ -44,25 +41,25 @@ impl LabelGrid {
         self
     }
 
-    /// Space between rows; default the style's vertical item spacing.
+    /// Space between rows; default [`FormSpacing::row_gap`](super::FormSpacing::row_gap).
     pub fn row_gap(mut self, gap: f32) -> Self {
         self.row_gap = Some(crate::kit::sanitize::at_least(gap, 0.0.., "label grid row gap"));
         self
     }
 
-    /// Space above a section heading; default twice the row gap.
+    /// Space above a section heading; default [`FormSpacing::section_gap`](super::FormSpacing::section_gap).
     pub fn section_gap(mut self, gap: f32) -> Self {
         self.section_gap = Some(crate::kit::sanitize::at_least(gap, 0.0.., "label grid section gap"));
         self
     }
 
-    /// Space under a section heading; default the row gap.
+    /// Space under a section heading; default [`FormSpacing::heading_gap`](super::FormSpacing::heading_gap).
     pub fn heading_gap(mut self, gap: f32) -> Self {
         self.heading_gap = Some(crate::kit::sanitize::at_least(gap, 0.0.., "label grid heading gap"));
         self
     }
 
-    /// Space between the label column and the controls; default the style's horizontal item spacing.
+    /// Space between the label column and the controls; default [`FormSpacing::label_gap`](super::FormSpacing::label_gap).
     pub fn label_gap(mut self, gap: f32) -> Self {
         self.label_gap = Some(crate::kit::sanitize::at_least(gap, 0.0.., "label grid label gap"));
         self
@@ -76,18 +73,17 @@ impl LabelGrid {
     }
 
     /// Rows placed by hand, e.g. by a kit's own grid API; [`LabelRows::end`] after the last row.
-    pub fn begin<K>(self, ui: &MineralUi<'_, K>) -> LabelRows {
+    pub fn begin<K: FormKit>(self, ui: &MineralUi<'_, K>) -> LabelRows {
         let rt = ui.rt();
         let id = ui.make_persistent_id(self.id_salt);
-        let spacing = ui.spacing();
-        let row_gap = self.row_gap.unwrap_or(spacing.item_spacing.y);
+        let spacing = K::spacing(ui);
         LabelRows {
             rows: FormRows::begin(rt.core(), rt.ctx(), id, ui.available_width(), self.stack),
-            row_gap,
-            section_gap: self.section_gap.unwrap_or(2.0 * row_gap),
-            heading_gap: self.heading_gap.unwrap_or(row_gap),
-            label_gap: self.label_gap.unwrap_or(spacing.item_spacing.x),
-            label_band: self.label_band.unwrap_or(spacing.interact_size.y),
+            row_gap: self.row_gap.unwrap_or(spacing.row_gap),
+            section_gap: self.section_gap.unwrap_or(spacing.section_gap),
+            heading_gap: self.heading_gap.unwrap_or(spacing.heading_gap),
+            label_gap: self.label_gap.unwrap_or(spacing.label_gap),
+            label_band: self.label_band.unwrap_or(ui.spacing().interact_size.y),
             after_section: false,
         }
     }
@@ -130,14 +126,7 @@ impl LabelRows {
         self.space(ui, row);
         match row {
             FormRow::Field { inline: true, .. } => self.inline(ui, render),
-            FormRow::Field { label, required, .. } => {
-                let label = if required {
-                    Cow::Owned(format!("{label}*"))
-                } else {
-                    Cow::Borrowed(label)
-                };
-                self.field(ui, &label, render)
-            }
+            FormRow::Field { label, required, .. } => self.field(ui, label, required, render),
             _ => render(ui, LabelSlot::Own),
         }
     }
@@ -172,12 +161,12 @@ impl LabelRows {
         &mut self,
         ui: &mut MineralUi<'_, K>,
         label: &str,
+        required: bool,
         render: impl FnOnce(&mut MineralUi<'_, K>, LabelSlot) -> R,
     ) -> R {
-        self.rows
-            .measure(K::text_size(ui, label, TextRole::Label, f32::INFINITY).x);
+        self.rows.measure(K::label_size(ui, label, required, f32::INFINITY).x);
         if self.rows.stacked() {
-            let name = K::text(ui, label, TextRole::Label);
+            let name = K::label(ui, label, required);
             let r = render(ui, LabelSlot::External);
             r.as_response().clone().labelled_by(name.id);
             return r;
@@ -185,7 +174,7 @@ impl LabelRows {
         let total = ui.available_width();
         let label_w = self.rows.label_width(total, self.label_gap);
         let (slot, row, r) = self.columns(ui, total, label_w, |ui| render(ui, LabelSlot::External));
-        let size = K::text_size(ui, label, TextRole::Label, label_w);
+        let size = K::label_size(ui, label, required, label_w);
         let band = row.height().min(self.label_band);
         let top = slot.top() + ((band - size.y) / 2.0).max(0.0);
         let dir = ui.i18n().direction();
@@ -193,7 +182,7 @@ impl LabelRows {
         let rect = Rect::from_min_size(pos2(x, top), vec2(label_w, size.y));
         let rt = ui.rt();
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(dir.column()));
-        let name = K::text(&mut rt.ui(&mut child), label, TextRole::Label);
+        let name = K::label(&mut rt.ui(&mut child), label, required);
         r.as_response().clone().labelled_by(name.id);
         r
     }

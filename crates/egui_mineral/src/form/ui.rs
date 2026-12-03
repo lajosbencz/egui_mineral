@@ -1,10 +1,10 @@
-use std::any::Any;
+use std::fmt;
 
 use super::{
-    Cell, Column, Container, FieldId, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState, FormEdit,
-    FormKeys, FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey, Placement,
-    Report, Row, ValidateOn, ValidationError, VariantKey, VisitField, VisitFields, VisitList, VisitNested,
-    VisitSection, VisitVariant, nested_context,
+    Cell, Column, Container, EditGesture, FieldId, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState,
+    FormEdit, FormKeys, FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey,
+    Placement, Report, Row, ValidateOn, ValidationError, VariantKey, VisitField, VisitFields, VisitList, VisitNested,
+    VisitSection, VisitVariant,
 };
 use crate::{
     i18n::DirectionExt as _,
@@ -25,6 +25,9 @@ pub struct FieldCtx<'a, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kin
     mixed: bool,
     refresh: bool,
     changed: bool,
+    // Focus left, a pick or a release ended the edit.
+    ended: bool,
+    activated: bool,
     submit: bool,
     pending: bool,
     slot: LabelSlot,
@@ -86,64 +89,124 @@ impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
         self.slot
     }
 
-    /// Bound value; call [`Self::changed`] after an edit.
-    pub fn value(&mut self) -> &mut V {
+    /// Bound value, read-only: edits go through [`Self::edit`].
+    pub fn value(&self) -> &V {
         self.value
     }
 
-    /// `render` on the bound value, or on `blank()` while [`Self::mixed`] so the input shows no value; `render`
-    /// returns whether it changed the value, and a changed `blank()` becomes the bound value.
-    pub fn with_value<R>(&mut self, blank: impl FnOnce() -> V, render: impl FnOnce(&mut V) -> (R, bool)) -> (R, bool) {
-        if !self.mixed {
-            return render(self.value);
-        }
-        let mut stand_in = blank();
-        let (r, changed) = render(&mut stand_in);
+    /// `render` on the bound value, or on `blank()` while [`Self::mixed`] so the input shows no value; a changed
+    /// `blank()` becomes the bound value. The form sees a change itself ([`FieldInput::same_value`]): it marks the
+    /// field dirty, drops a server error the edit answers and updates the shown error under
+    /// [`ValidateOn::Change`]; a shown rule error follows the rules under every mode. `render` returns what else
+    /// the input did, an [`Interaction`].
+    pub fn edit<R>(&mut self, blank: impl FnOnce() -> V, render: impl FnOnce(&mut V) -> (R, Interaction)) -> R {
+        let (r, edit, changed) = if self.mixed {
+            let before = blank();
+            let mut stand_in = before.clone();
+            let (r, edit) = render(&mut stand_in);
+            let changed = !stand_in.same_value(&before);
+            if changed {
+                *self.value = stand_in;
+            }
+            (r, edit, changed)
+        } else {
+            let before = self.value.clone();
+            let (r, edit) = render(self.value);
+            (r, edit, !self.value.same_value(&before))
+        };
         if changed {
-            *self.value = stand_in;
+            self.state.edited();
+            self.changed = true;
+            if self.spec.validates_on() == ValidateOn::Change {
+                self.refresh = true;
+            }
         }
-        (r, changed)
-    }
-
-    /// Call after an edit: marks dirty and drops a server error, which the edit answers; the shown error updates
-    /// under [`ValidateOn::Change`]. A shown rule error follows the rules under every mode, so it clears on the
-    /// edit that fixes it.
-    pub fn changed(&mut self) {
-        self.state.edited();
-        self.changed = true;
-        if self.spec.validates_on() == ValidateOn::Change {
-            self.refresh = true;
+        if edit.blur || (changed && edit.commit) {
+            self.ended = true;
+            self.state.blurred();
+            if self.spec.validates_on() != ValidateOn::Submit {
+                self.refresh = true;
+            }
         }
-    }
-
-    /// Call on focus loss: marks touched; the shown error updates unless [`ValidateOn::Submit`].
-    pub fn blurred(&mut self) {
-        self.state.blurred();
-        if self.spec.validates_on() != ValidateOn::Submit {
-            self.refresh = true;
-        }
-    }
-
-    /// Edit and focus loss in one: pickers and checkboxes have no blur step, so a pick shows its error at once.
-    pub fn committed(&mut self) {
-        self.changed();
-        self.blurred();
-    }
-
-    /// Call when Enter in a single-line input asks the form to submit.
-    pub fn submit(&mut self) {
-        self.submit = true;
-    }
-
-    /// Call while the input holds typed text not yet written to the value
-    /// ([`FieldSpec::commit_on_submit`]); read by the app as [`FormResponse::pending`](super::FormResponse::pending).
-    pub fn pending(&mut self) {
-        self.pending = true;
+        self.submit |= edit.submit;
+        self.pending |= edit.pending;
+        self.activated |= edit.activate;
+        r
     }
 
     /// Error to display: only after the field was touched or a submit was attempted.
     pub fn visible_error(&self) -> Option<&ValidationError> {
         self.state.visible_error()
+    }
+}
+
+/// What a field's input did in [`FieldCtx::edit`] besides changing the value, which the form sees itself.
+#[must_use = "return it from the `FieldCtx::edit` closure"]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Interaction {
+    commit: bool,
+    blur: bool,
+    submit: bool,
+    pending: bool,
+    activate: bool,
+}
+
+impl Interaction {
+    /// Changes are typing: the field counts as touched only on [`Self::blur`].
+    pub const fn typing() -> Self {
+        Self {
+            commit: false,
+            blur: false,
+            submit: false,
+            pending: false,
+            activate: false,
+        }
+    }
+
+    /// Each change ends the edit at once, e.g. a pick or a toggle: it also touches the field.
+    pub const fn commit() -> Self {
+        Self {
+            commit: true,
+            ..Self::typing()
+        }
+    }
+
+    /// For a draggable input from its `response`: typing while dragged, ending on release or focus loss; a click
+    /// or key step commits.
+    pub fn drag(response: &egui::Response) -> Self {
+        let held = response.dragged() && !response.drag_stopped();
+        let base = if held { Self::typing() } else { Self::commit() };
+        base.blur(response.drag_stopped() || response.lost_focus())
+    }
+
+    /// For a pick or toggle input from its `response`: [`Self::commit`], touching the field on focus loss.
+    pub fn pick(response: &egui::Response) -> Self {
+        Self::commit().blur(response.lost_focus())
+    }
+
+    /// Focus left the input: touches the field.
+    pub const fn blur(mut self, lost: bool) -> Self {
+        self.blur |= lost;
+        self
+    }
+
+    /// Click of a button field ([`Action`](super::Action)): an edit of the field that leaves the form clean.
+    pub const fn activate(mut self, clicked: bool) -> Self {
+        self.activate |= clicked;
+        self
+    }
+
+    /// Enter in a single-line input asks the form to submit.
+    pub const fn submit(mut self, asked: bool) -> Self {
+        self.submit |= asked;
+        self
+    }
+
+    /// Typed text not yet written to the value ([`FieldSpec::commit_on_submit`]) is held; read by the app as
+    /// [`FormResponse::pending`](super::FormResponse::pending).
+    pub const fn pending(mut self, holds: bool) -> Self {
+        self.pending |= holds;
+        self
     }
 }
 
@@ -176,6 +239,8 @@ pub struct ListItem {
     index: usize,
     len: usize,
     op: Option<ListOp>,
+    dragging: bool,
+    dropped: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -204,12 +269,102 @@ impl ListItem {
     pub fn move_to(&mut self, index: usize) {
         self.op = Some(ListOp::Move(index.min(self.len.saturating_sub(1))));
     }
+
+    /// Makes `handle` (sensing drags) this item's drag handle: while it is dragged the list shows where the item
+    /// lands, and a release there moves it ([`FormEdit::Moved`]).
+    pub fn drag_handle(&mut self, handle: &egui::Response) {
+        self.dragging |= handle.dragged();
+        self.dropped |= handle.drag_stopped();
+    }
+
+    /// Places the kit item controls `controls` enables here: drag handle ([`ListControls::drag`]), move up and down
+    /// ([`ListControls::reorder`]), remove ([`ListControls::remove`]); for item layouts of the app's own inside
+    /// [`FormUi::list`].
+    pub fn controls<K: FormKitControls, U: FormModel, A>(
+        &mut self,
+        f: &mut FormUi<'_, '_, K, U>,
+        controls: &ListControls<'_, A, K::Glyph>,
+    ) {
+        let i18n = f.ui.i18n();
+        let looks = controls.looks.resolve(i18n, controls.add.as_ref().map(|(l, _)| l));
+        if controls.drag {
+            let r = f.list_control("drag", looks.control(ListAction::Drag));
+            let r =
+                f.ui.interact(r.rect, r.id.with("mineral::list_drag"), egui::Sense::click_and_drag());
+            self.drag_handle(&r.on_hover_cursor(egui::CursorIcon::Grab));
+        }
+        if controls.reorder {
+            // Edge moves grey out instead of leaving, so every row keeps its cells.
+            let first = self.index == 0;
+            if f.list_control("move-up", looks.control(ListAction::MoveUp).enabled(!first))
+                .clicked()
+                && !first
+            {
+                self.move_to(self.index.saturating_sub(1));
+            }
+            let last = self.index.saturating_add(1) >= self.len;
+            if f.list_control("move-down", looks.control(ListAction::MoveDown).enabled(!last))
+                .clicked()
+                && !last
+            {
+                self.move_to(self.index.saturating_add(1));
+            }
+        }
+        if controls.remove && f.list_control("remove", looks.control(ListAction::Remove)).clicked() {
+            self.remove();
+        }
+    }
+}
+
+// Where a dragged item lands: its index after the move and the y of the line between the items it lands at.
+fn drop_target(rows: &[egui::Rect], from: usize, y: f32) -> Option<(usize, f32)> {
+    let others: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .filter(|(i, r)| *i != from && r.is_positive())
+        .map(|(_, r)| *r)
+        .collect();
+    let to = others.iter().filter(|r| r.center().y < y).count();
+    let line = match to.checked_sub(1).and_then(|i| others.get(i)) {
+        Some(above) => match others.get(to) {
+            Some(below) => f32::midpoint(above.bottom(), below.top()),
+            None => above.bottom(),
+        },
+        None => others.first()?.top(),
+    };
+    Some((to, line))
 }
 
 /// Form chrome of a stylekit besides its [`FieldWidget`]s.
 pub trait FormKit: Sized {
     /// Heading of a form section with the agent `key`, e.g. from [`FormUi::section`].
     fn section(ui: &mut MineralUi<'_, Self>, key: StableId, title: &str) -> egui::Response;
+
+    /// Line at height `y` across `span` where a dragged list item lands ([`ListItem::drag_handle`]).
+    fn drop_indicator(ui: &mut MineralUi<'_, Self>, span: egui::Rangef, y: f32);
+
+    /// Default gaps of the form containers ([`Row`](super::Row), [`Column`](super::Column),
+    /// [`Table`](super::Table), [`LabelGrid`](super::LabelGrid)) and of a section body outside them.
+    fn spacing(ui: &MineralUi<'_, Self>) -> FormSpacing;
+
+    /// Field `label` drawn by a placement ([`LabelGrid`](super::LabelGrid), [`FormUi::labelled`]); default
+    /// [`Self::text`] as [`TextRole::Label`], `*` appended when `required`.
+    fn label(ui: &mut MineralUi<'_, Self>, label: &str, required: bool) -> egui::Response {
+        if required {
+            Self::text(ui, &format!("{label}*"), TextRole::Label)
+        } else {
+            Self::text(ui, label, TextRole::Label)
+        }
+    }
+
+    /// Size of [`Self::label`] wrapped at `wrap_width` (infinite: one line).
+    fn label_size(ui: &MineralUi<'_, Self>, label: &str, required: bool, wrap_width: f32) -> egui::Vec2 {
+        if required {
+            Self::text_size(ui, &format!("{label}*"), TextRole::Label, wrap_width)
+        } else {
+            Self::text_size(ui, label, TextRole::Label, wrap_width)
+        }
+    }
 
     /// Form-level `error` ([`FormUi::form_error`]); kits derive its salt from `form_salt`.
     fn form_error(ui: &mut MineralUi<'_, Self>, form_salt: &KeyedSalt, error: &str) -> egui::Response;
@@ -234,6 +389,69 @@ pub trait FormKit: Sized {
         egui::WidgetText::from(text)
             .into_galley(ui, Some(egui::TextWrapMode::Wrap), wrap_width, egui::TextStyle::Body)
             .size()
+    }
+}
+
+/// Gaps of a kit's form layout ([`FormKit::spacing`]); containers take them unless set on the container.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+#[must_use]
+pub struct FormSpacing {
+    /// Between children side by side: [`Row`](super::Row) children, [`Table`](super::Table) columns.
+    pub gap: f32,
+    /// Between rows: [`Column`](super::Column) children, [`Table`](super::Table) and
+    /// [`LabelGrid`](super::LabelGrid) rows, a section body.
+    pub row_gap: f32,
+    /// Above a section heading in a [`LabelGrid`](super::LabelGrid).
+    pub section_gap: f32,
+    /// Under a section heading or a [`Table`](super::Table) heading row.
+    pub heading_gap: f32,
+    /// Between a label column and its controls.
+    pub label_gap: f32,
+}
+
+impl FormSpacing {
+    /// egui's item spacing: `gap` and `label_gap` horizontal, `row_gap` and `heading_gap` vertical, `section_gap`
+    /// twice the vertical.
+    pub fn from_style(spacing: &egui::Spacing) -> Self {
+        let (x, y) = (spacing.item_spacing.x, spacing.item_spacing.y);
+        Self {
+            gap: x,
+            row_gap: y,
+            section_gap: 2.0 * y,
+            heading_gap: y,
+            label_gap: x,
+        }
+    }
+
+    /// [`Self::gap`]; negative or non-finite values are 0.
+    pub fn with_gap(mut self, gap: f32) -> Self {
+        self.gap = crate::kit::sanitize::at_least(gap, 0.0.., "form spacing gap");
+        self
+    }
+
+    /// [`Self::row_gap`]; negative or non-finite values are 0.
+    pub fn with_row_gap(mut self, gap: f32) -> Self {
+        self.row_gap = crate::kit::sanitize::at_least(gap, 0.0.., "form spacing row gap");
+        self
+    }
+
+    /// [`Self::section_gap`]; negative or non-finite values are 0.
+    pub fn with_section_gap(mut self, gap: f32) -> Self {
+        self.section_gap = crate::kit::sanitize::at_least(gap, 0.0.., "form spacing section gap");
+        self
+    }
+
+    /// [`Self::heading_gap`]; negative or non-finite values are 0.
+    pub fn with_heading_gap(mut self, gap: f32) -> Self {
+        self.heading_gap = crate::kit::sanitize::at_least(gap, 0.0.., "form spacing heading gap");
+        self
+    }
+
+    /// [`Self::label_gap`]; negative or non-finite values are 0.
+    pub fn with_label_gap(mut self, gap: f32) -> Self {
+        self.label_gap = crate::kit::sanitize::at_least(gap, 0.0.., "form spacing label gap");
+        self
     }
 }
 
@@ -277,7 +495,7 @@ impl<T> IntoActions<T> for Vec<T> {
 pub fn layout<K, R>(
     ui: &mut MineralUi<'_, K>,
     id_salt: impl Into<KeyedSalt>,
-    add: impl FnOnce(&mut FormUi<'_, '_, '_, K, ()>) -> R,
+    add: impl FnOnce(&mut FormUi<'_, '_, K, ()>) -> R,
 ) -> R {
     let salt = id_salt.into();
     let (mut state, report, options) = (
@@ -291,7 +509,7 @@ pub fn layout<K, R>(
     let mut pass = Pass::new(&salt, &mut state, &report, &[], &options);
     let mut unit = ();
     add(&mut FormUi {
-        ui,
+        ui: ui.reborrow(),
         pass: &mut pass,
         value: &mut unit,
         context: &(),
@@ -302,7 +520,7 @@ pub fn layout<K, R>(
 
 /// [`FormUi::rest`] as a function item, e.g. `form.show_with(ui, form::rest)`: a method path keeps the lifetimes of
 /// its impl and fails the closure bound.
-pub fn rest<K, T: FormFields<K>>(f: &mut FormUi<'_, '_, '_, K, T>) {
+pub fn rest<K, T: FormFields<K>>(f: &mut FormUi<'_, '_, K, T>) {
     f.rest();
 }
 
@@ -339,6 +557,8 @@ pub enum ListAction {
     MoveUp,
     /// Moves the item one down.
     MoveDown,
+    /// Drag handle of the item ([`ListControls::drag`]); the core senses its drag.
+    Drag,
 }
 
 impl ListAction {
@@ -350,6 +570,7 @@ impl ListAction {
             Self::Remove => msg::LIST_REMOVE,
             Self::MoveUp => msg::LIST_MOVE_UP,
             Self::MoveDown => msg::LIST_MOVE_DOWN,
+            Self::Drag => msg::LIST_DRAG,
         })
     }
 }
@@ -427,6 +648,7 @@ struct PerAction<T> {
     remove: T,
     move_up: T,
     move_down: T,
+    drag: T,
 }
 
 impl<T> PerAction<T> {
@@ -436,6 +658,7 @@ impl<T> PerAction<T> {
             ListAction::Remove => &self.remove,
             ListAction::MoveUp => &self.move_up,
             ListAction::MoveDown => &self.move_down,
+            ListAction::Drag => &self.drag,
         }
     }
 
@@ -445,16 +668,40 @@ impl<T> PerAction<T> {
             ListAction::Remove => &mut self.remove,
             ListAction::MoveUp => &mut self.move_up,
             ListAction::MoveDown => &mut self.move_down,
+            ListAction::Drag => &mut self.drag,
         }
     }
+}
 
-    fn map<R>(self, mut f: impl FnMut(ListAction, T) -> R) -> PerAction<R> {
+impl<G: Clone> PerAction<Look<Label, G>> {
+    // Label, tooltip and glyph per action; `add` labels the add button unless it has its own.
+    fn resolve(&self, i18n: &crate::i18n::I18n, add: Option<&Label>) -> PerAction<(String, Option<String>, Option<G>)> {
+        let one = |action: ListAction| {
+            let look = self.get(action);
+            let label = match (&look.label, add) {
+                (Some(l), _) => l.text(i18n),
+                (None, Some(l)) if action == ListAction::Add => l.text(i18n),
+                _ => action.label(i18n),
+            };
+            (label, look.tooltip.as_ref().map(|t| t.text(i18n)), look.glyph.clone())
+        };
         PerAction {
-            add: f(ListAction::Add, self.add),
-            remove: f(ListAction::Remove, self.remove),
-            move_up: f(ListAction::MoveUp, self.move_up),
-            move_down: f(ListAction::MoveDown, self.move_down),
+            add: one(ListAction::Add),
+            remove: one(ListAction::Remove),
+            move_up: one(ListAction::MoveUp),
+            move_down: one(ListAction::MoveDown),
+            drag: one(ListAction::Drag),
         }
+    }
+}
+
+impl<G: Clone> PerAction<(String, Option<String>, Option<G>)> {
+    fn control(&self, action: ListAction) -> ListControl<'_, G> {
+        let (label, tooltip, glyph) = self.get(action);
+        let mut control = ListControl::new(action, label);
+        control.tooltip = tooltip.as_deref();
+        control.glyph.clone_from(glyph);
+        control
     }
 }
 
@@ -464,6 +711,7 @@ pub struct ListControls<'a, U, G> {
     divider: bool,
     remove: bool,
     reorder: bool,
+    drag: bool,
     cells: bool,
     add: Option<(Label, Box<dyn FnMut() -> U + 'a>)>,
     looks: PerAction<Look<Label, G>>,
@@ -484,6 +732,7 @@ impl<'a, U, G> ListControls<'a, U, G> {
             divider: false,
             remove: false,
             reorder: false,
+            drag: false,
             cells: false,
             add: None,
             looks: PerAction::default(),
@@ -505,6 +754,12 @@ impl<'a, U, G> ListControls<'a, U, G> {
     /// Move up and down buttons per item.
     pub fn reorder(mut self, reorder: bool) -> Self {
         self.reorder = reorder;
+        self
+    }
+
+    /// Drag handle per item ([`ListAction::Drag`]): drop the item between others to move it.
+    pub fn drag(mut self, drag: bool) -> Self {
+        self.drag = drag;
         self
     }
 
@@ -549,8 +804,34 @@ impl<'a, U: Default + 'a, G> ListControls<'a, U, G> {
 }
 
 /// Keys of the value `f` places, without naming its type (for generated layout code).
-pub fn keys_of<K, T: FormKeys>(_: &FormUi<'_, '_, '_, K, T>) -> T::Keys {
+pub fn keys_of<K, T: FormKeys + FormModel>(_: &FormUi<'_, '_, K, T>) -> T::Keys {
     T::KEYS
+}
+
+/// Key a generated `set` writes through: [`FormUi::set`] for a field, [`FormUi::set_list`] for a list.
+#[doc(hidden)]
+pub trait SetKey<T: FormModel> {
+    /// Value written.
+    type Value;
+
+    /// Writes `value` at this key of `f`'s value as a user edit.
+    fn set_on<K>(self, f: &mut FormUi<'_, '_, K, T>, value: Self::Value);
+}
+
+impl<T: FormModel, V: FieldInput, Kd: FieldKind<V>> SetKey<T> for FieldKey<T, V, Kd> {
+    type Value = V;
+
+    fn set_on<K>(self, f: &mut FormUi<'_, '_, K, T>, value: V) {
+        f.set(self, value);
+    }
+}
+
+impl<T: FormModel, U: FormModel> SetKey<T> for ListKey<T, U> {
+    type Value = Vec<U>;
+
+    fn set_on<K>(self, f: &mut FormUi<'_, '_, K, T>, value: Vec<U>) {
+        f.set_list(self, value);
+    }
 }
 
 /// Submit control of a form for [`FormKitControls::submit`].
@@ -573,29 +854,31 @@ pub trait FormFields<K>: FormModel {
     fn field_count(&self) -> usize;
 
     /// Shows the field declared at `index` through `f`.
-    fn show_index(f: &mut FormUi<'_, '_, '_, K, Self>, index: usize);
+    fn show_index(f: &mut FormUi<'_, '_, K, Self>, index: usize);
 }
 
 impl<K, T> FormFields<K> for T
 where
-    T: for<'f, 's, 'a> VisitFields<FormUi<'f, 's, 'a, K, T>>,
+    T: for<'f, 'a> VisitFields<FormUi<'f, 'a, K, T>>,
 {
     fn field_count(&self) -> usize {
-        <T as VisitFields<FormUi<'_, '_, '_, K, T>>>::FIELD_COUNT
+        <T as VisitFields<FormUi<'_, '_, K, T>>>::FIELD_COUNT
     }
 
-    fn show_index(f: &mut FormUi<'_, '_, '_, K, Self>, index: usize) {
+    fn show_index(f: &mut FormUi<'_, '_, K, Self>, index: usize) {
         T::visit_index(f, index);
     }
 }
 
-impl<K: FieldWidget<Kd, V>, T, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for FormUi<'_, '_, '_, K, T> {
+impl<K: FieldWidget<Kd, V>, T: FormModel, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd>
+    for FormUi<'_, '_, K, T>
+{
     fn visit_field(&mut self, key: FieldKey<T, V, Kd>) {
         self.show(key);
     }
 }
 
-impl<K, T, U: FormFields<K>> VisitNested<T, U> for FormUi<'_, '_, '_, K, T> {
+impl<K, T: FormModel, U: FormFields<K>> VisitNested<T, U> for FormUi<'_, '_, K, T> {
     fn visit_nested(&mut self, key: NestedKey<T, U>) {
         #[expect(
             clippy::redundant_closure_for_method_calls,
@@ -605,7 +888,7 @@ impl<K, T, U: FormFields<K>> VisitNested<T, U> for FormUi<'_, '_, '_, K, T> {
     }
 }
 
-impl<K, E, P: FormFields<K>> VisitVariant<E, P> for FormUi<'_, '_, '_, K, E> {
+impl<K, E: FormModel, P: FormFields<K>> VisitVariant<E, P> for FormUi<'_, '_, K, E> {
     fn visit_variant(&mut self, key: VariantKey<E, P>) {
         #[expect(
             clippy::redundant_closure_for_method_calls,
@@ -616,7 +899,7 @@ impl<K, E, P: FormFields<K>> VisitVariant<E, P> for FormUi<'_, '_, '_, K, E> {
 }
 
 // Keyed `<form salt>-<field path>-section`; waits for the first field of its section shown.
-impl<K: FormKit, T> VisitSection<T> for FormUi<'_, '_, '_, K, T> {
+impl<K: FormKit, T: FormModel> VisitSection<T> for FormUi<'_, '_, K, T> {
     fn visit_section(&mut self, key: impl KeyName<Owner = T>, title: Label) {
         let path = self.path(key);
         let key = StableId::of(self.form_salt(), (path.salt().clone(), "section"));
@@ -625,7 +908,7 @@ impl<K: FormKit, T> VisitSection<T> for FormUi<'_, '_, '_, K, T> {
     }
 }
 
-impl<K, T, U: FormFields<K>> VisitList<T, U> for FormUi<'_, '_, '_, K, T> {
+impl<K: FormKit, T: FormModel, U: FormFields<K>> VisitList<T, U> for FormUi<'_, '_, K, T> {
     fn visit_list(&mut self, key: ListKey<T, U>) {
         self.list(key, |f, _| f.rest());
     }
@@ -636,6 +919,7 @@ struct Collected<K> {
     fields: FormPass,
     widgets: Vec<(FieldId, egui::Id)>,
     edits: Vec<FormEdit>,
+    gesture: EditGesture,
     submit: bool,
     control: Option<bool>,
     heading: Option<Heading<K>>,
@@ -655,6 +939,7 @@ pub(super) struct Pass<'a, K> {
     // Response id of each field widget shown.
     pub(super) widgets: Vec<(FieldId, egui::Id)>,
     pub(super) edits: Vec<FormEdit>,
+    pub(super) gesture: EditGesture,
     pub(super) mixed: &'a [FieldPath],
     pub(super) filter: Option<&'a mut dyn FnMut(&str) -> bool>,
     // Enter in a field asked to submit.
@@ -674,6 +959,10 @@ pub(super) struct Pass<'a, K> {
     pub(super) sections: usize,
     // Field holding typed text not yet written to the value.
     pub(super) pending: Option<FieldPath>,
+    // Inside `FormUi::labelled`: fields hide their labels.
+    pub(super) external: bool,
+    // `FormUi::inline_label` for the next field.
+    pub(super) inline_next: bool,
 }
 
 // Form options the submit control and error read.
@@ -699,6 +988,7 @@ impl<'a, K> Pass<'a, K> {
             fields: FormPass::default(),
             widgets: Vec::new(),
             edits: Vec::new(),
+            gesture: EditGesture::default(),
             mixed,
             filter: None,
             submit: false,
@@ -709,6 +999,8 @@ impl<'a, K> Pass<'a, K> {
             heading: None,
             sections: 0,
             pending: None,
+            external: false,
+            inline_next: false,
         }
     }
 
@@ -734,6 +1026,7 @@ impl<'a, K> Pass<'a, K> {
             fields: std::mem::take(&mut self.fields),
             widgets: std::mem::take(&mut self.widgets),
             edits: std::mem::take(&mut self.edits),
+            gesture: EditGesture::default(),
             mixed: self.mixed,
             filter,
             submit: false,
@@ -746,6 +1039,8 @@ impl<'a, K> Pass<'a, K> {
             heading: self.heading.take(),
             sections: self.sections,
             pending: self.pending.take(),
+            external: self.external,
+            inline_next: false,
         }
     }
 
@@ -754,6 +1049,7 @@ impl<'a, K> Pass<'a, K> {
             fields: self.fields,
             widgets: self.widgets,
             edits: self.edits,
+            gesture: self.gesture,
             submit: self.submit,
             control: self.control,
             heading: self.heading,
@@ -766,6 +1062,7 @@ impl<'a, K> Pass<'a, K> {
         self.fields = c.fields;
         self.widgets = c.widgets;
         self.edits = c.edits;
+        self.gesture |= c.gesture;
         self.heading = c.heading;
         self.pending = c.pending;
         self.submit |= c.submit;
@@ -837,6 +1134,7 @@ impl<'a, K> Pass<'a, K> {
         inline: bool,
         render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
     ) -> egui::Response {
+        let inline = inline || std::mem::take(&mut self.inline_next);
         let i18n = ui.i18n();
         let label = spec.label().text(i18n);
         if self.filter.as_mut().is_some_and(|keep| !keep(&label)) {
@@ -866,9 +1164,11 @@ impl<'a, K> Pass<'a, K> {
             mixed: self.mixed.contains(path),
             refresh: false,
             changed: false,
+            ended: false,
+            activated: false,
             submit: false,
             pending: false,
-            slot: LabelSlot::Own,
+            slot: slot_of(self.external, inline, LabelSlot::Own),
             group_disabled: self.disabled,
         };
         let row = FormRow::Field {
@@ -876,14 +1176,14 @@ impl<'a, K> Pass<'a, K> {
             required,
             inline,
         };
-        let disabled = self.disabled;
+        let (disabled, external) = (self.disabled, self.external);
         let response = match self.placement.as_deref_mut() {
             Some(p) => p.place(
                 ui,
                 row,
                 cell,
                 Box::new(|ui, slot| {
-                    ctx.slot = slot;
+                    ctx.slot = slot_of(external, inline, slot);
                     guard(disabled, ui, |ui| render(ui, &mut ctx))
                 }),
             ),
@@ -893,11 +1193,25 @@ impl<'a, K> Pass<'a, K> {
             self.fields.refresh(path);
         }
         self.widgets.push((path.id(), response.id));
-        if ctx.changed {
+        let FieldCtx {
+            changed,
+            ended,
+            activated,
+            submit,
+            pending,
+            ..
+        } = ctx;
+        if changed {
             self.edits.push(FormEdit::Field(path.clone()));
         }
-        self.submit |= ctx.submit;
-        if ctx.pending {
+        if activated {
+            self.edits.push(FormEdit::Activated(path.clone()));
+        }
+        self.gesture |= self
+            .state
+            .track_gesture(path.id(), changed || activated, ended || activated);
+        self.submit |= submit;
+        if pending {
             self.pending = Some(path.clone());
         }
         self.note(&response);
@@ -907,22 +1221,25 @@ impl<'a, K> Pass<'a, K> {
 
 /// Places the fields of a form value `T` (the whole form, or a nested value or list item of it) and the content
 /// between them, in the current [`Container`].
-pub struct FormUi<'f, 's, 'a, K, T> {
-    pub(super) ui: &'f mut MineralUi<'s, K>,
+pub struct FormUi<'f, 'a, K, T: FormModel> {
+    pub(super) ui: MineralUi<'f, K>,
     pub(super) pass: &'f mut Pass<'a, K>,
     pub(super) value: &'f mut T,
-    // `T::Context`, or `()` for a nested value that declares none.
-    pub(super) context: &'f dyn Any,
+    pub(super) context: &'f T::Context,
     pub(super) prefix: Option<FieldPath>,
     pub(super) placed: Vec<usize>,
 }
 
-crate::kit::opaque_debug!(FormUi<'_, '_, '_, K, T>);
+impl<K, T: FormModel> fmt::Debug for FormUi<'_, '_, K, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FormUi").finish_non_exhaustive()
+    }
+}
 
-impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
+impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     /// Ui the fields are placed in, for content outside the container's placement.
-    pub fn ui(&mut self) -> &mut MineralUi<'s, K> {
-        self.ui
+    pub fn ui(&mut self) -> &mut MineralUi<'f, K> {
+        &mut self.ui
     }
 
     /// Form salt; field widgets derive their salts from it.
@@ -945,14 +1262,19 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         self.value
     }
 
+    /// Context of the value these fields edit, as its parent provides it ([`FormModel::Context`]).
+    pub fn context(&self) -> &'f T::Context {
+        self.context
+    }
+
     /// Value these fields edit; edits through it are code edits, not user edits.
     pub fn value_mut(&mut self) -> &mut T {
         self.value
     }
 
     /// [`Self::ui`] and [`Self::value_mut`] at once, e.g. for app content that reads the value.
-    pub fn split(&mut self) -> (&mut MineralUi<'s, K>, &mut T) {
-        (self.ui, self.value)
+    pub fn split(&mut self) -> (&mut MineralUi<'f, K>, &mut T) {
+        (&mut self.ui, self.value)
     }
 
     /// Salt of content named `part` at this value: the form salt, the value's path and `part`, so list items get
@@ -989,7 +1311,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     /// rows.
     pub fn end_row(&mut self) {
         if let Some(p) = self.pass.placement.as_deref_mut() {
-            p.end_row(self.ui);
+            p.end_row(&mut self.ui);
         }
     }
 
@@ -1007,7 +1329,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         self.field_of(key, K::inline_label, show_field)
     }
 
-    /// Field `key` in the kit widget of its kind, dressed by the props `props` sets, e.g. `|p| p.icon_before(..)`.
+    /// Field `key` in the kit widget of its kind, dressed by the props `props` sets, e.g. `|p| p.icon(..)`.
     pub fn show_with<V: FieldInput, Kd: FieldKind<V>>(
         &mut self,
         key: FieldKey<T, V, Kd>,
@@ -1035,10 +1357,10 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
 
     /// `add` on a [`FormUi`] over no value, in the same pass and container, e.g. a layout of buttons and text that
     /// binds no field.
-    pub fn unbound<R>(&mut self, add: impl FnOnce(&mut FormUi<'_, '_, '_, K, ()>) -> R) -> R {
+    pub fn unbound<R>(&mut self, add: impl FnOnce(&mut FormUi<'_, '_, K, ()>) -> R) -> R {
         let mut unit = ();
         let mut f = FormUi {
-            ui: &mut *self.ui,
+            ui: self.ui.reborrow(),
             pass: &mut *self.pass,
             value: &mut unit,
             context: &(),
@@ -1066,12 +1388,12 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         self.mark(key);
         let path = self.path(key);
         if !key.is_visible(self.value, self.context) {
-            return self.pass.hidden(self.ui, &path);
+            return self.pass.hidden(&mut self.ui, &path);
         }
         let spec = key.spec(self.value, self.context);
         let inline = inline(&spec);
         self.pass
-            .field(self.ui, &path, &spec, key.get_mut(self.value), inline, render)
+            .field(&mut self.ui, &path, &spec, key.get_mut(self.value), inline, render)
     }
 
     /// Field at the absolute `path` bound to `value` outside the declared fields, e.g. an enum variant's data or app
@@ -1084,14 +1406,14 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         value: &mut V,
         render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
     ) -> egui::Response {
-        self.pass.field(self.ui, &path.into(), spec, value, false, render)
+        self.pass.field(&mut self.ui, &path.into(), spec, value, false, render)
     }
 
     /// Fields of the nested value of `key`; `None` while hidden ([`NestedKey::show_if`]).
     pub fn nested<U: FormModel, R>(
         &mut self,
         key: NestedKey<T, U>,
-        add: impl FnOnce(&mut FormUi<'_, 's, 'a, K, U>) -> R,
+        add: impl FnOnce(&mut FormUi<'_, 'a, K, U>) -> R,
     ) -> Option<R> {
         self.mark(key);
         if !key.is_visible(self.value, self.context) {
@@ -1099,9 +1421,9 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         }
         let prefix = Some(self.path(key));
         Some(add(&mut FormUi {
-            ui: &mut *self.ui,
+            ui: self.ui.reborrow(),
             pass: &mut *self.pass,
-            context: nested_context::<U>(self.context),
+            context: key.context(self.context),
             value: key.get_mut(self.value),
             prefix,
             placed: Vec::new(),
@@ -1113,17 +1435,17 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     pub fn variant<P: FormModel, R>(
         &mut self,
         key: VariantKey<T, P>,
-        add: impl FnOnce(&mut FormUi<'_, 's, 'a, K, P>) -> R,
+        add: impl FnOnce(&mut FormUi<'_, 'a, K, P>) -> R,
     ) -> Option<R> {
         self.mark(key);
         if !key.is_visible(self.value, self.context) {
             return None;
         }
         let prefix = Some(self.path(key));
-        let context = nested_context::<P>(self.context);
+        let context = key.context(self.context);
         let value = key.get_mut(self.value)?;
         Some(add(&mut FormUi {
-            ui: &mut *self.ui,
+            ui: self.ui.reborrow(),
             pass: &mut *self.pass,
             context,
             value,
@@ -1141,25 +1463,35 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     pub fn list<U: FormModel>(
         &mut self,
         key: ListKey<T, U>,
-        mut add: impl FnMut(&mut FormUi<'_, 's, 'a, K, U>, &mut ListItem),
-    ) -> Vec<egui::Rect> {
+        mut add: impl FnMut(&mut FormUi<'_, 'a, K, U>, &mut ListItem),
+    ) -> Vec<egui::Rect>
+    where
+        K: FormKit,
+    {
         self.mark(key);
         if !key.is_visible(self.value, self.context) {
             return Vec::new();
         }
         let path = self.path(key);
-        let context = nested_context::<U>(self.context);
+        let context = key.context(self.context);
         let items = key.get_mut(self.value);
         let len = items.len();
         let mut ops = Vec::new();
+        let mut drag = None;
         let mut rows = Vec::with_capacity(len);
         for (index, value) in items.iter_mut().enumerate() {
             let prefix = Some(key.item_under(&path, index, value));
-            let mut item = ListItem { index, len, op: None };
+            let mut item = ListItem {
+                index,
+                len,
+                op: None,
+                dragging: false,
+                dropped: false,
+            };
             let outer = self.pass.placed_rect.take();
             add(
                 &mut FormUi {
-                    ui: &mut *self.ui,
+                    ui: self.ui.reborrow(),
                     pass: &mut *self.pass,
                     value,
                     context,
@@ -1169,7 +1501,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
                 &mut item,
             );
             if let Some(p) = self.pass.placement.as_deref_mut() {
-                p.end_row(self.ui);
+                p.end_row(&mut self.ui);
             }
             let row = self.pass.placed_rect.take();
             rows.push(row.unwrap_or(egui::Rect::NOTHING));
@@ -1178,6 +1510,21 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
                 (o, r) => o.or(r),
             };
             ops.extend(item.op.map(|op| (index, op)));
+            if item.dragging || item.dropped {
+                drag = Some((index, item.dropped));
+            }
+        }
+        if let Some((from, dropped)) = drag {
+            let pointer = self.ui.ctx().input(|i| i.pointer.latest_pos());
+            if let Some((to, line)) = pointer.and_then(|p| drop_target(&rows, from, p.y)) {
+                let span = rows.iter().fold(egui::Rect::NOTHING, |a, r| a.union(*r)).x_range();
+                K::drop_indicator(&mut self.ui, span, line);
+                if dropped && to != from {
+                    ops.retain(|(i, _)| *i != from);
+                    ops.push((from, ListOp::Move(to)));
+                    ops.sort_by_key(|(i, _)| *i);
+                }
+            }
         }
         // Later items first, so earlier indices stay valid.
         for (index, op) in ops.into_iter().rev() {
@@ -1213,55 +1560,15 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         &mut self,
         key: ListKey<T, U>,
         controls: ListControls<'_, U, K::Glyph>,
-        mut add: impl FnMut(&mut FormUi<'_, '_, '_, K, U>, &mut ListItem),
+        mut add: impl FnMut(&mut FormUi<'_, '_, K, U>, &mut ListItem),
     ) -> Vec<egui::Rect>
     where
         K: FormKitControls,
     {
-        let ListControls {
-            divider,
-            remove,
-            reorder,
-            cells,
-            add: append,
-            looks,
-        } = controls;
-        let i18n = self.ui.i18n();
-        let append = append.map(|(label, make)| (label.text(i18n), make));
-        // Per action: label, tooltip, glyph.
-        let looks = looks.map(|action, look| {
-            let label = match (look.label, &append) {
-                (Some(l), _) => l.text(i18n),
-                (None, Some((l, _))) if action == ListAction::Add => l.clone(),
-                _ => action.label(i18n),
-            };
-            (label, look.tooltip.map(|t| t.text(i18n)), look.glyph)
-        });
-        let control = |action: ListAction| {
-            let (label, tooltip, glyph) = looks.get(action);
-            let mut control = ListControl::new(action, label);
-            control.tooltip = tooltip.as_deref();
-            control.glyph.clone_from(glyph);
-            control
-        };
-        let controls = |f: &mut FormUi<'_, '_, '_, K, U>, item: &mut ListItem| {
-            if reorder {
-                // Edge moves grey out instead of leaving, so every row keeps its cells.
-                let first = item.index() == 0;
-                let up = control(ListAction::MoveUp).enabled(!first);
-                if f.list_control("move-up", up).clicked() && !first {
-                    item.move_to(item.index().saturating_sub(1));
-                }
-                let last = item.index().saturating_add(1) >= item.count();
-                let down = control(ListAction::MoveDown).enabled(!last);
-                if f.list_control("move-down", down).clicked() && !last {
-                    item.move_to(item.index().saturating_add(1));
-                }
-            }
-            if remove && f.list_control("remove", control(ListAction::Remove)).clicked() {
-                item.remove();
-            }
-        };
+        let mut controls = controls;
+        let append = controls.add.take();
+        let (divider, cells) = (controls.divider, controls.cells);
+        let bare = !controls.remove && !controls.reorder && !controls.drag;
         let rows = self.list(key, |f, item| {
             if divider && item.index() > 0 {
                 f.cell(Cell::new().span(usize::MAX));
@@ -1269,10 +1576,10 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             }
             if cells {
                 add(f, item);
-                controls(f, item);
+                item.controls(f, &controls);
                 return;
             }
-            if !remove && !reorder {
+            if bare {
                 add(f, item);
                 return;
             }
@@ -1280,21 +1587,49 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             f.within(Row::new(row), |f| {
                 f.cell(Cell::new().stretch(1.0));
                 f.within(Column::new(), |f| add(f, item));
-                controls(f, item);
+                item.controls(f, &controls);
             });
         });
-        if let Some((_, mut make)) = append {
+        if let Some((label, mut make)) = append {
+            let looks = controls.looks.resolve(self.ui.i18n(), Some(&label));
             let part = format!("{}-add", key.name());
-            if self.list_control(part, control(ListAction::Add)).clicked() {
+            if self.list_control(part, looks.control(ListAction::Add)).clicked() {
                 self.insert(key, usize::MAX, make());
             }
         }
         rows
     }
 
+    /// Kit add button for list `key` anywhere in the form, keyed `<list>-add`, labeled `label`: a click appends
+    /// what `make` returns ([`FormEdit::Inserted`]).
+    pub fn list_add<U: FormModel>(
+        &mut self,
+        key: ListKey<T, U>,
+        label: impl Into<Label>,
+        make: impl FnOnce() -> U,
+    ) -> egui::Response
+    where
+        K: FormKitControls,
+    {
+        let label = label.into().text(self.ui.i18n());
+        let part = format!("{}-add", key.name());
+        let r = self.list_control(part, ListControl::new(ListAction::Add, &label));
+        if r.clicked() {
+            self.insert(key, usize::MAX, make());
+        }
+        r
+    }
+
+    /// Replaces list `key` with `items` as one user edit ([`FormEdit::Replaced`]), e.g. a sort or a paste.
+    pub fn set_list<U: FormModel>(&mut self, key: ListKey<T, U>, items: Vec<U>) {
+        let path = self.path(key);
+        *key.get_mut(self.value) = items;
+        self.pass.list_edit(&path, FormEdit::Replaced(path.clone()));
+    }
+
     /// Inserts `item` at `index` (clamped to the length) of list `key`, as a user edit
     /// ([`FormEdit::Inserted`]), e.g. from an add button.
-    pub fn insert<U>(&mut self, key: ListKey<T, U>, index: usize, item: U) {
+    pub fn insert<U: FormModel>(&mut self, key: ListKey<T, U>, index: usize, item: U) {
         let path = self.path(key);
         let items = key.get_mut(self.value);
         let index = index.min(items.len());
@@ -1330,10 +1665,10 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     pub fn within(
         &mut self,
         container: impl Container<K>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>),
+        add: impl FnOnce(&mut FormUi<'_, '_, K, T>),
     ) -> egui::Response {
         if self.pass.filter.is_none() {
-            self.pass.flush(self.ui);
+            self.pass.flush(&mut self.ui);
         }
         self.place(FormRow::Full, |f, _| {
             let FormUi {
@@ -1347,7 +1682,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             container.contain(ui, |ui, placement| {
                 let mut inner = pass.reborrow(None, Some(placement));
                 let mut f = FormUi {
-                    ui,
+                    ui: ui.reborrow(),
                     pass: &mut inner,
                     value: &mut **value,
                     context: *context,
@@ -1368,11 +1703,11 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     pub fn filtered<R>(
         &mut self,
         keep: &mut dyn FnMut(&str) -> bool,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>) -> R,
+        add: impl FnOnce(&mut FormUi<'_, '_, K, T>) -> R,
     ) -> R {
         let mut inner = self.pass.reborrow(Some(keep), None);
         let mut f = FormUi {
-            ui: &mut *self.ui,
+            ui: self.ui.reborrow(),
             pass: &mut inner,
             value: &mut *self.value,
             context: self.context,
@@ -1400,7 +1735,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
             label: self.pass.controls.label.as_deref(),
             enabled: !self.pass.state.submitting(),
         };
-        let r = self.pass.place(self.ui, FormRow::Full, |ui, _| {
+        let r = self.pass.place(&mut self.ui, FormRow::Full, |ui, _| {
             <K as FormKitControls>::submit(ui, &control)
         });
         self.pass.control = Some(self.pass.control.unwrap_or(false) | r.clicked());
@@ -1416,7 +1751,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         let salt = self.pass.salt;
         Some(
             self.pass
-                .place(self.ui, FormRow::Full, |ui, _| K::form_error(ui, salt, &error)),
+                .place(&mut self.ui, FormRow::Full, |ui, _| K::form_error(ui, salt, &error)),
         )
     }
 
@@ -1425,7 +1760,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     where
         K: FormKitControls,
     {
-        self.pass.place(self.ui, FormRow::Full, |ui, _| K::divider(ui))
+        self.pass.place(&mut self.ui, FormRow::Full, |ui, _| K::divider(ui))
     }
 
     /// Kit's button of `control` keyed [`Self::salt`]`(part)`; the caller applies it on a click, e.g. through
@@ -1440,7 +1775,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     {
         let salt = self.salt(part);
         self.pass
-            .place(self.ui, FormRow::Full, |ui, _| K::list_control(ui, salt, control))
+            .place(&mut self.ui, FormRow::Full, |ui, _| K::list_control(ui, salt, control))
     }
 
     /// [`Self::form_error`] then [`Self::submit`], as a kit's `show` ends a form.
@@ -1452,13 +1787,16 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         self.submit();
     }
 
-    /// Heading of the fields that follow, keyed `<form salt>-<salt>`. Inside [`Self::filtered`] it waits for the
-    /// first field shown after it and returns `None`.
+    /// Heading of the fields that follow, keyed `<form salt>-<salt>`, under a nested value `<form salt>-<path>-<salt>`.
+    /// Inside [`Self::filtered`] it waits for the first field shown after it and returns `None`.
     pub fn section(&mut self, salt: impl KeySalt, title: impl Into<Label>) -> Option<egui::Response>
     where
         K: FormKit,
     {
-        let key = StableId::of(self.form_salt(), salt);
+        let key = match &self.prefix {
+            Some(p) => StableId::of(&self.pass.salt.join(p.salt()), salt),
+            None => StableId::of(self.form_salt(), salt),
+        };
         let title = title.into().text(self.ui.i18n());
         if self.pass.filter.is_some() {
             self.pass.wait(key, title);
@@ -1467,7 +1805,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         self.pass.heading = None;
         Some(
             self.pass
-                .place(self.ui, FormRow::Section, |ui, _| K::section(ui, key, &title)),
+                .place(&mut self.ui, FormRow::Section, |ui, _| K::section(ui, key, &title)),
         )
     }
 
@@ -1484,7 +1822,15 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     {
         let shown = self.section(salt, title).is_some();
         let sections = self.pass.sections;
+        // Outside a container the body takes the kit's row gap.
+        let outer = self.pass.placement.is_none().then(|| {
+            let gap = K::spacing(&self.ui).row_gap;
+            std::mem::replace(&mut self.ui.spacing_mut().item_spacing.y, gap)
+        });
         let r = add(self);
+        if let Some(gap) = outer {
+            self.ui.spacing_mut().item_spacing.y = gap;
+        }
         if !shown && self.pass.sections == sections {
             self.pass.heading = None;
         }
@@ -1498,21 +1844,18 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     {
         let text = text.into().text(self.ui.i18n());
         self.pass
-            .place(self.ui, FormRow::Full, |ui, _| K::text(ui, &text, role))
+            .place(&mut self.ui, FormRow::Full, |ui, _| K::text(ui, &text, role))
     }
 
-    /// Places what `add` places as one child named `label`: in the container's label column (a kit form grid)
-    /// or under the label, e.g. a [`Row`](super::Row) of fields with [`Row::label_slot`](super::Row::label_slot).
-    pub fn labelled(
-        &mut self,
-        label: impl Into<Label>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>),
-    ) -> egui::Response
+    /// Places what `add` places as one child named `label`: in the container's label column (a
+    /// [`LabelGrid`](super::LabelGrid)) or above it. Fields inside hide their visible labels and keep them as
+    /// their accessible names, unless their label is [inline](Self::inline_label).
+    pub fn labelled(&mut self, label: impl Into<Label>, add: impl FnOnce(&mut FormUi<'_, '_, K, T>)) -> egui::Response
     where
         K: FormKit,
     {
         if self.pass.filter.is_none() {
-            self.pass.flush(self.ui);
+            self.pass.flush(&mut self.ui);
         }
         let text = label.into().text(self.ui.i18n());
         let row = FormRow::Field {
@@ -1522,33 +1865,31 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         };
         self.place(row, |f, slot| {
             let dir = f.ui.i18n().direction();
-            match slot {
-                LabelSlot::Column(width) => {
-                    let row = egui::UiBuilder::new().layout(dir.row().with_cross_align(egui::Align::Min));
-                    f.child(row, |f| {
-                        let rt = f.ui.rt();
-                        f.ui.allocate_ui_with_layout(egui::vec2(width, 0.0), dir.column(), |ui| {
-                            ui.set_min_width(width);
-                            K::text(&mut rt.ui(ui), &text, TextRole::Label)
-                        });
-                        f.child(egui::UiBuilder::new().layout(dir.column()), add);
-                    })
+            let outer = std::mem::replace(&mut f.pass.external, true);
+            let r = f.child(egui::UiBuilder::new().layout(dir.column()), |f| {
+                if slot == LabelSlot::Own {
+                    K::label(&mut f.ui, &text, false);
                 }
-                LabelSlot::Own => f.child(egui::UiBuilder::new().layout(dir.column()), |f| {
-                    K::text(f.ui, &text, TextRole::Label);
-                    add(f);
-                }),
-                _ => f.child(egui::UiBuilder::new().layout(dir.column()), add),
-            }
-            .response
+                add(f);
+            });
+            f.pass.external = outer;
+            r.response
         })
+    }
+
+    /// Treats the next field as one with an inline label ([`FieldWidget::inline_label`]): no [`Table`](super::Table)
+    /// heading, the control column of a [`LabelGrid`](super::LabelGrid), its label shown under
+    /// [`Self::labelled`].
+    pub fn inline_label(&mut self) -> &mut Self {
+        self.pass.inline_next = true;
+        self
     }
 
     // `add` in a child `Ui` of this one, same pass.
     fn child<R>(
         &mut self,
         builder: egui::UiBuilder,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>) -> R,
+        add: impl FnOnce(&mut FormUi<'_, '_, K, T>) -> R,
     ) -> egui::InnerResponse<R> {
         let FormUi {
             ui,
@@ -1560,7 +1901,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         } = self;
         ui.scope_builder(builder, |ui| {
             let mut f = FormUi {
-                ui,
+                ui: ui.reborrow(),
                 pass: &mut **pass,
                 value: &mut **value,
                 context: *context,
@@ -1604,7 +1945,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
     pub fn place(
         &mut self,
         row: FormRow<'_>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>, LabelSlot) -> egui::Response,
+        add: impl FnOnce(&mut FormUi<'_, '_, K, T>, LabelSlot) -> egui::Response,
     ) -> egui::Response {
         let cell = std::mem::take(&mut self.pass.cell);
         let placement = self.pass.placement.take();
@@ -1621,7 +1962,7 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         let render = |ui: &mut MineralUi<'_, K>, slot| {
             guard(disabled, ui, |ui| {
                 let mut f = FormUi {
-                    ui,
+                    ui: ui.reborrow(),
                     pass: &mut **pass,
                     value: &mut **value,
                     context: *context,
@@ -1644,6 +1985,11 @@ impl<'s, 'a, K, T> FormUi<'_, 's, 'a, K, T> {
         self.pass.note(&r);
         r
     }
+}
+
+// Slot a field gets: hidden under a `FormUi::labelled` label unless its label is inline.
+fn slot_of(external: bool, inline: bool, slot: LabelSlot) -> LabelSlot {
+    if external && !inline { LabelSlot::External } else { slot }
 }
 
 pub(super) fn widget_of(widgets: &[(FieldId, egui::Id)], field: FieldId) -> Option<egui::Id> {

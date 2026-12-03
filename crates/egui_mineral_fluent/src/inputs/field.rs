@@ -210,14 +210,10 @@ impl Field {
     // Applies a placement's label slot.
     pub(crate) fn placed(mut self, slot: egui_mineral::form::LabelSlot) -> Self {
         use egui_mineral::form::LabelSlot;
-        match slot {
-            LabelSlot::Column(w) => self.axis(Axis::Horizontal).label_width(w),
-            LabelSlot::External => {
-                self.label = None;
-                self
-            }
-            _ => self,
+        if slot == LabelSlot::External {
+            self.label = None;
         }
+        self
     }
 
     fn show_label(&self, ui: &mut MineralUi<'_, Fluent>, text: &str) {

@@ -13,10 +13,10 @@ use egui_mineral_fluent::{
     icons::{ICON_MAIL, ICON_PERSON},
     inputs::{
         Calendar, Checkbox, CheckboxLabelPosition, CheckboxShape, ColorPicker, Combobox, DatePicker, Dropdown, Field,
-        FormDialog, InfoLabel, Input, InputAppearance, ListEntry, ListOption, OptionGroup, RadioGroup, RadioLayout,
+        FormDialog, InfoLabel, InputAppearance, ListEntry, ListOption, OptionGroup, RadioGroup, RadioLayout,
         RadioOption, RangeSlider, Rating, RatingAppearance, RatingColor, RatingDisplay, RatingSize, SearchBox, Select,
         Slider, SpinButton, Swatch, SwatchLayout, SwatchPicker, SwatchShape, SwatchSize, Switch, SwitchLabelPosition,
-        TagPicker, TagPickerControl, TagPickerSize, Textarea, TimePicker, Validation,
+        TagPicker, TagPickerControl, TagPickerSize, TextField, TextFieldExt as _, TimePicker, Validation,
     },
 };
 
@@ -203,31 +203,39 @@ fn sliders(ui: &mut FluentUi<'_>, s: &mut State) {
 }
 
 fn fields(ui: &mut FluentUi<'_>, s: &mut State) {
-    heading(ui, "h-input", "Input, Textarea and SearchBox");
+    heading(ui, "h-input", "TextField and SearchBox");
     for (i, a) in InputAppearance::ALL.iter().copied().enumerate() {
         ui.mineral(
-            Input::new(("in", i), format!("{a:?}"), &mut s.text[0])
+            TextField::new(("in", i), format!("{a:?}"), &mut s.text[0])
                 .appearance(a)
                 .placeholder("Placeholder"),
         );
     }
     ui.mineral(
-        Input::new("in-icons", "With content", &mut s.text[1])
-            .icon_before(ICON_PERSON)
-            .icon_after(ICON_MAIL)
+        TextField::new("in-icons", "With content", &mut s.text[1])
+            .icon(ICON_PERSON)
+            .trailing_icon(ICON_MAIL, "Send mail")
             .size(Size::Large),
     );
     ui.mineral(
-        Input::new("in-small", "Small", &mut s.text[2])
+        TextField::new("in-small", "Small", &mut s.text[2])
             .size(Size::Small)
             .placeholder("Small"),
     );
-    ui.mineral(Input::new("in-password", "Password", &mut s.password).password(true));
+    ui.mineral(
+        TextField::new("in-password", "Password", &mut s.password)
+            .masked(true)
+            .reveal_toggle(true),
+    );
     let mut text = String::from("Invalid");
-    ui.mineral(Input::new("in-invalid", "Invalid", &mut text).validation(Some(Validation::Error)));
+    ui.mineral(TextField::new("in-invalid", "Invalid", &mut text).error("Enter a valid value"));
     let mut off = String::from("Disabled");
-    ui.mineral(Input::new("in-disabled", "Disabled", &mut off).disabled(true));
-    ui.mineral(Textarea::new("ta-1", "Notes", &mut s.area).placeholder("Notes"));
+    ui.mineral(TextField::new("in-disabled", "Disabled", &mut off).disabled(true));
+    ui.mineral(
+        TextField::new("ta-1", "Notes", &mut s.area)
+            .rows(2)
+            .placeholder("Notes"),
+    );
     ui.mineral(SearchBox::new("sb-1", "Search", &mut s.search).placeholder("Search"));
 }
 
@@ -238,20 +246,32 @@ fn composed(ui: &mut FluentUi<'_>, s: &mut State) {
         .required(true)
         .hint("As on your passport")
         .show(ui, |ui, cx| {
-            ui.mineral(Input::new("fd-1-in", "Name", &mut s.text[0]).validation(cx.validation))
+            ui.mineral(
+                TextField::new("fd-1-in", "Name", &mut s.text[0])
+                    .label_visible(false)
+                    .invalid(cx.validation == Some(Validation::Error)),
+            )
         });
     Field::new("fd-2")
         .label("Email")
         .validation(Validation::Error, "Enter a valid email")
         .show(ui, |ui, cx| {
-            ui.mineral(Input::new("fd-2-in", "Email", &mut s.text[1]).validation(cx.validation))
+            ui.mineral(
+                TextField::new("fd-2-in", "Email", &mut s.text[1])
+                    .label_visible(false)
+                    .invalid(cx.validation == Some(Validation::Error)),
+            )
         });
     Field::new("fd-3")
         .label("Code")
         .validation(Validation::Success, "Looks good")
         .axis(Axis::Horizontal)
         .show(ui, |ui, cx| {
-            ui.mineral(Input::new("fd-3-in", "Code", &mut s.text[2]).validation(cx.validation))
+            ui.mineral(
+                TextField::new("fd-3-in", "Code", &mut s.text[2])
+                    .label_visible(false)
+                    .invalid(cx.validation == Some(Validation::Error)),
+            )
         });
     ui.mineral(InfoLabel::new(
         "il-1",
@@ -260,7 +280,18 @@ fn composed(ui: &mut FluentUi<'_>, s: &mut State) {
     ));
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, egui_mineral_fluent::prelude::KeySalt)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    egui_mineral_fluent::prelude::KeySalt,
+    egui_mineral_fluent::egui_mineral::form::Pick,
+)]
 pub(crate) enum Animal {
     Cat,
     Dog,
@@ -422,8 +453,8 @@ enum SignupAct {
 egui_mineral_fluent::view! {
     fn signup_form(bind u: Signup) -> SignupAct {
         FormGrid {
-            u.name { icon_before: ICON_PERSON, }
-            u.email { icon_before: ICON_MAIL, }
+            u.name { icon: ICON_PERSON, }
+            u.email { icon: ICON_MAIL, }
             u.pet
             u.start
         }
@@ -455,7 +486,8 @@ fn form(ui: &mut FluentUi<'_>, s: &mut State) {
     ui.scope(|ui| {
         let width = ui.available_width().min(560.0);
         ui.set_max_width(width);
-        let r = Form::new("signup", &mut s.form, &mut s.signup)
+        let r = Form::new("signup", &mut s.signup)
+            .state(&mut s.form)
             .submit_label("Sign up")
             .show_with(ui, signup_form);
         s.signups += usize::from(r.submitted);
@@ -469,7 +501,9 @@ fn form(ui: &mut FluentUi<'_>, s: &mut State) {
             }
         }
         ui.label(format!("Sign-ups: {}, dirty: {}", s.signups, s.form.is_dirty()));
-        let invite = Form::new("invite", &mut s.invite_form, &mut s.invite).submit_label("Send");
+        let invite = Form::new("invite", &mut s.invite)
+            .state(&mut s.invite_form)
+            .submit_label("Send");
         if invite.show_with(ui, |f| invite_form(f, &mut s.invite_open)).submitted {
             s.invite_open = false;
         }

@@ -64,15 +64,21 @@ impl From<Message<'static, 0>> for Label {
     }
 }
 
-/// Value type of a form field: its default widget kind, and blankness for
-/// [`FieldCheck::required`](super::FieldCheck::required) and optional fields.
-pub trait FieldInput {
+/// Value type of a form field: its default widget kind, blankness for
+/// [`FieldCheck::required`](super::FieldCheck::required) and optional fields, and what counts as an edit: the
+/// form compares the value before and after its widget ran.
+pub trait FieldInput: Clone + PartialEq {
     /// Widget kind of a field of this type unless `#[form(kind = ..)]` picks another.
     type Kind: FieldKind<Self>;
 
     /// Blank text, unchecked, nothing picked; optional fields skip their checks while blank.
     fn is_blank(&self) -> bool {
         false
+    }
+
+    /// `self` holds the same value as `before`, ignoring view state such as a focused item; default `==`.
+    fn same_value(&self, before: &Self) -> bool {
+        self == before
     }
 }
 
@@ -94,9 +100,13 @@ pub mod kind {
     /// On/off switch.
     #[derive(Debug)]
     pub enum Switch {}
-    /// Pick one of [`Choices`](super::Choices).
+    /// Pick one of [`Choices`](super::Choices); the value always holds one. App enums take it as their kind with
+    /// `#[derive(Pick)]`.
     #[derive(Debug)]
     pub enum Pick {}
+    /// Pick one of [`Choices`](super::Choices) or none: the kind of `Option<T>` for a [`Pick`] `T`.
+    #[derive(Debug)]
+    pub enum OptionalPick {}
     /// Pick any of [`Choices`](super::Choices).
     #[derive(Debug)]
     pub enum MultiPick {}
@@ -109,6 +119,22 @@ pub mod kind {
     /// Slider over a range.
     #[derive(Debug)]
     pub enum Slider {}
+    /// Button of an [`Action`](super::Action) field.
+    #[derive(Debug)]
+    pub enum Action {}
+}
+
+/// Value of a button field: a click is an edit of the field ([`FormEdit::Activated`](super::FormEdit::Activated)),
+/// e.g. a variant of the derived edit type, but leaves the form clean and has no rules.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Action;
+
+impl FieldInput for Action {
+    type Kind = kind::Action;
+}
+
+impl FieldKind<Action> for kind::Action {
+    type Options = ();
 }
 
 /// [`FieldInput`] that can be blank, so it can be required. Numbers and dates always hold a value; a field that may
@@ -157,6 +183,14 @@ impl<T> Choices<T> {
     /// Options in display order.
     pub fn items(&self) -> &[(T, Label)] {
         &self.0
+    }
+
+    /// [`Self::items`] with their labels translated.
+    pub fn localized(&self, i18n: &I18n) -> Vec<(T, String)>
+    where
+        T: Clone,
+    {
+        self.0.iter().map(|(v, l)| (v.clone(), l.text(i18n))).collect()
     }
 }
 
@@ -230,7 +264,11 @@ impl FieldInput for bool {
 
 impl Blank for bool {}
 
-impl<T> FieldKind<Option<T>> for kind::Pick {
+impl<T: Clone + PartialEq> FieldKind<T> for kind::Pick {
+    type Options = Choices<T>;
+}
+
+impl<T: Clone + PartialEq> FieldKind<Option<T>> for kind::OptionalPick {
     type Options = Choices<T>;
 }
 
@@ -238,15 +276,51 @@ impl FieldKind<Option<Date>> for kind::Date {
     type Options = ();
 }
 
-impl<T> FieldInput for Option<T> {
-    type Kind = kind::Pick;
+impl FieldKind<Option<String>> for kind::Text {
+    type Options = TextOptions;
+}
+
+/// Kind of a field of `Option<T>` for a `T` of this kind: the same widget, empty allowed.
+pub trait OptionalKind {
+    /// Kind of the optional field.
+    type Optional;
+}
+
+impl OptionalKind for kind::Text {
+    type Optional = Self;
+}
+
+impl OptionalKind for kind::Number {
+    type Optional = Self;
+}
+
+impl OptionalKind for kind::Date {
+    type Optional = Self;
+}
+
+impl OptionalKind for kind::Pick {
+    type Optional = kind::OptionalPick;
+}
+
+// `None` is blank: an optional field skips its checks while empty and can be required.
+impl<T: FieldInput> FieldInput for Option<T>
+where
+    T::Kind: OptionalKind,
+    <T::Kind as OptionalKind>::Optional: FieldKind<Self>,
+{
+    type Kind = <T::Kind as OptionalKind>::Optional;
 
     fn is_blank(&self) -> bool {
         self.is_none()
     }
 }
 
-impl<T> Blank for Option<T> {}
+impl<T: FieldInput> Blank for Option<T>
+where
+    T::Kind: OptionalKind,
+    <T::Kind as OptionalKind>::Optional: FieldKind<Self>,
+{
+}
 
 impl<K: Ord + Clone> FieldKind<Selection<K>> for kind::MultiPick {
     type Options = Choices<K>;
@@ -257,6 +331,10 @@ impl<K: Ord + Clone> FieldInput for Selection<K> {
 
     fn is_blank(&self) -> bool {
         self.is_empty()
+    }
+
+    fn same_value(&self, before: &Self) -> bool {
+        self.selected().eq(before.selected())
     }
 }
 
@@ -270,20 +348,20 @@ impl FieldInput for Date {
     type Kind = kind::Date;
 }
 
+impl<N: Numeric> FieldKind<N> for kind::Number {
+    type Options = NumberOptions;
+}
+
+impl<N: Numeric> FieldKind<N> for kind::Slider {
+    type Options = NumberOptions;
+}
+
+impl<N: Numeric> FieldKind<Option<N>> for kind::Number {
+    type Options = NumberOptions;
+}
+
 macro_rules! number_input {
     ($($t:ty),*) => {$(
-        impl FieldKind<$t> for kind::Number {
-            type Options = NumberOptions;
-        }
-
-        impl FieldKind<$t> for kind::Slider {
-            type Options = NumberOptions;
-        }
-
-        impl FieldKind<Option<$t>> for kind::Number {
-            type Options = NumberOptions;
-        }
-
         impl FieldInput for $t {
             type Kind = kind::Number;
         }

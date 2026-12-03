@@ -526,7 +526,7 @@ fn form_grid_places_typed_form_fields_in_its_columns() {
 
     let (mut state, mut value) = (FormState::default(), Account::default());
     let p = crate::support::render_on(WIDE, |ui| {
-        Form::new("f", &mut state, &mut value).show(ui, |f| {
+        Form::new("f", &mut value).state(&mut state).show(ui, |f| {
             f.within(FormGrid::new("g"), |f| {
                 f.section("acct", "Account");
                 f.rest();
@@ -539,13 +539,15 @@ fn form_grid_places_typed_form_fields_in_its_columns() {
         "the grid paints the label beside the field"
     );
     assert!(p.text("Accept").right() < p.rect("f-terms-checkbox").left());
-    assert_eq!(p.node("f-name-field").name, "Name*", "the field keeps its name");
+    let name = p.node("f-name-field");
+    assert_eq!(name.name, "Name", "the field keeps its name");
+    assert!(name.state.required);
     assert_eq!(p.node("f-acct").role, egui_mineral::semantic::Role::Heading);
 }
 
 #[test]
 fn form_grid_labels_a_row_once_and_tables_align_columns() {
-    use egui_mineral::form::{Form, FormState, LabelSlot, Row, Table, TextRole};
+    use egui_mineral::form::{Form, FormState, Row, Table, TextRole};
     use egui_mineral_material::{extras::FormGrid, prelude::*};
 
     #[derive(Default, Form)]
@@ -560,12 +562,13 @@ fn form_grid_labels_a_row_once_and_tables_align_columns() {
 
     let (mut state, mut value) = (FormState::default(), Export::default());
     let p = crate::support::render_on(WIDE, |ui| {
-        Form::new("f", &mut state, &mut value)
+        Form::new("f", &mut value)
+            .state(&mut state)
             .submit_control(false)
             .show(ui, |f| {
                 f.within(FormGrid::new("g"), |f| {
                     f.labelled("Output", |f| {
-                        f.within(Row::new("out").label_slot(LabelSlot::External), |f| {
+                        f.within(Row::new("out"), |f| {
                             f.show(Export::KEYS.folder);
                             f.show(Export::KEYS.file);
                         });
@@ -666,7 +669,7 @@ fn core_label_grid_places_form_fields_beside_their_labels() {
 
     let (mut state, mut value) = (FormState::default(), Account::default());
     let p = crate::support::render_on(WIDE, |ui| {
-        Form::new("f", &mut state, &mut value).show(ui, |f| {
+        Form::new("f", &mut value).state(&mut state).show(ui, |f| {
             f.within(LabelGrid::new("g").stack_below(StackBelow::Never), |f| {
                 f.rest();
             });
@@ -679,5 +682,84 @@ fn core_label_grid_places_form_fields_beside_their_labels() {
         "the column carries the checkbox label"
     );
     assert!((field.left() - check.left()).abs() < 1.0, "one control column");
-    assert_eq!(p.node("f-name-field").name, "Name*", "the field keeps its name");
+    let name = p.node("f-name-field");
+    assert_eq!(name.name, "Name", "the field keeps its name");
+    assert!(name.state.required);
+}
+
+fn bounded_date(ui: &mut egui_mineral_material::MaterialUi<'_>, value: &mut Option<Date>) {
+    let bounds =
+        egui_mineral::date::DateBounds::new(Some(Date::constant(2020, 1, 1)), Some(Date::constant(2030, 12, 31)));
+    ui.mineral(DateField::new("d", "Date", value).bounds(bounds));
+}
+
+#[test]
+fn date_field_steps_the_active_segment_in_locale_order() {
+    let mut h = harness(SCREEN, Some(Date::constant(2025, 6, 10)), bounded_date);
+    h.run();
+    h.press(Key::Tab);
+    assert!(h.focused("d-date"));
+    h.press(Key::ArrowUp);
+    assert_eq!(
+        h.state().value,
+        Some(Date::constant(2025, 7, 10)),
+        "en-US starts at the month"
+    );
+    h.press(Key::ArrowRight);
+    h.press(Key::ArrowDown);
+    assert_eq!(h.state().value, Some(Date::constant(2025, 7, 9)));
+}
+
+#[test]
+fn date_field_reports_an_out_of_range_entry_without_a_layout_shift() {
+    let mut h = harness(SCREEN, None, bounded_date);
+    h.run();
+    let rest = h.rect("d-date");
+    h.press(Key::Tab);
+    h.event(Event::Text("12312040".into()));
+    h.run();
+    assert_eq!(h.state().value, None, "out of range binds nothing");
+    assert!(h.node("d-date").state.invalid);
+    assert_eq!(h.rect("d-date"), rest);
+}
+
+#[test]
+fn date_field_paints_its_trailing_decoration_and_aligns_segments() {
+    use egui_mineral::layout::Edge;
+    let icon: egui_mineral::icon::Icon = egui_mineral_material::icons::ICON_EDIT.into();
+    let x = |align: Edge| {
+        let p = render(|ui| {
+            ui.mineral(
+                DateField::new("d", "Date", &mut Some(Date::constant(2025, 6, 10)))
+                    .trailing_decoration(egui_mineral_material::icons::ICON_EDIT)
+                    .text_align(align),
+            );
+        });
+        p.text(&icon.regular().ch().to_string());
+        p.text("2025").left()
+    };
+    assert!(
+        x(Edge::End) > x(Edge::Start),
+        "end-aligned segments move to the far edge"
+    );
+}
+
+#[test]
+fn date_field_reports_enter_and_blur() {
+    let mut h = harness(
+        SCREEN,
+        (Some(egui_mineral::date::Date::constant(2025, 6, 10)), false, false),
+        |ui, (v, submitted, blurred)| {
+            let r = ui.mineral(DateField::new("d", "Date", v));
+            *submitted |= r.output().submitted;
+            *blurred |= r.output().blurred;
+        },
+    );
+    h.run();
+    h.press(Key::Tab);
+    h.press(Key::Enter);
+    assert!(h.state().value.1, "Enter submits");
+    assert!(!h.state().value.2);
+    h.press(Key::Tab);
+    assert!(h.state().value.2, "Tab away blurs");
 }

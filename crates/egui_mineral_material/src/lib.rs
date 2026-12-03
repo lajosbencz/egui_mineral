@@ -81,6 +81,7 @@
 //! | `spawn-wasm` | | wasm32 only: `WasmSpawner` over `spawn_local` (`egui_mineral/spawn-wasm`) |
 //! | `bundled-icons` | yes | Material Symbols Rounded fonts, filled and outlined ([3 MB](https://github.com/lajosbencz/egui_mineral#release-size)); without it `Material::new` and `Default` are absent: use [`Material::from_icon_fonts`] |
 //! | `theme-file` | | TOML theme files and live reload ([`theme::load_toml`], [`theme::watch`]); native only |
+//! | `view` | yes | [`view!`] form layout templates (`egui_mineral/view`) |
 //! | `unstable-catalog` | | [`catalog`]: each component's category and spec origin ([`catalog::CATALOG`]) |
 //! | `unstable-spec` | | Public [`spec::tokens`] and [`spec::defaults`]: the generated Compose Material3 values, changed by every re-pin of the Compose sources |
 //!
@@ -115,6 +116,11 @@
     doc = "",
     doc = "[`theme::load_toml`]: https://docs.rs/egui_mineral_material/latest/egui_mineral_material/theme/fn.load_toml.html",
     doc = "[`theme::watch`]: https://docs.rs/egui_mineral_material/latest/egui_mineral_material/theme/fn.watch.html"
+)]
+#![cfg_attr(
+    not(feature = "view"),
+    doc = "",
+    doc = "[`view!`]: https://docs.rs/egui_mineral_material/latest/egui_mineral_material/macro.view.html"
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // docs/rules.md rule 10; tests may panic.
@@ -191,7 +197,7 @@ egui_mineral::i18n::messages!(
 /// grammar.
 ///
 /// ```
-/// use egui_mineral::form::{Form, FormState};
+/// use egui_mineral::form::Form;
 /// use egui_mineral_material::prelude::*;
 ///
 /// #[derive(Default, Form)]
@@ -236,13 +242,15 @@ egui_mineral::i18n::messages!(
 ///     }
 /// }
 ///
-/// fn team(ui: &mut MaterialUi<'_>, state: &mut FormState, team: &mut Team) {
-///     let r = Form::new("team", state, team).show_with(ui, team_form);
+/// fn team(ui: &mut MaterialUi<'_>, team: &mut Team) {
+///     let r = Form::new("team", team).show_with(ui, team_form);
 ///     if r.submitted || r.inner.contains(&Act::Cancel) {
 ///         // close
 ///     }
 /// }
 /// ```
+#[cfg(feature = "view")]
+#[cfg_attr(docsrs, doc(cfg(feature = "view")))]
 #[macro_export]
 macro_rules! view {
     ($($t:tt)*) => {

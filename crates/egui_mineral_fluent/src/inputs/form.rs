@@ -1,10 +1,10 @@
 use egui_mineral::date::Date;
 use egui_mineral::form::{
-    FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi, Label, LabelSlot,
-    ListAction, ListControl, NumberOptions, SubmitControl, kind,
+    Action, FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi,
+    Interaction, LabelSlot, ListAction, ListControl, SubmitControl, kind,
 };
 use egui_mineral::i18n::DirectionExt as _;
-use egui_mineral::range::{Numeric, ScrubRate};
+use egui_mineral::range::Numeric;
 use egui_mineral::select::{ItemKey, Selection};
 use egui_mineral::semantic::{self, KeyedSalt, Role, SemanticNode, StableId};
 use egui_mineral::widget::MineralUi;
@@ -12,9 +12,7 @@ use egui_mineral::widget::MineralUi;
 use crate::Fluent;
 use crate::actions::{ButtonAppearance, PushButton};
 use crate::feedback::{MessageBar, MessageBarIntent};
-use crate::inputs::{
-    Checkbox, DatePicker, Dropdown, Field, FieldContext, Input, Slider, SpinButton, Switch, Textarea, Validation,
-};
+use crate::inputs::{Checkbox, DatePicker, Dropdown, Field, FieldContext, Slider, Switch, Validation};
 use crate::msg;
 
 mod sealed {
@@ -25,16 +23,16 @@ mod sealed {
 /// Shows a core [`Form`](struct@Form) with Fluent inputs ([`FieldWidget`] for each core [`kind`]), each control in a [`Field`]
 /// carrying its label, hint and error; sealed. The submit is a primary [`PushButton`] after the fields, form errors
 /// show in an error [`MessageBar`].
-pub trait FormExt<T>: sealed::Sealed {
+pub trait FormExt<T: FormModel>: sealed::Sealed {
     /// `add` places the fields.
     fn show<R>(
         self,
         ui: &mut MineralUi<'_, Fluent>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, Fluent, T>) -> R,
-    ) -> FormResponse<R>;
+        add: impl FnOnce(&mut FormUi<'_, '_, Fluent, T>) -> R,
+    ) -> FormResponse<T, R>;
 
     /// Every declared field in declaration order.
-    fn show_all(self, ui: &mut MineralUi<'_, Fluent>) -> FormResponse<()>
+    fn show_all(self, ui: &mut MineralUi<'_, Fluent>) -> FormResponse<T>
     where
         T: FormFields<Fluent>;
 }
@@ -43,8 +41,8 @@ impl<T: FormModel> FormExt<T> for Form<'_, T> {
     fn show<R>(
         self,
         ui: &mut MineralUi<'_, Fluent>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, Fluent, T>) -> R,
-    ) -> FormResponse<R> {
+        add: impl FnOnce(&mut FormUi<'_, '_, Fluent, T>) -> R,
+    ) -> FormResponse<T, R> {
         self.show_with(ui, |f| {
             let r = add(f);
             f.footer();
@@ -52,7 +50,7 @@ impl<T: FormModel> FormExt<T> for Form<'_, T> {
         })
     }
 
-    fn show_all(self, ui: &mut MineralUi<'_, Fluent>) -> FormResponse<()>
+    fn show_all(self, ui: &mut MineralUi<'_, Fluent>) -> FormResponse<T>
     where
         T: FormFields<Fluent>,
     {
@@ -66,6 +64,35 @@ impl<T: FormModel> FormExt<T> for Form<'_, T> {
 impl egui_mineral::form::FormKit for Fluent {
     fn section(ui: &mut MineralUi<'_, Self>, key: StableId, title: &str) -> egui::Response {
         heading(ui, key, title)
+    }
+
+    // Brand stroke, thick: Fluent has no list drop indicator (docs/divergences.md).
+    fn drop_indicator(ui: &mut MineralUi<'_, Self>, span: egui::Rangef, y: f32) {
+        use crate::{FluentExt as _, spec::ColorToken::ColorBrandStroke1, spec::tokens::geometry::STROKE_WIDTH_THICK};
+        let color = ui.tokens().color(ColorBrandStroke1);
+        ui.painter()
+            .hline(span, y, egui::Stroke::new(STROKE_WIDTH_THICK, color));
+    }
+
+    // Field stack gap, section gap of a form, Field's horizontal label gap.
+    fn spacing(ui: &MineralUi<'_, Self>) -> egui_mineral::form::FormSpacing {
+        use crate::spec::tokens::geometry as g;
+        egui_mineral::form::FormSpacing::from_style(ui.spacing())
+            .with_row_gap(g::SPACING_VERTICAL_M)
+            .with_section_gap(g::SPACING_VERTICAL_XXL)
+            .with_heading_gap(g::SPACING_VERTICAL_M)
+            .with_label_gap(crate::inputs::Field::label_gap(ui))
+    }
+
+    // Field label: required mark in the danger color.
+    fn label(ui: &mut MineralUi<'_, Self>, label: &str, required: bool) -> egui::Response {
+        crate::inputs::FieldLabel::new("", label).required(required).paint(ui)
+    }
+
+    fn label_size(ui: &MineralUi<'_, Self>, label: &str, required: bool, wrap_width: f32) -> egui::Vec2 {
+        crate::inputs::FieldLabel::new("", label)
+            .required(required)
+            .size_wrapped(ui, wrap_width)
     }
 
     fn form_error(ui: &mut MineralUi<'_, Self>, form_salt: &KeyedSalt, error: &str) -> egui::Response {
@@ -142,11 +169,12 @@ impl egui_mineral::form::FormKitControls for Fluent {
         salt: KeyedSalt,
         control: ListControl<'_, Self::Glyph>,
     ) -> egui::Response {
-        use crate::icons::{ICON_ADD, ICON_ARROW_DOWN, ICON_ARROW_UP, ICON_DELETE};
+        use crate::icons::{ICON_ADD, ICON_ARROW_DOWN, ICON_ARROW_UP, ICON_DELETE, ICON_RE_ORDER_DOTS_VERTICAL};
         let (icon, visible) = match control.action {
             ListAction::Add => (ICON_ADD, true),
             ListAction::MoveUp => (ICON_ARROW_UP, false),
             ListAction::MoveDown => (ICON_ARROW_DOWN, false),
+            ListAction::Drag => (ICON_RE_ORDER_DOTS_VERTICAL, false),
             _ => (ICON_DELETE, false),
         };
         let icon = control.glyph.unwrap_or_else(|| icon.into());
@@ -218,91 +246,26 @@ impl egui_mineral::form::DynWidgets for Fluent {
     };
 }
 
-// Input, or a Textarea past one row; masked is a password input. Enter in an Input submits. Mixed shows blank
-// with a "Mixed" placeholder.
-/// Placement options of a form text field, set with [`FormUi::show_with`]; single-line fields only.
-#[derive(Clone, Debug, Default)]
-#[must_use]
-pub struct TextProps {
-    before: Option<crate::Icon>,
-    after: Option<crate::Icon>,
-}
+// A button with the field's label; a click activates the field.
+impl FieldWidget<kind::Action, Action> for Fluent {
+    type Props = ();
 
-impl TextProps {
-    /// Icon leading the text ([`Input::icon_before`]).
-    pub fn icon_before(mut self, icon: impl Into<crate::Icon>) -> Self {
-        self.before = Some(icon.into());
-        self
+    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Action, kind::Action>, (): &()) -> egui::Response {
+        let (salt, label, disabled) = (f.salt(), f.label().to_owned(), f.disabled());
+        f.edit(
+            || Action,
+            |_| {
+                let r = ui
+                    .mineral(PushButton::new(salt, label).disabled(disabled))
+                    .into_response();
+                let clicked = r.clicked();
+                (r, Interaction::typing().activate(clicked))
+            },
+        )
     }
 
-    /// Icon trailing the text ([`Input::icon_after`]).
-    pub fn icon_after(mut self, icon: impl Into<crate::Icon>) -> Self {
-        self.after = Some(icon.into());
-        self
-    }
-}
-
-impl FieldWidget<kind::Text, String> for Fluent {
-    type Props = TextProps;
-
-    fn show(
-        ui: &mut MineralUi<'_, Self>,
-        f: &mut FieldCtx<'_, String, kind::Text>,
-        props: &TextProps,
-    ) -> egui::Response {
-        let spec = f.spec();
-        let o = spec.options();
-        let label = f.label();
-        let single = o.rows == 1;
-        let placeholder = placeholder(ui, f, o.placeholder.as_ref());
-        let commit = spec.commits_on_submit();
-        let mut pending = false;
-        let r = wrapped(ui, f, true, String::new, |ui, salt, text, cx| {
-            if single {
-                let mut input = Input::new(salt, label, text)
-                    .password(o.masked)
-                    .commit_on_submit(commit)
-                    .disabled(cx.disabled)
-                    .validation(cx.validation);
-                if let Some(p) = placeholder {
-                    input = input.placeholder(p);
-                }
-                if let Some(i) = &props.before {
-                    input = input.icon_before(*i);
-                }
-                if let Some(i) = &props.after {
-                    input = input.icon_after(*i);
-                }
-                let r = ui.mineral(input);
-                pending = r.output().pending;
-                r.into_response()
-            } else {
-                let mut area = Textarea::new(salt, label, text)
-                    .rows(u8::try_from(o.rows).unwrap_or(u8::MAX))
-                    .commit_on_submit(commit)
-                    .disabled(cx.disabled)
-                    .validation(cx.validation);
-                if let Some(p) = placeholder {
-                    area = area.placeholder(p);
-                }
-                let r = ui.mineral(area);
-                pending = r.output().pending;
-                r.into_response()
-            }
-        });
-        if pending {
-            f.pending();
-        }
-        if r.changed() {
-            f.changed();
-        }
-        if r.lost_focus() {
-            f.blurred();
-            if single && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                f.submit();
-            }
-        }
-        r
+    fn inline_label(_: &egui_mineral::form::FieldSpec<Action, kind::Action>) -> bool {
+        true
     }
 }
 
@@ -314,7 +277,7 @@ impl FieldWidget<kind::Check, bool> for Fluent {
         let label = f.label();
         let own = f.label_slot() == LabelSlot::Own;
         let mixed = f.mixed();
-        let r = wrapped(
+        picked(
             ui,
             f,
             !own,
@@ -328,9 +291,7 @@ impl FieldWidget<kind::Check, bool> for Fluent {
                 )
                 .into_response()
             },
-        );
-        pick(f, &r);
-        r
+        )
     }
 }
 
@@ -341,7 +302,7 @@ impl FieldWidget<kind::Switch, bool> for Fluent {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, bool, kind::Switch>, (): &()) -> egui::Response {
         let label = f.label();
         let own = f.label_slot() == LabelSlot::Own;
-        let r = wrapped(
+        picked(
             ui,
             f,
             !own,
@@ -354,19 +315,50 @@ impl FieldWidget<kind::Switch, bool> for Fluent {
                 )
                 .into_response()
             },
-        );
-        pick(f, &r);
-        r
+        )
     }
 }
 
-impl<K: ItemKey> FieldWidget<kind::Pick, Option<K>> for Fluent {
+// The value always holds a choice; mixed shows it.
+impl<K: ItemKey + FieldInput> FieldWidget<kind::Pick, K> for Fluent {
     type Props = ();
 
-    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Option<K>, kind::Pick>, (): &()) -> egui::Response {
+    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, K, kind::Pick>, (): &()) -> egui::Response {
         let label = f.label();
-        let items = choices(ui, f.spec().options().items());
-        let r = wrapped(
+        let items = f.spec().options().localized(ui.i18n());
+        let current = f.value().clone();
+        picked(
+            ui,
+            f,
+            true,
+            move || current,
+            |ui, salt, picked, cx| {
+                ui.mineral(
+                    Dropdown::new(salt, label, picked)
+                        .items(items)
+                        .disabled(cx.disabled)
+                        .validation(cx.validation),
+                )
+                .into_response()
+            },
+        )
+    }
+}
+
+impl<K: ItemKey + FieldInput> FieldWidget<kind::OptionalPick, Option<K>> for Fluent
+where
+    Option<K>: FieldInput,
+{
+    type Props = ();
+
+    fn show(
+        ui: &mut MineralUi<'_, Self>,
+        f: &mut FieldCtx<'_, Option<K>, kind::OptionalPick>,
+        (): &(),
+    ) -> egui::Response {
+        let label = f.label();
+        let items = f.spec().options().localized(ui.i18n());
+        picked(
             ui,
             f,
             true,
@@ -380,9 +372,7 @@ impl<K: ItemKey> FieldWidget<kind::Pick, Option<K>> for Fluent {
                 )
                 .into_response()
             },
-        );
-        pick(f, &r);
-        r
+        )
     }
 }
 
@@ -395,8 +385,8 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Fluent {
         (): &(),
     ) -> egui::Response {
         let label = f.label();
-        let items = choices(ui, f.spec().options().items());
-        let r = wrapped(ui, f, true, Selection::default, |ui, salt, picked, cx| {
+        let items = f.spec().options().localized(ui.i18n());
+        picked(ui, f, true, Selection::default, |ui, salt, picked, cx| {
             ui.mineral(
                 Dropdown::multi(salt, label, picked)
                     .items(items)
@@ -404,9 +394,7 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Fluent {
                     .validation(cx.validation),
             )
             .into_response()
-        });
-        pick(f, &r);
-        r
+        })
     }
 }
 
@@ -415,7 +403,7 @@ impl FieldWidget<kind::Date, Option<Date>> for Fluent {
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Option<Date>, kind::Date>, (): &()) -> egui::Response {
         let label = f.label();
-        let r = wrapped(
+        picked(
             ui,
             f,
             true,
@@ -428,9 +416,7 @@ impl FieldWidget<kind::Date, Option<Date>> for Fluent {
                 )
                 .into_response()
             },
-        );
-        pick(f, &r);
-        r
+        )
     }
 }
 
@@ -441,7 +427,7 @@ impl FieldWidget<kind::Date, Date> for Fluent {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Date, kind::Date>, (): &()) -> egui::Response {
         let label = f.label();
         let (current, mixed) = (*f.value(), f.mixed());
-        let r = wrapped(
+        picked(
             ui,
             f,
             true,
@@ -460,173 +446,32 @@ impl FieldWidget<kind::Date, Date> for Fluent {
                 }
                 r
             },
-        );
-        pick(f, &r);
-        r
+        )
     }
-}
-
-// A step or committed text commits the field; mixed shows blank. Spin buttons always buffer typed text, so
-// `commit_on_submit` is moot.
-fn number<N: Numeric + FieldInput>(
-    ui: &mut MineralUi<'_, Fluent>,
-    f: &mut FieldCtx<'_, N, kind::Number>,
-) -> egui::Response
-where
-    kind::Number: FieldKind<N, Options = NumberOptions>,
-{
-    let label = f.label();
-    let o = f.spec().options();
-    let range = o.range_for::<N>();
-    let suffix = o.suffix.as_ref().map(|s| s.text(ui.i18n()));
-    let scrub = o.scrub;
-    let placeholder = placeholder(ui, f, None);
-    let (current, mixed) = (*f.value(), f.mixed());
-    let mut pending = false;
-    let r = wrapped(
-        ui,
-        f,
-        true,
-        || current,
-        |ui, salt, n, cx| {
-            if mixed {
-                let mut blank = None;
-                let spin = SpinButton::optional(salt, label, range, &mut blank);
-                let r = ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub));
-                pending = r.output().pending;
-                if let Some(v) = blank {
-                    *n = v;
-                }
-                r.into_response()
-            } else {
-                let spin = SpinButton::new(salt, label, range, n);
-                let r = ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub));
-                pending = r.output().pending;
-                r.into_response()
-            }
-        },
-    );
-    if pending {
-        f.pending();
-    }
-    pick(f, &r);
-    r
-}
-
-macro_rules! number_widgets {
-    ($($t:ty),*) => {$(
-        impl FieldWidget<kind::Number, $t> for Fluent {
-            type Props = ();
-
-            fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, $t, kind::Number>, (): &()) -> egui::Response {
-                number(ui, f)
-            }
-        }
-
-        impl FieldWidget<kind::Number, Option<$t>> for Fluent {
-            type Props = ();
-
-            fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Option<$t>, kind::Number>, (): &()) -> egui::Response {
-                optional_number(ui, f)
-            }
-        }
-    )*};
-}
-
-// `SpinButton` per number type, `SpinButton::optional` for `Option`s (clearing binds `None`); generic impls over
-// `N` and `Option<N>` would overlap.
-number_widgets!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
-
-fn optional_number<N: Numeric>(
-    ui: &mut MineralUi<'_, Fluent>,
-    f: &mut FieldCtx<'_, Option<N>, kind::Number>,
-) -> egui::Response
-where
-    kind::Number: FieldKind<Option<N>, Options = NumberOptions>,
-{
-    let label = f.label();
-    let o = f.spec().options();
-    let range = o.range_for::<N>();
-    let suffix = o.suffix.as_ref().map(|s| s.text(ui.i18n()));
-    let scrub = o.scrub;
-    let placeholder = placeholder(ui, f, None);
-    let mut pending = false;
-    let r = wrapped(
-        ui,
-        f,
-        true,
-        || None,
-        |ui, salt, n, cx| {
-            let spin = SpinButton::optional(salt, label, range, n);
-            let r = ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub));
-            pending = r.output().pending;
-            r.into_response()
-        },
-    );
-    if pending {
-        f.pending();
-    }
-    pick(f, &r);
-    r
-}
-
-fn spin_dress<N: Numeric>(
-    spin: SpinButton<'_, N>,
-    cx: FieldContext,
-    suffix: Option<String>,
-    placeholder: Option<String>,
-    scrub: Option<ScrubRate>,
-) -> SpinButton<'_, N> {
-    let mut spin = spin.disabled(cx.disabled).validation(cx.validation);
-    if let Some(rate) = scrub {
-        spin = spin.scrub(rate);
-    }
-    if let Some(s) = suffix {
-        spin = spin.suffix(s);
-    }
-    if let Some(p) = placeholder {
-        spin = spin.placeholder(p);
-    }
-    spin
 }
 
 // No mixed state: mixed shows the bound value.
-impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Fluent
-where
-    kind::Slider: FieldKind<N, Options = NumberOptions>,
-{
+impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Fluent {
     type Props = ();
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, N, kind::Slider>, (): &()) -> egui::Response {
         let label = f.label();
         let range = f.spec().options().range_for::<N>();
         let current = *f.value();
-        let r = wrapped(
+        wrapped(
             ui,
             f,
             true,
             || current,
             |ui, salt, n, cx| {
-                ui.mineral(Slider::new(salt, label, range, n).disabled(cx.disabled))
-                    .into_response()
+                let r = ui
+                    .mineral(Slider::new(salt, label, range, n).disabled(cx.disabled))
+                    .into_response();
+                let edit = Interaction::drag(&r);
+                (r, edit)
             },
-        );
-        pick(f, &r);
-        r
+        )
     }
-}
-
-// The "Mixed" hint while mixed, else the field's own.
-fn placeholder<V: FieldInput, Kd: FieldKind<V>>(
-    ui: &MineralUi<'_, Fluent>,
-    f: &FieldCtx<'_, V, Kd>,
-    own: Option<&Label>,
-) -> Option<String> {
-    f.mixed_hint(ui.i18n()).or_else(|| own.map(|p| p.text(ui.i18n())))
-}
-
-fn choices<K: Clone>(ui: &MineralUi<'_, Fluent>, items: &[(K, Label)]) -> Vec<(K, String)> {
-    items.iter().map(|(k, l)| (k.clone(), l.text(ui.i18n()))).collect()
 }
 
 // `control` in a `Field` with the label, hint and error; while mixed it edits `blank()`.
@@ -635,7 +480,7 @@ fn wrapped<V: FieldInput, Kd: FieldKind<V>>(
     f: &mut FieldCtx<'_, V, Kd>,
     labeled: bool,
     blank: impl FnOnce() -> V,
-    control: impl FnOnce(&mut MineralUi<'_, Fluent>, KeyedSalt, &mut V, FieldContext) -> egui::Response,
+    control: impl FnOnce(&mut MineralUi<'_, Fluent>, KeyedSalt, &mut V, FieldContext) -> (egui::Response, Interaction),
 ) -> egui::Response {
     let salt = f.salt();
     let mut field = Field::new(salt.child("field"))
@@ -651,12 +496,24 @@ fn wrapped<V: FieldInput, Kd: FieldKind<V>>(
     if let Some(e) = f.visible_error() {
         field = field.validation(Validation::Error, e.message(ui.i18n()));
     }
-    f.with_value(blank, |value| {
-        let r = field.show(ui, |ui, cx| control(ui, salt, value, cx)).inner;
-        let changed = r.changed();
-        (r, changed)
+    f.edit(blank, |value| {
+        field.show(ui, |ui, cx| control(ui, salt, value, cx)).inner
     })
-    .0
+}
+
+// `wrapped` for a control whose change commits the field, as a pick.
+fn picked<V: FieldInput, Kd: FieldKind<V>>(
+    ui: &mut MineralUi<'_, Fluent>,
+    f: &mut FieldCtx<'_, V, Kd>,
+    labeled: bool,
+    blank: impl FnOnce() -> V,
+    control: impl FnOnce(&mut MineralUi<'_, Fluent>, KeyedSalt, &mut V, FieldContext) -> egui::Response,
+) -> egui::Response {
+    wrapped(ui, f, labeled, blank, |ui, salt, value, cx| {
+        let r = control(ui, salt, value, cx);
+        let edit = Interaction::pick(&r);
+        (r, edit)
+    })
 }
 
 // Fluent Subtitle2, as a form grid section.
@@ -677,13 +534,4 @@ pub(crate) fn heading(ui: &mut MineralUi<'_, Fluent>, key: StableId, title: &str
         SemanticNode::new(key, Role::Heading, title)
     });
     r
-}
-
-// A pick commits the field, as a blur does for text.
-fn pick<V: FieldInput, Kd: FieldKind<V>>(f: &mut FieldCtx<'_, V, Kd>, r: &egui::Response) {
-    if r.changed() {
-        f.committed();
-    } else if r.lost_focus() {
-        f.blurred();
-    }
 }

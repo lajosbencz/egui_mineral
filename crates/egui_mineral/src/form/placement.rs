@@ -6,15 +6,11 @@ use crate::i18n::DirectionExt as _;
 use crate::{perf, widget::MineralUi};
 
 /// Where a field shows its label, as its [`Placement`] decides.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LabelSlot {
     /// Field shows its own label, as outside any placement.
     #[default]
     Own,
-    /// Beside the control in a label column this wide, label gap included; kits without a horizontal field
-    /// layout show their own label.
-    Column(f32),
     /// Shown by the placement: the field hides its visible label and keeps it as its accessible name.
     External,
 }
@@ -152,7 +148,6 @@ pub trait Container<K> {
 pub struct Row {
     id_salt: Id,
     gap: Option<f32>,
-    slot: LabelSlot,
 }
 
 impl Row {
@@ -161,18 +156,10 @@ impl Row {
         Self {
             id_salt: Id::unique(id_salt),
             gap: None,
-            slot: LabelSlot::Own,
         }
     }
 
-    /// Where the children show their labels, e.g. [`LabelSlot::External`] under one
-    /// [`FormUi::labelled`](super::FormUi::labelled) label; default [`LabelSlot::Own`].
-    pub fn label_slot(mut self, slot: LabelSlot) -> Self {
-        self.slot = slot;
-        self
-    }
-
-    /// Space between children; default the style's item spacing.
+    /// Space between children; default [`FormSpacing::gap`](super::FormSpacing::gap).
     pub fn gap(mut self, gap: f32) -> Self {
         self.gap = Some(crate::kit::sanitize::at_least(gap, 0.0.., "form container gap"));
         self
@@ -189,7 +176,6 @@ struct RowMemo {
 impl crate::kit::state::TempState for RowMemo {}
 
 struct RowPlacement {
-    slot: LabelSlot,
     now: RowMemo,
     height: f32,
     // Width the stretched children share and their total weight, from the previous pass.
@@ -197,7 +183,7 @@ struct RowPlacement {
     weights: f32,
 }
 
-impl<K> Container<K> for Row {
+impl<K: FormKit> Container<K> for Row {
     fn contain(
         self,
         ui: &mut MineralUi<'_, K>,
@@ -207,7 +193,7 @@ impl<K> Container<K> for Row {
         let id = ui.scope_id().with(self.id_salt).with("mineral::form_row");
         let ctx = ui.ctx().clone();
         let last = perf::size_or_discard(&ctx, id).and_then(|_| RowMemo::try_load(&ctx, id));
-        let gap = self.gap.unwrap_or(ui.spacing().item_spacing.x);
+        let gap = self.gap.unwrap_or_else(|| K::spacing(ui).gap);
         let width = ui.available_size_before_wrap().x;
         let (spare, weights, height) = last.as_ref().map_or((0.0, 0.0, ui.spacing().interact_size.y), |m| {
             let taken: f32 = m.children.iter().map(|c| c.0).sum();
@@ -220,7 +206,6 @@ impl<K> Container<K> for Row {
         let out = ui.allocate_ui_with_layout(vec2(width, height), layout, |ui| {
             ui.spacing_mut().item_spacing.x = gap;
             let mut place = RowPlacement {
-                slot: self.slot,
                 now: RowMemo::default(),
                 height,
                 spare,
@@ -264,7 +249,7 @@ impl<K> Placement<K> for RowPlacement {
             if stretched || cell.width.is_some() {
                 ui.set_min_width(width);
             }
-            render(&mut rt.ui(ui), self.slot)
+            render(&mut rt.ui(ui), LabelSlot::Own)
         });
         let taken = if stretched { 0.0 } else { out.response.rect.width() };
         let weight = if stretched { cell.stretch } else { 0.0 };
@@ -286,7 +271,7 @@ impl Column {
         Self { gap: None }
     }
 
-    /// Space between children; default the style's item spacing.
+    /// Space between children; default [`FormSpacing::row_gap`](super::FormSpacing::row_gap).
     pub fn gap(mut self, gap: f32) -> Self {
         self.gap = Some(crate::kit::sanitize::at_least(gap, 0.0.., "form container gap"));
         self
@@ -295,17 +280,16 @@ impl Column {
 
 struct ColumnPlacement;
 
-impl<K> Container<K> for Column {
+impl<K: FormKit> Container<K> for Column {
     fn contain(
         self,
         ui: &mut MineralUi<'_, K>,
         body: impl FnOnce(&mut MineralUi<'_, K>, &mut dyn Placement<K>),
     ) -> egui::Response {
         let layout = ui.i18n().direction().column();
+        let gap = self.gap.unwrap_or_else(|| K::spacing(ui).row_gap);
         ui.with_layout(layout, |ui| {
-            if let Some(gap) = self.gap {
-                ui.spacing_mut().item_spacing.y = gap;
-            }
+            ui.spacing_mut().item_spacing.y = gap;
             body(ui, &mut ColumnPlacement);
         })
         .response
@@ -340,14 +324,15 @@ impl<K> Placement<K> for ColumnPlacement {
 /// Grid of columns under their headings: children fill it row by row, one cell each, and show their labels only
 /// as names ([`LabelSlot::External`]). A row ends at [`FormUi::end_row`](super::FormUi::end_row) (each item of a
 /// [`ListControls::cells`](super::ListControls::cells) list) or after [`Self::columns`] cells. Headings are
-/// [`Self::headings`], else the labels of the first row's fields. A column is as wide as its widest cell of the
-/// previous pass, a [`Cell::width`] or, with a [`Cell::stretch`] child, a share of the width left by weight.
-/// Cells align to the top. The first show discards to measure.
+/// [`Self::heading`]s, else the labels of the first row's fields; a table without rows draws nothing. A column is
+/// as wide as its widest cell of the previous pass, a [`Cell::width`] or, with a [`Cell::stretch`] child, a share
+/// of the width left by weight. Cells align to the top. The first show discards to measure.
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct Table {
     id_salt: Id,
-    headings: Option<Vec<Label>>,
+    // Per column; `None` takes the first row's field label.
+    headings: Vec<Option<Label>>,
     columns: Option<usize>,
     gap: Option<f32>,
     row_gap: Option<f32>,
@@ -359,7 +344,7 @@ impl Table {
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
         Self {
             id_salt: Id::unique(id_salt),
-            headings: None,
+            headings: Vec::new(),
             columns: None,
             gap: None,
             row_gap: None,
@@ -367,32 +352,44 @@ impl Table {
         }
     }
 
-    /// Column headings in reading order instead of the first row's field labels; also the column count.
+    /// Heading of `column` (from 0, in reading order) instead of its first row's field label.
+    pub fn heading(mut self, column: usize, heading: impl Into<Label>) -> Self {
+        if self.headings.len() <= column {
+            self.headings.resize(column + 1, None);
+        }
+        if let Some(h) = self.headings.get_mut(column) {
+            *h = Some(heading.into());
+        }
+        self
+    }
+
+    /// Headings of every column in reading order; also the column count unless [`Self::columns`] is set.
     pub fn headings(mut self, headings: impl IntoIterator<Item = impl Into<Label>>) -> Self {
-        self.headings = Some(headings.into_iter().map(Into::into).collect());
+        self.headings = headings.into_iter().map(|h| Some(h.into())).collect();
+        self.columns.get_or_insert(self.headings.len());
         self
     }
 
     /// Cells per row: a row ends after `columns` cells without [`FormUi::end_row`](super::FormUi::end_row);
-    /// default the [`Self::headings`] count, else rows end only there.
+    /// default [`Self::headings`]' count, else rows end only there.
     pub const fn columns(mut self, columns: usize) -> Self {
         self.columns = Some(columns);
         self
     }
 
-    /// Space between columns; default the style's horizontal item spacing.
+    /// Space between columns; default [`FormSpacing::gap`](super::FormSpacing::gap).
     pub fn gap(mut self, gap: f32) -> Self {
         self.gap = Some(crate::kit::sanitize::at_least(gap, 0.0.., "form container gap"));
         self
     }
 
-    /// Space between rows; default the style's vertical item spacing.
+    /// Space between rows; default [`FormSpacing::row_gap`](super::FormSpacing::row_gap).
     pub fn row_gap(mut self, gap: f32) -> Self {
         self.row_gap = Some(crate::kit::sanitize::at_least(gap, 0.0.., "form table row gap"));
         self
     }
 
-    /// Space under the heading row; default [`Self::row_gap`].
+    /// Space under the heading row; default [`FormSpacing::heading_gap`](super::FormSpacing::heading_gap).
     pub fn heading_gap(mut self, gap: f32) -> Self {
         self.heading_gap = Some(crate::kit::sanitize::at_least(gap, 0.0.., "form table heading gap"));
         self
@@ -405,6 +402,7 @@ struct TableMemo {
     widths: Vec<f32>,
     weights: Vec<f32>,
     labels: Vec<String>,
+    empty: bool,
 }
 
 impl crate::kit::state::TempState for TableMemo {}
@@ -475,7 +473,12 @@ impl TablePlacement {
         if sized {
             child.set_min_width(width);
         }
-        let r = render(&mut rt.ui(&mut child), LabelSlot::External);
+        let slot = if matches!(row, FormRow::Field { inline: true, .. }) {
+            LabelSlot::Own
+        } else {
+            LabelSlot::External
+        };
+        let r = render(&mut rt.ui(&mut child), slot);
         let used = child.min_rect();
         if self.now.widths.len() < c + span {
             self.now.widths.resize(c + span, 0.0);
@@ -530,14 +533,19 @@ impl<K: FormKit> Container<K> for Table {
         let id = ui.scope_id().with(self.id_salt).with("mineral::form_table");
         let ctx = ui.ctx().clone();
         let last = perf::size_or_discard(&ctx, id).and_then(|_| TableMemo::try_load(&ctx, id));
-        let gap = self.gap.unwrap_or(ui.spacing().item_spacing.x);
-        let row_gap = self.row_gap.unwrap_or(ui.spacing().item_spacing.y);
+        let spacing = K::spacing(ui);
+        let gap = self.gap.unwrap_or(spacing.gap);
+        let row_gap = self.row_gap.unwrap_or(spacing.row_gap);
         let area = ui.available_rect_before_wrap();
-        let headings: Vec<String> = match &self.headings {
-            Some(h) => h.iter().map(|l| l.text(ui.i18n())).collect(),
-            None => last.as_ref().map_or_else(Vec::new, |m| m.labels.clone()),
-        };
-        let per_row = self.columns.or_else(|| self.headings.as_ref().map(Vec::len));
+        let labels = last.as_ref().map_or(&[][..], |m| &m.labels[..]);
+        let headings: Vec<String> = (0..self.headings.len().max(labels.len()))
+            .map(|c| match self.headings.get(c) {
+                Some(Some(h)) => h.text(ui.i18n()),
+                _ => labels.get(c).cloned().unwrap_or_default(),
+            })
+            .collect();
+        let per_row = self.columns;
+        let empty = last.as_ref().is_none_or(|m| m.empty);
         let count = per_row
             .or_else(|| last.as_ref().map(|m| m.widths.len()))
             .unwrap_or(0)
@@ -576,7 +584,7 @@ impl<K: FormKit> Container<K> for Table {
                 c
             })
             .collect();
-        let heading_gap = self.heading_gap.unwrap_or(row_gap);
+        let heading_gap = self.heading_gap.unwrap_or(spacing.heading_gap);
         let out = ui.scope(|ui| {
             let top = ui.cursor().top();
             let mut place = TablePlacement {
@@ -592,7 +600,7 @@ impl<K: FormKit> Container<K> for Table {
                 rows: None,
                 now: TableMemo::default(),
             };
-            if headings.iter().any(|h| !h.is_empty()) {
+            if !empty && headings.iter().any(|h| !h.is_empty()) {
                 place.heading_gap = Some(heading_gap);
                 for heading in &headings {
                     place.cell(ui, FormRow::Full, Cell::new(), |ui, _| {
@@ -604,15 +612,13 @@ impl<K: FormKit> Container<K> for Table {
             place.rows = Some(0);
             body(ui, &mut place);
             place.finish(ui, top);
-            // An empty body keeps the last headings.
-            if place.rows == Some(0)
-                && let Some(m) = &last
-            {
-                place.now.labels.clone_from(&m.labels);
-            }
+            place.now.empty = place.rows == Some(0);
             place.now
         });
         let now = out.inner;
+        if last.as_ref().is_some_and(|m| m.empty != now.empty) {
+            ctx.request_discard("form table headings shown or hidden");
+        }
         if last.as_ref() != Some(&now) {
             perf::store_size(&ctx, id, out.response.rect.size());
             now.store(&ctx, id);

@@ -359,8 +359,8 @@ mod tests {
 
     use super::*;
 
-    // Page overflow settles once its scroll bar appears.
-    const SETTLE: usize = 8;
+    // Page overflow settles once its scroll bar appears; each nested `Composite` lags a pass behind a resize.
+    const SETTLE: usize = 10;
 
     #[test]
     fn overlays_fit_small_viewports() {

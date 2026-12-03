@@ -36,6 +36,11 @@
 //! a field's kind pass through to [`FieldSpec`] methods (`masked`, `rows = 3`, `choices = ROLES`,
 //! `range = 0.0..=50.0`), with `self` in scope for options computed from the value.
 //!
+//! `Option<T>` keeps `T`'s widget and only means the field may be empty ([`OptionalKind`]): `Option<String>` is a
+//! text field, `Option<u32>` a number field. `choices = ..` makes a field a pick ([`kind::Pick`] for `T`, always
+//! holding a choice; [`kind::OptionalPick`] for `Option<T>`), and `#[derive(Pick)]` on an app enum makes pick its
+//! default kind.
+//!
 //! Forms that apply each edit at once (inspectors, settings) drop the submit control
 //! ([`Form::submit_control`]) and read [`FormResponse::edits`]; [`FieldSpec::commit_on_submit`] makes typed text
 //! one edit per Enter or focus loss, and [`Form::mixed`] shows fields standing for several differing values.
@@ -47,14 +52,19 @@
 //! [`FormUi::labelled`] names a group in the label column, [`FormUi::nested`], [`FormUi::variant`] and
 //! [`FormUi::list_with`] descend. A layout returns its actions as `Vec<A>`, which the caller reads from
 //! [`FormResponse::inner`]. A stylekit's `view!` writes the same calls as a template; each `fn` it declares is a
-//! plain `fn name(f: &mut FormUi<'_, '_, '_, Kit, T>, extra..) -> Vec<A>`, so templates and hand-written layouts
+//! plain `fn name(f: &mut FormUi<'_, '_, Kit, T>, extra..) -> Vec<A>`, so templates and hand-written layouts
 //! call each other. A layout over no value (`T = ()`) lays out buttons and text the same way, in a form through
 //! [`FormUi::unbound`] or on any `Ui` through [`layout`].
 //!
-//! - `fn name(bind p: T, extra: Ty.., prop: Ty = default..) -> A { .. }`: `p` names the value (`&T` in
-//!   expressions, `p.field` the field's key); without `bind` the layout is over no value. `-> A` makes the fn
+//! Each node lowers to one [`FormUi`] (or [`ListItem`]) call; the grammar only grows by naming a new one. A stylekit's
+//! `view!` is behind its `view` feature (default).
+//!
+//! - `fn name<G..>(bind p: T, context c: C, extra: Ty.., prop: Ty = default..) -> A where .. { .. }`: `p` names
+//!   the value (`&T` in expressions, `p.field` the field's key); without `bind` the layout is over no value.
+//!   `context c: C` binds `c: &C`, the value's [`FormModel::Context`] ([`FormUi::context`]). `-> A` makes the fn
 //!   return `Vec<A>`. Params with a default become the fields of a generated `<Name>Props` (owned types), taken
-//!   by `<name>_with(f, extra.., props)`; `name(f, extra..)` uses the defaults.
+//!   by `<name>_with(f, extra.., props)`; `name(f, extra..)` uses the defaults. Generics and the `where` clause go
+//!   to both fns and `<Name>Props`.
 //! - Children need no separator; a `,` ends an item that ends in an expression (`name: expr` props, events,
 //!   mapped calls). Props (`name: expr`), flags (`name`, which sets `true`) and builder calls of any arity
 //!   (`.name(a, b)`) come first in a block; braces after a field or call hold its props when they start with one,
@@ -63,17 +73,20 @@
 //!   occurrence in its widget salt ([`FieldCtx::salt`]).
 //! - `event => action` on a field, widget or container: pushes `action` when the response's `event()` holds
 //!   (`clicked`, `changed`, `lost_focus`..). `event => set p.field = expr` or `event => { set ..; set ..; }`
-//!   writes fields in order as user edits ([`FormUi::set`]).
+//!   writes fields in order as user edits ([`FormUi::set`], [`FormUi::set_list`] for a list).
 //! - `cell.stretch`, `cell.stretch: weight`, `cell.width: points`, `cell.align: top|center|bottom|start|end` on any
 //!   child: its [`Cell`].
-//! - `Row`, `Column` (props `gap`, `label_slot: Own|External`), `Row(label)` under a [`FormUi::labelled`] label,
-//!   `Buttons` (a [`Row`] aligned to the end), `Table` (props `headings: [..]`, `columns: n`; headings default to the first row's field labels), `Spacer`, `Section(title)` (a heading; with children, [`FormUi::section_with`]),
-//!   `Text(text)`, `Note(text)` ([`FormUi::text`]), `Divider`, `Submit`, `FormError`; `Filtered(keep) { .. }`
-//!   ([`FormUi::filtered`]), `Enabled(cond) { .. }` ([`FormUi::enabled`]).
+//! - `Row`, `Column` (prop `gap`, default [`FormKit::spacing`]), `Row(label)` under a [`FormUi::labelled`] label,
+//!   `Buttons` (a [`Row`] aligned to the end), `Table` (props `headings: [..]`, `columns: n`, `.heading(column, label)`; headings default to the first row's field labels), `Spacer`, `Section(title)` (a heading; with children, [`FormUi::section_with`]),
+//!   `Text(text)`, `Note(text)` ([`FormUi::text`]), `Divider`, `Submit`, `FormError`, `InlineLabel`
+//!   ([`FormUi::inline_label`]); `Filtered(keep) { .. }` ([`FormUi::filtered`]), `Enabled(cond) { .. }`
+//!   ([`FormUi::enabled`]); `ListAdd(p.list, label) { make: expr }` ([`FormUi::list_add`], `make` defaulting to
+//!   `Default::default`).
 //! - `Name(args..) { props, children }`: `Name::new(salt, args..)` with props as builder calls, a [`Container`]
 //!   with children, else a widget. `key: salt` replaces the default salt `<fn-name>-<n>`.
-//! - `path(p, args..)`, `path(p.field, args..)`: a layout fn on the value or a nested field, `path(args..)` one
-//!   over no value; its actions
+//! - `path(p, args..)`, `path(p.field, args..)`, `path(p[key], args..)`: a layout fn on the value, a nested
+//!   field, or the nested value of a [`NestedKey`] expression ([`FormUi::nested`]); `path(args..)` one over no
+//!   value; its actions
 //!   join this layout's ([`IntoActions`]), `=> map` converts them (`=> Act::Child`). `path(..) { props }` calls
 //!   `path_with(.., PathProps { props, ..Default::default() })`.
 //! - `..p`: [`FormUi::rest`], the fields not placed yet.
@@ -83,15 +96,17 @@
 //!   fields of the active variant's value as `x.field`; guards see `x` as the value; other arms place items on
 //!   `p`.
 //! - `for x in p.list [options] { .. }`, `for (x, item) in ..`: [`FormUi::list_with`] with the [`ListControls`]
-//!   options as builder calls (`divider`, `remove`, `reorder`, `cells`, `append: label`, `make: expr` for the
-//!   appended item, `.label(ListAction::Add, "..")`); `item` is the [`ListItem`]. `for .. in p.list [..] => rows`
+//!   options as builder calls (`divider`, `remove`, `reorder`, `drag`, `cells`, `append: label`, `make: expr` for
+//!   the appended item, `.label(ListAction::Add, "..")`); `item` is the [`ListItem`]. `Controls(item)` in the body
+//!   places the item controls there ([`ListItem::controls`]), taking `remove`, `reorder` and `drag`. `for .. in p.list [..] => rows`
 //!   binds the row rects for the items after it, `=> *place` assigns them.
 //! - `{ .. }`: Rust statements with `f` as the [`FormUi`] and `actions` as the `Vec<A>`, e.g.
 //!   `{ if cond { actions.push(Act::Go) } }`.
 //!
-//! Forms that arrive as data at runtime (plugin or server forms) use [`DynForm`]: keyed [`DynCell`]s of the core
-//! kinds, driven by the same [`Form`](struct@Form), [`FormState`], validators and kit [`FieldWidget`]s. A kit lists
-//! the kinds it renders in [`DynWidgets::WIDGETS`]; [`DynForm::unsupported`] finds the fields it cannot show.
+//! Forms that arrive as data at runtime (plugin or server forms) use a [`DynSchema`] of keyed [`DynCell`]s of the
+//! core kinds, its values in [`DynValues`] and a [`DynForm`] binding the two, driven by the same
+//! [`Form`](struct@Form), [`FormState`], validators and kit [`FieldWidget`]s. A kit lists the kinds it renders in
+//! [`DynWidgets::WIDGETS`]; [`DynSchema::unsupported`] finds the fields it cannot show.
 
 mod dynamic;
 mod label_grid;
@@ -111,31 +126,42 @@ pub(crate) fn field_id(salt: &KeyedSalt) -> Id {
 
 type FormRule<'a, T> = Box<dyn Fn(&T, &mut Validation<'_, T>) + 'a>;
 
-pub use dynamic::{DynCell, DynField, DynForm, DynInput, DynRender, DynTable, DynWidgets};
+pub use dynamic::{
+    DynCell, DynEdit, DynField, DynForm, DynInput, DynRender, DynSchema, DynTable, DynValue, DynValues, DynWidgets,
+};
 pub use egui_mineral_model::form::*;
 pub use label_grid::{LabelGrid, LabelRows};
 pub use placement::{Cell, Column, Container, FormRow, LabelSlot, PlaceRender, Placement, Row, Table};
 pub use ui::{
-    FieldCtx, FieldWidget, FormFields, FormKit, FormKitControls, FormUi, IntoActions, ListAction, ListControl,
-    ListControls, ListItem, SubmitControl, TextRole, keys_of, layout, rest, show_field,
+    FieldCtx, FieldWidget, FormFields, FormKit, FormKitControls, FormSpacing, FormUi, Interaction, IntoActions,
+    ListAction, ListControl, ListControls, ListItem, SetKey, SubmitControl, TextRole, keys_of, layout, rest,
+    show_field,
 };
 
-/// Returned by [`Form::show_with`].
-#[derive(Debug)]
+/// Returned by [`Form::show_with`] for a form over `T`.
 #[non_exhaustive]
-pub struct FormResponse<R = ()> {
+pub struct FormResponse<T: FormModel, R = ()> {
     /// Form container.
     pub response: egui::Response,
     /// What the fields closure returned.
     pub inner: R,
     /// `true` on the pass a valid submission starts; the values are in the bound `T`.
     pub submitted: bool,
+    /// Some field was edited since the last finished submit ([`FormState::is_dirty`]).
+    pub dirty: bool,
+    /// Every shown field and the form pass their rules this pass.
+    pub valid: bool,
     /// On a rejected submit: the first field in check order with an error, e.g. to switch to its wizard step.
     pub first_invalid: Option<FieldPath>,
-    /// User edits of this pass in order: field values once per commit for [`FieldSpec::commit_on_submit`] text,
-    /// else per edit, and list changes ([`FormUi::list`]). Apps that apply each change at once (inspectors,
-    /// settings) map them to their own edit or undo records.
-    pub edits: Vec<FormEdit>,
+    /// User edits of this pass in order, typed ([`FormModel::Edit`], e.g. the derived `<T>Edit`): field values
+    /// once per commit for [`FieldSpec::commit_on_submit`] text, else per edit, clicked [`Action`] fields and
+    /// list changes ([`FormUi::list`]). Apps that apply each change at once (inspectors, settings) match them
+    /// exhaustively into their own edit or undo records.
+    pub edits: Vec<T::Edit>,
+    /// [`Self::edits`] by path, including edits of fields outside `T`'s declaration ([`FormUi::bind`]).
+    pub paths: Vec<FormEdit>,
+    /// Edit gesture steps of this pass, e.g. to record an undo step when one ends.
+    pub gesture: EditGesture,
     /// Response id of each field widget shown, in order; [`Self::field_id`] looks one up.
     pub widgets: Vec<(FieldId, egui::Id)>,
     /// Field holding typed text not yet written to the value ([`FieldSpec::commit_on_submit`]), e.g. to commit it
@@ -144,13 +170,25 @@ pub struct FormResponse<R = ()> {
     pub pending: Option<FieldPath>,
 }
 
-impl<R> FormResponse<R> {
-    /// [`Self::edits`] holds a [`FormEdit::Field`] of `field`.
-    pub fn edited(&self, field: impl Into<FieldId>) -> bool {
-        let field = field.into();
-        self.edits
-            .iter()
-            .any(|e| matches!(e, FormEdit::Field(p) if p.id() == field))
+impl<T: FormModel, R: std::fmt::Debug> std::fmt::Debug for FormResponse<T, R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FormResponse")
+            .field("inner", &self.inner)
+            .field("submitted", &self.submitted)
+            .field("edits", &self.edits)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<T: FormModel, R> FormResponse<T, R> {
+    /// Field, nested value or list `key` of `T`, or a field inside it, was edited this pass.
+    pub fn edited(&self, key: impl KeyName<Owner = T>) -> bool {
+        self.edited_at(&FieldPath::from_key(key))
+    }
+
+    /// [`Self::edited`] by path, e.g. for a field of a list item or one bound outside the declaration.
+    pub fn edited_at(&self, path: &FieldPath) -> bool {
+        self.paths.iter().any(|e| e.path().starts_with(path))
     }
 
     /// Response id of the widget of `field` this pass (focus, scroll to it); `None` for a field not shown.
@@ -159,11 +197,12 @@ impl<R> FormResponse<R> {
     }
 }
 
-/// Form driver over the app's value `T`: validation timing, submit and error state in a [`FormState`].
+/// Form driver over the app's value `T`: validation timing, submit and error state in a [`FormState`], kept in
+/// egui's temporary memory under the form salt unless the app holds it ([`Self::state`]).
 #[must_use = "call .show(..)"]
 pub struct Form<'a, T: FormModel> {
     salt: KeyedSalt,
-    state: &'a mut FormState,
+    state: Option<&'a mut FormState>,
     value: &'a mut T,
     context: &'a T::Context,
     rules: Vec<FormRule<'a, T>>,
@@ -181,24 +220,19 @@ impl<T: FormModel> std::fmt::Debug for Form<'_, T> {
 }
 
 impl<'a, T: FormModel<Context = ()>> Form<'a, T> {
-    /// `id_salt` salts field ids and derives the agent key; `state` persists across passes; `value` holds the
-    /// field values and their rules.
-    pub fn new(id_salt: impl Into<KeyedSalt>, state: &'a mut FormState, value: &'a mut T) -> Self {
-        Self::with_context(id_salt, state, value, &())
+    /// `id_salt` salts field ids, derives the agent key and keys the form state; `value` holds the field values
+    /// and their rules.
+    pub fn new(id_salt: impl Into<KeyedSalt>, value: &'a mut T) -> Self {
+        Self::with_context(id_salt, value, &())
     }
 }
 
 impl<'a, T: FormModel> Form<'a, T> {
     /// [`Self::new`] for a value whose conditions read the app `context` ([`FormModel::Context`]).
-    pub fn with_context(
-        id_salt: impl Into<KeyedSalt>,
-        state: &'a mut FormState,
-        value: &'a mut T,
-        context: &'a T::Context,
-    ) -> Self {
+    pub fn with_context(id_salt: impl Into<KeyedSalt>, value: &'a mut T, context: &'a T::Context) -> Self {
         Self {
             salt: id_salt.into(),
-            state,
+            state: None,
             value,
             context,
             rules: Vec::new(),
@@ -208,6 +242,13 @@ impl<'a, T: FormModel> Form<'a, T> {
             mixed: &[],
             submit: true,
         }
+    }
+
+    /// Form state the app holds instead of egui's memory, e.g. to set server errors
+    /// ([`FormState::finish_submit`]), request a submit or persist it.
+    pub fn state(mut self, state: &'a mut FormState) -> Self {
+        self.state = Some(state);
+        self
     }
 
     /// Fields whose value stands for several differing values, e.g. of a multi-object selection; their inputs
@@ -265,21 +306,29 @@ impl<'a, T: FormModel> Form<'a, T> {
     pub fn show_with<K, R>(
         mut self,
         ui: &mut MineralUi<'_, K>,
-        add: impl FnOnce(&mut FormUi<'_, '_, '_, K, T>) -> R,
-    ) -> FormResponse<R> {
+        add: impl FnOnce(&mut FormUi<'_, '_, K, T>) -> R,
+    ) -> FormResponse<T, R> {
+        use crate::kit::state::TempState as _;
         let rt = ui.rt();
         let locale = self.locale.clone().unwrap_or_else(|| rt.core().i18n().format());
         let controls = ui::SubmitOptions {
             submit: self.submit,
             label: self.submit_label.take(),
         };
+        let memory_id = field_id(&self.salt).with("mineral::form_state");
+        let mut app = self.state.take();
+        let mut memory = match app {
+            Some(_) => FormState::default(),
+            None => FormState::load(ui.ctx(), memory_id),
+        };
+        let state: &mut FormState = app.as_deref_mut().unwrap_or(&mut memory);
         let scope = ui.scope(|ui| {
             let ui = &mut rt.ui(ui);
-            let requested = self.state.take_submit_request();
+            let requested = state.take_submit_request();
             let start = self.report(locale.as_ref());
-            let mut pass = ui::Pass::new(&self.salt, &mut *self.state, &start, self.mixed, &controls);
+            let mut pass = ui::Pass::new(&self.salt, &mut *state, &start, self.mixed, &controls);
             let inner = add(&mut FormUi {
-                ui: &mut *ui,
+                ui: ui.reborrow(),
                 pass: &mut pass,
                 value: &mut *self.value,
                 context: self.context,
@@ -290,6 +339,7 @@ impl<'a, T: FormModel> Form<'a, T> {
                 fields,
                 widgets,
                 edits,
+                gesture,
                 submit,
                 control,
                 pending,
@@ -297,38 +347,59 @@ impl<'a, T: FormModel> Form<'a, T> {
             } = pass;
             let changed = !edits.is_empty();
             let mut report = if changed { self.report(locale.as_ref()) } else { start };
-            self.state.sync(&report, &fields);
+            state.sync(&report, &fields);
             // Enter in a field submits only through a submit control.
             let attempted = control == Some(true) || (submit && control.is_some()) || requested;
             if attempted {
-                // Edits through `FormUi::value` or a render that skipped `FieldCtx::changed` reach the rules here.
+                // Edits through `FormUi::value_mut` reach the rules here.
                 if !changed {
                     report = self.report(locale.as_ref());
-                    self.state.sync(&report, &fields);
+                    state.sync(&report, &fields);
                 }
                 repaint(ui.ctx());
             }
-            let submitted = attempted && self.state.submit(&report, &fields);
+            let submitted = attempted && state.submit(&report, &fields);
             if submitted && !self.pending {
-                self.state.finish_submit(Ok(()));
+                state.finish_submit(Ok(()));
             }
             let first_invalid = (attempted && !submitted)
                 .then(|| report.first_invalid().cloned())
                 .flatten();
-            (inner, submitted, first_invalid, edits, widgets, pending)
+            let (dirty, valid) = (state.is_dirty(), report.is_valid());
+            (
+                inner,
+                submitted,
+                first_invalid,
+                edits,
+                gesture,
+                widgets,
+                pending,
+                dirty,
+                valid,
+            )
         });
-        let (inner, submitted, first_invalid, edits, widgets, pending) = scope.inner;
+        if app.is_none() {
+            memory.store(ui.ctx(), memory_id);
+        }
+        let (inner, submitted, first_invalid, paths, gesture, widgets, pending, dirty, valid) = scope.inner;
+        let edits = paths.iter().filter_map(|e| self.value.decode(e, None)).collect();
         FormResponse {
             response: scope.response,
             inner,
             submitted,
+            dirty,
+            valid,
             first_invalid,
             edits,
+            paths,
+            gesture,
             widgets,
             pending,
         }
     }
 }
+
+impl crate::kit::state::TempState for FormState {}
 
 // Errors shown by a submit appear after the fields and footer drew this pass.
 #[expect(clippy::disallowed_methods, reason = "one pass after a submit attempt")]

@@ -2,7 +2,7 @@ use crate::Material;
 use crate::MaterialExt;
 use crate::Rt;
 use crate::msg;
-use crate::text_inputs::text_field::FieldChrome;
+use crate::text_inputs::text_field::{FieldChrome, WithChrome as _};
 use egui_mineral::kit::{choice::Choice, state::TempState};
 use egui_mineral::select::ItemKey;
 use egui_mineral::semantic::AgentKey;
@@ -155,19 +155,14 @@ impl<'a, K: ItemKey> Combobox<'a, K> {
         } else {
             rt.icons().arrow_drop_down
         };
-        let mut field = TextField::new(self.salt.clone(), self.label.clone(), &mut *self.text)
-            .with_chrome(std::mem::take(&mut self.chrome))
+        TextField::new(self.salt.clone(), self.label.clone(), &mut *self.text)
+            .chrome(std::mem::take(&mut self.chrome))
             .event_filter(text_field::editor_keys(false))
             .trailing_icon(arrow, crate::tr(rt.i18n(), msg::COMBOBOX_TOGGLE))
             .disabled(self.disabled)
-            .with_agent_key(self.key.clone());
-        field.combo = Some(if open {
-            text_field::Combo::Expanded
-        } else {
-            text_field::Combo::Collapsed
-        });
-        field.active_descendant = st.active_id.filter(|_| open);
-        field
+            .agent_key_from(self.key.clone())
+            .expanded(Some(open))
+            .active_descendant(st.active_id.filter(|_| open))
     }
 
     fn rows(&self) -> Vec<ComboItem> {

@@ -508,6 +508,17 @@ mod tests {
     use super::{ModifierKeys as Modifiers, *};
 
     #[test]
+    fn a_focus_move_is_no_form_edit() {
+        use crate::form::FieldInput as _;
+        let before: Selection<u8> = [1, 2].into_iter().collect();
+        let mut after = before.clone();
+        after.set_current(2);
+        assert!(after.same_value(&before));
+        after.toggle(3);
+        assert!(!after.same_value(&before));
+    }
+
+    #[test]
     fn collects_extends_and_iterates() {
         let s: Selection<u8> = [3, 1, 2].into_iter().collect();
         assert_eq!(s.mode(), SelectionMode::Multiple);

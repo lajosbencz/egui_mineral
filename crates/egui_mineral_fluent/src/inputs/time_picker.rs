@@ -9,8 +9,9 @@ use egui_mineral::{
 
 use super::combobox::Combobox;
 use super::field::Validation;
-use super::textbox::{FieldOutput, InputAppearance};
+use super::textbox::InputAppearance;
 use crate::{Fluent, Size, spec::defaults::time_picker as tp};
+use egui_mineral::text::TextFieldOutput;
 
 #[derive(Clone, Debug, Default)]
 struct TimeText {
@@ -112,7 +113,7 @@ impl<'a> TimePicker<'a> {
     }
 
     /// `contentBefore`: icon leading the text.
-    pub fn icon_before(mut self, icon: impl Into<egui_mineral::icon::Icon>) -> Self {
+    pub fn icon(mut self, icon: impl Into<egui_mineral::icon::Icon>) -> Self {
         self.before = Some(icon.into());
         self
     }
@@ -168,11 +169,11 @@ fn parse(text: &str) -> Option<Time> {
 
 impl Composite for TimePicker<'_> {
     type Kit = Fluent;
-    type Output = FieldOutput;
+    type Output = TextFieldOutput;
 
     kit::widget_meta!(salt);
 
-    fn compose(&mut self, ui: &mut MineralUi<'_, Fluent>, constraints: Constraints) -> WidgetResponse<FieldOutput> {
+    fn compose(&mut self, ui: &mut MineralUi<'_, Fluent>, constraints: Constraints) -> WidgetResponse<TextFieldOutput> {
         let rt = ui.rt();
         let ctx = rt.ctx();
         let fmt = rt.i18n().format();
@@ -203,7 +204,7 @@ impl Composite for TimePicker<'_> {
             combo = combo.placeholder(p.clone());
         }
         if let Some(i) = self.before {
-            combo = combo.icon_before(i);
+            combo = combo.icon(i);
         }
         let out = ui.mineral(combo.constrain(constraints));
         let output = *out.output();

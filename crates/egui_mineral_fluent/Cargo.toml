@@ -19,7 +19,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 targets = ["x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"]
 
 [features]
-default = ["icu", "persist-fs", "persist-toml", "bundled-icons", "extras"]
+default = ["icu", "persist-fs", "persist-toml", "bundled-icons", "extras", "view"]
 # Fluent UI System Icons resizable font (1.6 MB); without it use `Fluent::from_icon_fonts`.
 bundled-icons = []
 # `egui_mineral/icu`: ICU4X locale formatting.
@@ -50,6 +50,9 @@ extras = []
 unstable-catalog = []
 # Spec tokens and component defaults as public API. Unstable: outside semver.
 unstable-spec = []
+
+# `view!` form layout templates.
+view = ["egui_mineral/view"]
 
 [dependencies]
 egui_mineral.workspace = true

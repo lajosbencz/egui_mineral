@@ -17,6 +17,7 @@ mod fields;
 mod i18n;
 mod inputs;
 mod navigation;
+mod number_field;
 mod overlays;
 mod pan;
 mod prelude_glob;
@@ -24,6 +25,8 @@ mod response_contract;
 mod route;
 mod selection;
 mod shell;
+mod text_field;
 mod tree_view;
+#[cfg(feature = "view")]
 mod view;
 mod windows;
