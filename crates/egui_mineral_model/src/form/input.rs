@@ -202,6 +202,102 @@ impl<T> Choices<T> {
     {
         self.0.iter().map(|(v, l)| (v.clone(), l.text(i18n))).collect()
     }
+
+    /// Translated labels by [`ChoiceKey`], for pick widgets over any value.
+    pub fn indexed(&self, i18n: &I18n) -> Vec<(ChoiceKey, String)> {
+        self.0
+            .iter()
+            .enumerate()
+            .map(|(i, (_, l))| (ChoiceKey::new(i, l), l.text(i18n)))
+            .collect()
+    }
+
+    /// Position of `value` among the options.
+    pub fn position(&self, value: &T) -> Option<usize>
+    where
+        T: PartialEq,
+    {
+        self.0.iter().position(|(v, _)| v == value)
+    }
+
+    /// Value of the option at `index`.
+    pub fn value(&self, index: usize) -> Option<&T> {
+        self.0.get(index).map(|(v, _)| v)
+    }
+
+    fn key_of(&self, value: &T) -> Option<ChoiceKey>
+    where
+        T: PartialEq,
+    {
+        let i = self.position(value)?;
+        Some(ChoiceKey::new(i, &self.0[i].1))
+    }
+
+    /// `pick` on the [`ChoiceKey`] of `value` among the options ([`Self::indexed`]); a picked key writes its option
+    /// to `value`. A value among no option has a key of no option.
+    pub fn pick_index<R>(&self, value: &mut T, pick: impl FnOnce(&mut ChoiceKey) -> R) -> R
+    where
+        T: Clone + PartialEq,
+    {
+        let before = self.key_of(value).unwrap_or(ChoiceKey {
+            index: usize::MAX,
+            key: Cow::Borrowed(""),
+        });
+        let mut key = before.clone();
+        let r = pick(&mut key);
+        if key != before
+            && let Some(v) = self.value(key.index)
+        {
+            *value = v.clone();
+        }
+        r
+    }
+
+    /// [`Self::pick_index`] for a pick that may hold none.
+    pub fn pick_optional_index<R>(&self, value: &mut Option<T>, pick: impl FnOnce(&mut Option<ChoiceKey>) -> R) -> R
+    where
+        T: Clone + PartialEq,
+    {
+        let before = value.as_ref().and_then(|v| self.key_of(v));
+        let mut key = before.clone();
+        let r = pick(&mut key);
+        if key != before {
+            *value = key.and_then(|k| self.value(k.index)).cloned();
+        }
+        r
+    }
+}
+
+/// Item key of a pick option: ordered by its position; its agent key is its label's message id, the same in every
+/// locale, else its position.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ChoiceKey {
+    index: usize,
+    key: Cow<'static, str>,
+}
+
+impl ChoiceKey {
+    fn new(index: usize, label: &Label) -> Self {
+        let key = match label {
+            Label::Text(_) => index.to_string(),
+            Label::Message(id) | Label::Attribute(id, _) => crate::semantic::KeyedSalt::from(*id).key().to_owned(),
+        };
+        Self {
+            index,
+            key: Cow::Owned(key),
+        }
+    }
+
+    /// Position among the options.
+    pub fn index(&self) -> usize {
+        self.index
+    }
+}
+
+impl crate::semantic::KeySalt for ChoiceKey {
+    fn write_key(&self, out: &mut String) {
+        out.push_str(&self.key);
+    }
 }
 
 /// Options of a number field.

@@ -224,7 +224,7 @@ fn form_renders_declared_fields_and_submits_their_values() {
     h.click("signup-terms-checkbox");
     h.click("signup-role-select");
     h.run();
-    h.click("signup-role-select-dev-option");
+    h.click("signup-role-select-0-option");
     h.run();
     h.click("signup-submit-button");
     let (_, value, submitted) = &h.state().value;
@@ -453,7 +453,7 @@ fn dynamic_form_renders_every_kind_and_submits() {
     assert!(!h.state().value.2, "the blank required name blocks");
     h.click("p-role-select");
     h.run();
-    h.click("p-role-select-dev-option");
+    h.click("p-role-select-0-option");
     set_name(&mut h.state_mut().value.1, "Ann");
     h.run();
     h.click("p-submit-button");
@@ -944,7 +944,7 @@ fn a_required_pick_holds_its_value_and_empty_optional_text_is_none() {
     assert_eq!(h.state().value.1.nick.as_deref(), Some("ann"));
     h.click("p-role-select");
     h.run();
-    h.click("p-role-select-dev-option");
+    h.click("p-role-select-0-option");
     h.run();
     assert_eq!(h.state().value.1.role, Role::Dev);
 }
@@ -1028,4 +1028,36 @@ fn list_items_reorder_by_drag_and_lists_take_whole_and_added_items() {
     h.run();
     assert!(h.state().value.1.steps.is_empty());
     assert!(h.state().value.2.contains(&RecipeEdit::Steps(ListEdit::Replaced)));
+}
+
+mod foreign {
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub(crate) enum Align {
+        #[default]
+        Start,
+        End,
+    }
+}
+
+#[derive(Default, egui_mineral::form::Form)]
+struct Layout {
+    #[form(label = "Align", choices = [
+        (foreign::Align::Start, egui_mineral::form::Label::Message("align-start")),
+        (foreign::Align::End, egui_mineral::form::Label::Message("align-end")),
+    ])]
+    align: foreign::Align,
+}
+
+#[test]
+fn a_value_with_no_mineral_impls_is_a_pick_keyed_by_its_label_ids() {
+    use egui_mineral_material::text_inputs::FormExt;
+    let mut h = harness(SCREEN, Layout::default(), |ui, l| {
+        egui_mineral::form::Form::new("f", l).show_all(ui);
+    });
+    h.run();
+    h.click("f-align-select");
+    h.run();
+    h.click("f-align-select-align-end-option");
+    h.run();
+    assert_eq!(h.state().value.align, foreign::Align::End);
 }

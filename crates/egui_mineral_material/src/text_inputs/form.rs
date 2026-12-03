@@ -302,59 +302,65 @@ impl FieldWidget<kind::Switch, bool> for Material {
 }
 
 // The value always holds a choice; mixed shows it.
-impl<K: ItemKey + FieldValue> FieldWidget<kind::Pick, K> for Material {
+impl<V: FieldValue> FieldWidget<kind::Pick, V> for Material {
     type Props = ();
 
-    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, K, kind::Pick>, (): &()) -> egui::Response {
+    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, V, kind::Pick>, (): &()) -> egui::Response {
         let (error, label) = decor(ui, f);
         let visible = own_label(f);
-        let items = f.spec().options().localized(ui.i18n());
+        let choices = f.spec().options();
+        let items = choices.indexed(ui.i18n());
         let supporting = f.supporting();
         let (salt, disabled, current) = (f.salt(), f.disabled(), f.value().clone());
         f.edit(
             move || current,
-            |picked| {
-                let mut select = Select::new(salt, label, picked)
-                    .label_visible(visible)
-                    .items(items)
-                    .disabled(disabled)
-                    .maybe_error(error);
-                if let Some(h) = supporting {
-                    select = select.supporting(h);
-                }
-                let r = ui.mineral(select);
-                (r.response().clone(), Interaction::pick(r.response()))
+            |value| {
+                choices.pick_index(value, |picked| {
+                    let mut select = Select::new(salt, label, picked)
+                        .label_visible(visible)
+                        .items(items)
+                        .disabled(disabled)
+                        .maybe_error(error);
+                    if let Some(h) = supporting {
+                        select = select.supporting(h);
+                    }
+                    let r = ui.mineral(select);
+                    (r.response().clone(), Interaction::pick(r.response()))
+                })
             },
         )
     }
 }
 
-impl<K: ItemKey + FieldValue> FieldWidget<kind::OptionalPick, Option<K>> for Material {
+impl<V: FieldValue> FieldWidget<kind::OptionalPick, Option<V>> for Material {
     type Props = ();
 
     fn show(
         ui: &mut MineralUi<'_, Self>,
-        f: &mut FieldCtx<'_, Option<K>, kind::OptionalPick>,
+        f: &mut FieldCtx<'_, Option<V>, kind::OptionalPick>,
         (): &(),
     ) -> egui::Response {
         let (error, label) = decor(ui, f);
         let visible = own_label(f);
-        let items = f.spec().options().localized(ui.i18n());
+        let choices = f.spec().options();
+        let items = choices.indexed(ui.i18n());
         let supporting = f.supporting();
         let (salt, disabled) = (f.salt(), f.disabled());
         f.edit(
             || None,
-            |picked| {
-                let mut select = Select::optional(salt, label, picked)
-                    .label_visible(visible)
-                    .items(items)
-                    .disabled(disabled)
-                    .maybe_error(error);
-                if let Some(h) = supporting {
-                    select = select.supporting(h);
-                }
-                let r = ui.mineral(select);
-                (r.response().clone(), Interaction::pick(r.response()))
+            |value| {
+                choices.pick_optional_index(value, |picked| {
+                    let mut select = Select::optional(salt, label, picked)
+                        .label_visible(visible)
+                        .items(items)
+                        .disabled(disabled)
+                        .maybe_error(error);
+                    if let Some(h) = supporting {
+                        select = select.supporting(h);
+                    }
+                    let r = ui.mineral(select);
+                    (r.response().clone(), Interaction::pick(r.response()))
+                })
             },
         )
     }

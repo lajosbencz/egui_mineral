@@ -320,54 +320,60 @@ impl FieldWidget<kind::Switch, bool> for Fluent {
 }
 
 // The value always holds a choice; mixed shows it.
-impl<K: ItemKey + FieldValue> FieldWidget<kind::Pick, K> for Fluent {
+impl<V: FieldValue> FieldWidget<kind::Pick, V> for Fluent {
     type Props = ();
 
-    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, K, kind::Pick>, (): &()) -> egui::Response {
+    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, V, kind::Pick>, (): &()) -> egui::Response {
         let label = f.label();
-        let items = f.spec().options().localized(ui.i18n());
+        let choices = f.spec().options();
+        let items = choices.indexed(ui.i18n());
         let current = f.value().clone();
         picked(
             ui,
             f,
             true,
             move || current,
-            |ui, salt, picked, cx| {
-                ui.mineral(
-                    Dropdown::new(salt, label, picked)
-                        .items(items)
-                        .disabled(cx.disabled)
-                        .validation(cx.validation),
-                )
-                .into_response()
+            |ui, salt, value, cx| {
+                choices.pick_index(value, |picked| {
+                    ui.mineral(
+                        Dropdown::new(salt, label, picked)
+                            .items(items)
+                            .disabled(cx.disabled)
+                            .validation(cx.validation),
+                    )
+                    .into_response()
+                })
             },
         )
     }
 }
 
-impl<K: ItemKey + FieldValue> FieldWidget<kind::OptionalPick, Option<K>> for Fluent {
+impl<V: FieldValue> FieldWidget<kind::OptionalPick, Option<V>> for Fluent {
     type Props = ();
 
     fn show(
         ui: &mut MineralUi<'_, Self>,
-        f: &mut FieldCtx<'_, Option<K>, kind::OptionalPick>,
+        f: &mut FieldCtx<'_, Option<V>, kind::OptionalPick>,
         (): &(),
     ) -> egui::Response {
         let label = f.label();
-        let items = f.spec().options().localized(ui.i18n());
+        let choices = f.spec().options();
+        let items = choices.indexed(ui.i18n());
         picked(
             ui,
             f,
             true,
             || None,
-            |ui, salt, picked, cx| {
-                ui.mineral(
-                    Dropdown::optional(salt, label, picked)
-                        .items(items)
-                        .disabled(cx.disabled)
-                        .validation(cx.validation),
-                )
-                .into_response()
+            |ui, salt, value, cx| {
+                choices.pick_optional_index(value, |picked| {
+                    ui.mineral(
+                        Dropdown::optional(salt, label, picked)
+                            .items(items)
+                            .disabled(cx.disabled)
+                            .validation(cx.validation),
+                    )
+                    .into_response()
+                })
             },
         )
     }
