@@ -509,13 +509,13 @@ mod tests {
 
     #[test]
     fn a_focus_move_is_no_form_edit() {
-        use crate::form::FieldInput as _;
+        use crate::form::{FieldKind, kind::MultiPick};
         let before: Selection<u8> = [1, 2].into_iter().collect();
         let mut after = before.clone();
         after.set_current(2);
-        assert!(after.same_value(&before));
+        assert!(<MultiPick as FieldKind<_>>::same(&after, &before));
         after.toggle(3);
-        assert!(!after.same_value(&before));
+        assert!(!<MultiPick as FieldKind<_>>::same(&after, &before));
     }
 
     #[test]

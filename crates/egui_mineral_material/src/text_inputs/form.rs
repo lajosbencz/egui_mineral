@@ -3,7 +3,7 @@ use crate::MaterialExt;
 use crate::msg;
 use egui_mineral::date::Date;
 use egui_mineral::form::{
-    Action, FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi,
+    Action, FieldCtx, FieldKind, FieldValue, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi,
     Interaction, LabelSlot, ListAction, ListControl, SubmitControl, kind,
 };
 use egui_mineral::i18n::DirectionExt as _;
@@ -302,7 +302,7 @@ impl FieldWidget<kind::Switch, bool> for Material {
 }
 
 // The value always holds a choice; mixed shows it.
-impl<K: ItemKey + FieldInput> FieldWidget<kind::Pick, K> for Material {
+impl<K: ItemKey + FieldValue> FieldWidget<kind::Pick, K> for Material {
     type Props = ();
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, K, kind::Pick>, (): &()) -> egui::Response {
@@ -329,10 +329,7 @@ impl<K: ItemKey + FieldInput> FieldWidget<kind::Pick, K> for Material {
     }
 }
 
-impl<K: ItemKey + FieldInput> FieldWidget<kind::OptionalPick, Option<K>> for Material
-where
-    Option<K>: FieldInput,
-{
+impl<K: ItemKey + FieldValue> FieldWidget<kind::OptionalPick, Option<K>> for Material {
     type Props = ();
 
     fn show(
@@ -429,7 +426,7 @@ impl FieldWidget<kind::Date, Date> for Material {
 }
 
 // MD3 sliders have no error or mixed state: the error or help text goes below. Without a range it spans `N`.
-impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Material {
+impl<N: Numeric + FieldValue> FieldWidget<kind::Slider, N> for Material {
     type Props = ();
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, N, kind::Slider>, (): &()) -> egui::Response {
@@ -458,7 +455,7 @@ struct Dress<'a> {
 }
 
 impl<'a> Dress<'a> {
-    fn of<V: FieldInput, Kd: FieldKind<V>>(f: &FieldCtx<'a, V, Kd>, error: Option<String>) -> Self {
+    fn of<V: FieldValue, Kd: FieldKind<V>>(f: &FieldCtx<'a, V, Kd>, error: Option<String>) -> Self {
         Self {
             error,
             visible: own_label(f),
@@ -531,12 +528,12 @@ pub(crate) fn heading(ui: &mut MineralUi<'_, Material>, key: StableId, title: &s
 }
 
 // Material has no horizontal field layout: a label column falls back to the field's own label.
-fn own_label<V: FieldInput, Kd: FieldKind<V>>(f: &FieldCtx<'_, V, Kd>) -> bool {
+fn own_label<V: FieldValue, Kd: FieldKind<V>>(f: &FieldCtx<'_, V, Kd>) -> bool {
     f.label_slot() != LabelSlot::External
 }
 
 // Shown error text and the label, starred when required.
-fn decor<V: FieldInput, Kd: FieldKind<V>>(
+fn decor<V: FieldValue, Kd: FieldKind<V>>(
     ui: &MineralUi<'_, Material>,
     f: &FieldCtx<'_, V, Kd>,
 ) -> (Option<String>, String) {

@@ -1,6 +1,6 @@
 use egui_mineral::date::Date;
 use egui_mineral::form::{
-    Action, FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi,
+    Action, FieldCtx, FieldKind, FieldValue, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi,
     Interaction, LabelSlot, ListAction, ListControl, SubmitControl, kind,
 };
 use egui_mineral::i18n::DirectionExt as _;
@@ -320,7 +320,7 @@ impl FieldWidget<kind::Switch, bool> for Fluent {
 }
 
 // The value always holds a choice; mixed shows it.
-impl<K: ItemKey + FieldInput> FieldWidget<kind::Pick, K> for Fluent {
+impl<K: ItemKey + FieldValue> FieldWidget<kind::Pick, K> for Fluent {
     type Props = ();
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, K, kind::Pick>, (): &()) -> egui::Response {
@@ -345,10 +345,7 @@ impl<K: ItemKey + FieldInput> FieldWidget<kind::Pick, K> for Fluent {
     }
 }
 
-impl<K: ItemKey + FieldInput> FieldWidget<kind::OptionalPick, Option<K>> for Fluent
-where
-    Option<K>: FieldInput,
-{
+impl<K: ItemKey + FieldValue> FieldWidget<kind::OptionalPick, Option<K>> for Fluent {
     type Props = ();
 
     fn show(
@@ -451,7 +448,7 @@ impl FieldWidget<kind::Date, Date> for Fluent {
 }
 
 // No mixed state: mixed shows the bound value.
-impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Fluent {
+impl<N: Numeric + FieldValue> FieldWidget<kind::Slider, N> for Fluent {
     type Props = ();
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, N, kind::Slider>, (): &()) -> egui::Response {
@@ -475,7 +472,7 @@ impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Fluent {
 }
 
 // `control` in a `Field` with the label, hint and error; while mixed it edits `blank()`.
-fn wrapped<V: FieldInput, Kd: FieldKind<V>>(
+fn wrapped<V: FieldValue, Kd: FieldKind<V>>(
     ui: &mut MineralUi<'_, Fluent>,
     f: &mut FieldCtx<'_, V, Kd>,
     labeled: bool,
@@ -502,7 +499,7 @@ fn wrapped<V: FieldInput, Kd: FieldKind<V>>(
 }
 
 // `wrapped` for a control whose change commits the field, as a pick.
-fn picked<V: FieldInput, Kd: FieldKind<V>>(
+fn picked<V: FieldValue, Kd: FieldKind<V>>(
     ui: &mut MineralUi<'_, Fluent>,
     f: &mut FieldCtx<'_, V, Kd>,
     labeled: bool,

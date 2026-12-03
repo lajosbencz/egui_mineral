@@ -1,4 +1,4 @@
-use super::{FieldInput, FieldKey, FieldKind, FormModel, KeyName, Label, ListKey, NestedKey, VariantKey};
+use super::{FieldKey, FieldKind, FieldValue, FormModel, KeyName, Label, ListKey, NestedKey, VariantKey};
 
 /// Walks the declared fields of a form value by index, for a visitor `V`: a UI placing them, a headless pass
 /// listing labels. `#[derive(Form)]` implements it for every `V` that visits each field's key.
@@ -18,7 +18,7 @@ pub trait VisitFields<V>: FormModel {
 }
 
 /// Visitor of leaf fields `V` of `T` shown as kind `Kd`.
-pub trait VisitField<T: FormModel, V: FieldInput, Kd: FieldKind<V>> {
+pub trait VisitField<T: FormModel, V: FieldValue, Kd: FieldKind<V>> {
     /// Visits the field `key`.
     fn visit_field(&mut self, key: FieldKey<T, V, Kd>);
 }

@@ -1,6 +1,6 @@
 use super::{NumberChrome, NumberField};
 use crate::{
-    form::{FieldCtx, FieldInput, Interaction, LabelSlot, kind},
+    form::{FieldCtx, FieldInput, FieldValue, Interaction, LabelSlot, kind},
     range::Numeric,
     text::TextProps,
     widget::MineralUi,
@@ -8,7 +8,7 @@ use crate::{
 
 // A step or committed text commits the field; mixed shows blank with a "Mixed" placeholder. Typed text buffers
 // with the spec's `commit_on_submit` or the kit's default.
-fn number<K: NumberChrome, N: Numeric + FieldInput>(
+fn number<K: NumberChrome, N: Numeric + FieldValue>(
     ui: &mut MineralUi<'_, K>,
     f: &mut FieldCtx<'_, N, kind::Number>,
     props: &TextProps,
@@ -94,7 +94,7 @@ struct Dress<'a> {
 }
 
 impl<'a> Dress<'a> {
-    fn of<K: NumberChrome, N: Numeric + FieldInput, V: FieldInput>(
+    fn of<K: NumberChrome, N: Numeric + FieldValue, V: FieldValue>(
         ui: &MineralUi<'_, K>,
         f: &FieldCtx<'a, V, kind::Number>,
         props: &TextProps,

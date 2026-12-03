@@ -2,7 +2,7 @@
 
 use egui_mineral_model::{
     form::{
-        FieldInput, FieldKey, FieldKind, Form, FormContext, FormModel, KeyName, Label, ListKey, NestedKey, VariantKey,
+        FieldKey, FieldKind, FieldValue, Form, FormContext, FormModel, KeyName, Label, ListKey, NestedKey, VariantKey,
         VisitField, VisitFields, VisitList, VisitNested, VisitSection, VisitVariant,
     },
     i18n::{Args, AsciiFormat, I18n, Locale, Localizer, locale},
@@ -50,7 +50,7 @@ struct Texts<'a, T> {
     out: Vec<(String, Option<String>)>,
 }
 
-impl<T: FormModel<Context = ()>, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for Texts<'_, T> {
+impl<T: FormModel<Context = ()>, V: FieldValue, Kd: FieldKind<V>> VisitField<T, V, Kd> for Texts<'_, T> {
     fn visit_field(&mut self, key: FieldKey<T, V, Kd>) {
         let spec = key.spec(self.value, &());
         let help = spec.supporting_label().and_then(|l| l.optional(self.i18n));
@@ -317,4 +317,31 @@ fn choices_translate_their_labels_in_order() {
         choices.localized(&i18n),
         vec![(2, "Departure".to_owned()), (1, "Plain".to_owned())]
     );
+}
+
+mod foreign {
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub(crate) enum Align {
+        #[default]
+        Start,
+        End,
+    }
+}
+
+#[derive(Default, Form)]
+struct Layout {
+    #[form(choices = [(foreign::Align::Start, "Start"), (foreign::Align::End, "End")])]
+    align: foreign::Align,
+    #[form(required, choices = [(foreign::Align::Start, "Start"), (foreign::Align::End, "End")])]
+    anchor: Option<foreign::Align>,
+}
+
+#[test]
+fn a_type_without_form_impls_is_a_pick_and_its_option_can_be_required() {
+    let mut layout = Layout::default();
+    let report = layout.report(&AsciiFormat::default());
+    assert!(report.error(Layout::KEYS.anchor).is_some(), "None is blank");
+    assert_eq!(Layout::KEYS.align.spec(&layout, &()).options().items().len(), 2);
+    layout.anchor = Some(foreign::Align::End);
+    assert!(layout.report(&AsciiFormat::default()).is_valid());
 }

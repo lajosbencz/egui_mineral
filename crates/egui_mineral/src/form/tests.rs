@@ -17,7 +17,7 @@ fn shown() -> Vec<(String, String, bool)> {
     SHOWN.with_borrow_mut(std::mem::take)
 }
 
-fn record<V: FieldInput, Kd: FieldKind<V>>(
+fn record<V: FieldValue, Kd: FieldKind<V>>(
     ui: &mut MineralUi<'_, TestKit>,
     f: &mut FieldCtx<'_, V, Kd>,
 ) -> egui::Response {
@@ -25,7 +25,7 @@ fn record<V: FieldInput, Kd: FieldKind<V>>(
     ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
 }
 
-impl<V: FieldInput, Kd: FieldKind<V>> FieldWidget<Kd, V> for TestKit {
+impl<V: FieldValue, Kd: FieldKind<V>> FieldWidget<Kd, V> for TestKit {
     type Props = ();
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, V, Kd>, (): &()) -> egui::Response {

@@ -1,10 +1,10 @@
-use super::{Choices, FieldInput, FieldKind, Label, NumberOptions, TextOptions, ValidateOn};
+use super::{Choices, FieldKind, FieldValue, Label, NumberOptions, TextOptions, ValidateOn};
 use crate::range::{RangeModel, ScrubRate};
 
 /// Presentation of one field of type `V` shown as kind `Kd`: label, help text, when its shown error updates, and the
 /// options of its kind. Its rules live on the [`FormModel`](super::FormModel).
 #[must_use]
-pub struct FieldSpec<V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kind> {
+pub struct FieldSpec<V: FieldValue, Kd: FieldKind<V> = <V as super::FieldInput>::Kind> {
     label: Label,
     supporting: Option<Label>,
     validate_on: ValidateOn,
@@ -13,7 +13,7 @@ pub struct FieldSpec<V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kind> 
     options: Kd::Options,
 }
 
-impl<V: FieldInput, Kd: FieldKind<V>> Clone for FieldSpec<V, Kd>
+impl<V: FieldValue, Kd: FieldKind<V>> Clone for FieldSpec<V, Kd>
 where
     Kd::Options: Clone,
 {
@@ -29,7 +29,7 @@ where
     }
 }
 
-impl<V: FieldInput, Kd: FieldKind<V>> std::fmt::Debug for FieldSpec<V, Kd>
+impl<V: FieldValue, Kd: FieldKind<V>> std::fmt::Debug for FieldSpec<V, Kd>
 where
     Kd::Options: std::fmt::Debug,
 {
@@ -45,7 +45,7 @@ where
     }
 }
 
-impl<V: FieldInput, Kd: FieldKind<V>> FieldSpec<V, Kd> {
+impl<V: FieldValue, Kd: FieldKind<V>> FieldSpec<V, Kd> {
     /// `label` is the visible, accessible name.
     pub fn new(label: impl Into<Label>) -> Self {
         Self {
@@ -120,7 +120,7 @@ impl<V: FieldInput, Kd: FieldKind<V>> FieldSpec<V, Kd> {
     }
 }
 
-impl<V: FieldInput, Kd: FieldKind<V, Options = TextOptions>> FieldSpec<V, Kd> {
+impl<V: FieldValue, Kd: FieldKind<V, Options = TextOptions>> FieldSpec<V, Kd> {
     /// Masked input (passwords); default `false`.
     pub fn masked(mut self, masked: bool) -> Self {
         self.options.masked = masked;
@@ -140,7 +140,7 @@ impl<V: FieldInput, Kd: FieldKind<V, Options = TextOptions>> FieldSpec<V, Kd> {
     }
 }
 
-impl<V: FieldInput, T, Kd: FieldKind<V, Options = Choices<T>>> FieldSpec<V, Kd> {
+impl<V: FieldValue, T, Kd: FieldKind<V, Options = Choices<T>>> FieldSpec<V, Kd> {
     /// `(value, label)` options in display order.
     pub fn choices<L: Into<Label>>(mut self, items: impl IntoIterator<Item = (T, L)>) -> Self {
         self.options = items.into_iter().collect();
@@ -148,7 +148,7 @@ impl<V: FieldInput, T, Kd: FieldKind<V, Options = Choices<T>>> FieldSpec<V, Kd> 
     }
 }
 
-impl<V: FieldInput, Kd: FieldKind<V, Options = NumberOptions>> FieldSpec<V, Kd> {
+impl<V: FieldValue, Kd: FieldKind<V, Options = NumberOptions>> FieldSpec<V, Kd> {
     /// Bounds, scale and step of the number.
     pub fn range(mut self, range: impl Into<RangeModel>) -> Self {
         self.options.range = Some(range.into());

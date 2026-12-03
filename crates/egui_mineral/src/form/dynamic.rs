@@ -3,22 +3,22 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
 use super::{
-    Blank, FieldCheck, FieldCtx, FieldInput, FieldKind, FieldPath, FieldSpec, FormEdit, FormFields, FormModel, FormUi,
-    Validation, Validator, kind,
+    Blank, FieldCheck, FieldCtx, FieldInput, FieldKind, FieldPath, FieldSpec, FieldValue, FormEdit, FormFields,
+    FormModel, FormUi, Validation, Validator, kind,
 };
 use crate::{date::Date, i18n::LocaleFormat, select::Selection, widget::MineralUi};
 
 /// Field of kind `Kd` over value `V` described at runtime: the static form's [`FieldSpec`], its initial value and
 /// its rules. Built by the per-kind constructors ([`Self::text`], [`Self::switch`], ...).
 #[must_use]
-pub struct DynCell<V: FieldInput, Kd: FieldKind<V>> {
+pub struct DynCell<V: FieldValue, Kd: FieldKind<V>> {
     spec: FieldSpec<V, Kd>,
     initial: V,
     required: Option<fn(&mut FieldCheck<'_, V>)>,
     checks: Vec<Arc<dyn Validator<V>>>,
 }
 
-impl<V: FieldInput, Kd: FieldKind<V>> Clone for DynCell<V, Kd>
+impl<V: FieldValue, Kd: FieldKind<V>> Clone for DynCell<V, Kd>
 where
     Kd::Options: Clone,
 {
@@ -32,7 +32,7 @@ where
     }
 }
 
-impl<V: FieldInput + fmt::Debug, Kd: FieldKind<V>> fmt::Debug for DynCell<V, Kd> {
+impl<V: FieldValue + fmt::Debug, Kd: FieldKind<V>> fmt::Debug for DynCell<V, Kd> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("DynCell")
             .field("initial", &self.initial)
@@ -40,7 +40,7 @@ impl<V: FieldInput + fmt::Debug, Kd: FieldKind<V>> fmt::Debug for DynCell<V, Kd>
     }
 }
 
-impl<V: FieldInput, Kd: FieldKind<V>> DynCell<V, Kd> {
+impl<V: FieldValue, Kd: FieldKind<V>> DynCell<V, Kd> {
     fn of(spec: FieldSpec<V, Kd>, initial: V) -> Self {
         Self {
             spec,
@@ -73,7 +73,7 @@ impl<V: FieldInput, Kd: FieldKind<V>> DynCell<V, Kd> {
     }
 
     fn validate(&self, v: &mut Validation<'_, DynForm<'_>>, key: &str, value: &V) {
-        let mut c = v.field_named(key, value);
+        let mut c = v.field_named::<Kd, _>(key, value);
         if let Some(required) = self.required {
             required(&mut c);
         }

@@ -2,7 +2,7 @@ use std::{collections::HashSet, fmt, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Blank, FieldInput, FieldKind, FieldSpec, FormEdit, Required, ValidationError, Validator};
+use super::{Blank, FieldInput, FieldKind, FieldSpec, FieldValue, FormEdit, Required, ValidationError, Validator};
 use crate::{
     i18n::LocaleFormat,
     semantic::{KeyedSalt, Salt},
@@ -14,7 +14,7 @@ use crate::{
 ///
 /// Conditions and specs come in two forms: on the form value (`show_if`, `spec_with`), or on the value and the
 /// form's [`FormModel::Context`] (`show_if_in_context`, `spec_in_context`).
-pub struct FieldKey<T: FormModel, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kind> {
+pub struct FieldKey<T: FormModel, V: FieldValue, Kd: FieldKind<V> = <V as FieldInput>::Kind> {
     name: &'static str,
     index: usize,
     get: fn(&T) -> &V,
@@ -93,7 +93,7 @@ pub struct ListKey<T: FormModel, U: FormModel> {
     key: Option<fn(&U) -> Salt>,
 }
 
-impl<T: FormModel, V: FieldInput, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
+impl<T: FormModel, V: FieldValue, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
     /// `name` keys the field (salt and agent key part) and labels it until [`Self::spec_with`]; `index` is its
     /// declaration order, the index [`VisitFields::visit_index`](super::VisitFields::visit_index) hands it out at.
     pub const fn new(name: &'static str, index: usize, get: fn(&T) -> &V, get_mut: fn(&mut T) -> &mut V) -> Self {
@@ -365,7 +365,7 @@ macro_rules! key_common {
     };
 }
 
-key_common!(FieldKey<T, V: FieldInput, Kd: FieldKind<V>>);
+key_common!(FieldKey<T, V: FieldValue, Kd: FieldKind<V>>);
 key_common!(NestedKey<T, U: FormModel>);
 key_common!(ListKey<T, U: FormModel>);
 key_common!(VariantKey<T, U: FormModel>);
@@ -652,14 +652,16 @@ impl<'a, T: FormModel> Validation<'a, T> {
 
     /// Checks of field `key`; an unchecked field still counts as part of the form, a hidden one
     /// ([`FieldKey::show_if`]) does not and skips its checks.
-    pub fn field<V: FieldInput, Kd: FieldKind<V>>(&mut self, key: FieldKey<T, V, Kd>) -> FieldCheck<'_, V> {
+    pub fn field<V: FieldValue, Kd: FieldKind<V>>(&mut self, key: FieldKey<T, V, Kd>) -> FieldCheck<'_, V> {
         let path = self.path(key);
         let visible = key.is_visible(self.value, self.context);
         if visible {
             self.report.check(&path);
         }
+        let value = key.get(self.value);
         FieldCheck {
-            value: key.get(self.value),
+            value,
+            blank: Kd::is_blank(value),
             report: self.report,
             locale: self.locale,
             path,
@@ -668,12 +670,17 @@ impl<'a, T: FormModel> Validation<'a, T> {
         }
     }
 
-    /// Checks of the field `name` holding `value`, for fields named at runtime.
-    pub fn field_named<'v, V: FieldInput>(&'v mut self, name: &str, value: &'v V) -> FieldCheck<'v, V> {
+    /// Checks of the field `name` holding `value` of kind `Kd`, for fields named at runtime.
+    pub fn field_named<'v, Kd: FieldKind<V>, V: FieldValue>(
+        &'v mut self,
+        name: &str,
+        value: &'v V,
+    ) -> FieldCheck<'v, V> {
         let path = FieldPath::under(self.prefix, name);
         self.report.check(&path);
         FieldCheck {
             value,
+            blank: Kd::is_blank(value),
             report: self.report,
             locale: self.locale,
             path,
@@ -756,6 +763,7 @@ impl<'a, T: FormModel> Validation<'a, T> {
 /// Checks of one field; the first failing check sets its error. Optional blank values skip [`Self::check`].
 pub struct FieldCheck<'v, V> {
     value: &'v V,
+    blank: bool,
     report: &'v mut Report,
     locale: &'v dyn LocaleFormat,
     path: FieldPath,
@@ -765,14 +773,14 @@ pub struct FieldCheck<'v, V> {
 
 crate::opaque_debug!(FieldCheck<'_, V>);
 
-impl<V: FieldInput> FieldCheck<'_, V> {
+impl<V: FieldValue> FieldCheck<'_, V> {
     /// Runs `validator` unless blank or failed already.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "validators are built inline: `.check(MinLength(3))`"
     )]
     pub fn check(&mut self, validator: impl Validator<V>) -> &mut Self {
-        if !self.value.is_blank() {
+        if !self.blank {
             self.run(&validator);
         }
         self

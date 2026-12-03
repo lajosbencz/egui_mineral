@@ -2,9 +2,9 @@ use std::fmt;
 
 use super::{
     Cell, Column, Container, EditGesture, FieldId, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState,
-    FormEdit, FormKeys, FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey, NestedKey,
-    Placement, Report, Row, ValidateOn, ValidationError, VariantKey, VisitField, VisitFields, VisitList, VisitNested,
-    VisitSection, VisitVariant,
+    FieldValue, FormEdit, FormKeys, FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey,
+    NestedKey, Placement, Report, Row, ValidateOn, ValidationError, VariantKey, VisitField, VisitFields, VisitList,
+    VisitNested, VisitSection, VisitVariant,
 };
 use crate::{
     i18n::DirectionExt as _,
@@ -14,7 +14,7 @@ use crate::{
 
 /// Per-field handle for stylekit widgets: the bound value, its spec with resolved texts, and edit, blur and Enter
 /// reports.
-pub struct FieldCtx<'a, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kind> {
+pub struct FieldCtx<'a, V: FieldValue, Kd: FieldKind<V> = <V as FieldInput>::Kind> {
     salt: KeyedSalt,
     spec: &'a FieldSpec<V, Kd>,
     label: &'a str,
@@ -35,13 +35,13 @@ pub struct FieldCtx<'a, V: FieldInput, Kd: FieldKind<V> = <V as FieldInput>::Kin
     group_disabled: bool,
 }
 
-impl<V: FieldInput, Kd: FieldKind<V>> std::fmt::Debug for FieldCtx<'_, V, Kd> {
+impl<V: FieldValue, Kd: FieldKind<V>> std::fmt::Debug for FieldCtx<'_, V, Kd> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("FieldCtx").finish_non_exhaustive()
     }
 }
 
-impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
+impl<'a, V: FieldValue, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
     /// Widget salt of the field: the form salt joined with the field path, and the occurrence `n` from the second
     /// placement of the field in one pass on.
     pub fn salt(&self) -> KeyedSalt {
@@ -95,7 +95,7 @@ impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
     }
 
     /// `render` on the bound value, or on `blank()` while [`Self::mixed`] so the input shows no value; a changed
-    /// `blank()` becomes the bound value. The form sees a change itself ([`FieldInput::same_value`]): it marks the
+    /// `blank()` becomes the bound value. The form sees a change itself ([`FieldKind::same`]): it marks the
     /// field dirty, drops a server error the edit answers and updates the shown error under
     /// [`ValidateOn::Change`]; a shown rule error follows the rules under every mode. `render` returns what else
     /// the input did, an [`Interaction`].
@@ -104,7 +104,7 @@ impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
             let before = blank();
             let mut stand_in = before.clone();
             let (r, edit) = render(&mut stand_in);
-            let changed = !stand_in.same_value(&before);
+            let changed = !Kd::same(&stand_in, &before);
             if changed {
                 *self.value = stand_in;
             }
@@ -112,7 +112,7 @@ impl<'a, V: FieldInput, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
         } else {
             let before = self.value.clone();
             let (r, edit) = render(self.value);
-            (r, edit, !self.value.same_value(&before))
+            (r, edit, !Kd::same(self.value, &before))
         };
         if changed {
             self.state.edited();
@@ -211,7 +211,7 @@ impl Interaction {
 }
 
 /// Stylekit widget of kind `Kd` for value `V`, implemented on the stylekit for each pair it renders.
-pub trait FieldWidget<Kd: FieldKind<V>, V: FieldInput>: Sized {
+pub trait FieldWidget<Kd: FieldKind<V>, V: FieldValue>: Sized {
     /// Options of one placement of the field, e.g. an icon, set with [`FormUi::show_with`]; `()` for none.
     type Props: Default;
 
@@ -226,7 +226,7 @@ pub trait FieldWidget<Kd: FieldKind<V>, V: FieldInput>: Sized {
 }
 
 /// [`FieldWidget::show`] with default props, e.g. a [`DynTable`](super::DynTable) entry.
-pub fn show_field<K: FieldWidget<Kd, V>, Kd: FieldKind<V>, V: FieldInput>(
+pub fn show_field<K: FieldWidget<Kd, V>, Kd: FieldKind<V>, V: FieldValue>(
     ui: &mut MineralUi<'_, K>,
     field: &mut FieldCtx<'_, V, Kd>,
 ) -> egui::Response {
@@ -818,7 +818,7 @@ pub trait SetKey<T: FormModel> {
     fn set_on<K>(self, f: &mut FormUi<'_, '_, K, T>, value: Self::Value);
 }
 
-impl<T: FormModel, V: FieldInput, Kd: FieldKind<V>> SetKey<T> for FieldKey<T, V, Kd> {
+impl<T: FormModel, V: FieldValue, Kd: FieldKind<V>> SetKey<T> for FieldKey<T, V, Kd> {
     type Value = V;
 
     fn set_on<K>(self, f: &mut FormUi<'_, '_, K, T>, value: V) {
@@ -870,7 +870,7 @@ where
     }
 }
 
-impl<K: FieldWidget<Kd, V>, T: FormModel, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd>
+impl<K: FieldWidget<Kd, V>, T: FormModel, V: FieldValue, Kd: FieldKind<V>> VisitField<T, V, Kd>
     for FormUi<'_, '_, K, T>
 {
     fn visit_field(&mut self, key: FieldKey<T, V, Kd>) {
@@ -1125,7 +1125,7 @@ impl<'a, K> Pass<'a, K> {
         ui.interact(egui::Rect::NOTHING, id, egui::Sense::hover())
     }
 
-    pub(super) fn field<V: FieldInput, Kd: FieldKind<V>>(
+    pub(super) fn field<V: FieldValue, Kd: FieldKind<V>>(
         &mut self,
         ui: &mut MineralUi<'_, K>,
         path: &FieldPath,
@@ -1322,7 +1322,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     }
 
     /// Field `key` in the kit widget of its kind.
-    pub fn show<V: FieldInput, Kd: FieldKind<V>>(&mut self, key: FieldKey<T, V, Kd>) -> egui::Response
+    pub fn show<V: FieldValue, Kd: FieldKind<V>>(&mut self, key: FieldKey<T, V, Kd>) -> egui::Response
     where
         K: FieldWidget<Kd, V>,
     {
@@ -1330,7 +1330,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     }
 
     /// Field `key` in the kit widget of its kind, dressed by the props `props` sets, e.g. `|p| p.icon(..)`.
-    pub fn show_with<V: FieldInput, Kd: FieldKind<V>>(
+    pub fn show_with<V: FieldValue, Kd: FieldKind<V>>(
         &mut self,
         key: FieldKey<T, V, Kd>,
         props: impl FnOnce(<K as FieldWidget<Kd, V>>::Props) -> <K as FieldWidget<Kd, V>>::Props,
@@ -1344,7 +1344,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
 
     /// Writes `value` to field `key` as a user edit, e.g. from a button: marks it dirty, updates its shown error as
     /// an edit does and reports it in [`FormResponse::edits`](super::FormResponse::edits).
-    pub fn set<V: FieldInput, Kd: FieldKind<V>>(&mut self, key: FieldKey<T, V, Kd>, value: V) {
+    pub fn set<V: FieldValue, Kd: FieldKind<V>>(&mut self, key: FieldKey<T, V, Kd>, value: V) {
         let path = self.path(key);
         let on_change = key.spec(self.value, self.context).validates_on() == ValidateOn::Change;
         *key.get_mut(self.value) = value;
@@ -1371,7 +1371,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     }
 
     /// Field `key` in a widget `render` draws, e.g. a kit widget variant or an app control.
-    pub fn custom<V: FieldInput, Kd: FieldKind<V>>(
+    pub fn custom<V: FieldValue, Kd: FieldKind<V>>(
         &mut self,
         key: FieldKey<T, V, Kd>,
         render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
@@ -1379,7 +1379,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         self.field_of(key, |_| false, render)
     }
 
-    fn field_of<V: FieldInput, Kd: FieldKind<V>>(
+    fn field_of<V: FieldValue, Kd: FieldKind<V>>(
         &mut self,
         key: FieldKey<T, V, Kd>,
         inline: impl FnOnce(&FieldSpec<V, Kd>) -> bool,
@@ -1399,7 +1399,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     /// Field at the absolute `path` bound to `value` outside the declared fields, e.g. an enum variant's data or app
     /// state (build it from [`Self::prefix`] inside [`Self::nested`] and [`Self::list`]); the rules see it only when
     /// they check the same path.
-    pub fn bind<V: FieldInput, Kd: FieldKind<V>>(
+    pub fn bind<V: FieldValue, Kd: FieldKind<V>>(
         &mut self,
         path: impl Into<FieldPath>,
         spec: &FieldSpec<V, Kd>,

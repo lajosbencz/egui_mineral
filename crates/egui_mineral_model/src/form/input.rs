@@ -64,29 +64,36 @@ impl From<Message<'static, 0>> for Label {
     }
 }
 
-/// Value type of a form field: its default widget kind, blankness for
-/// [`FieldCheck::required`](super::FieldCheck::required) and optional fields, and what counts as an edit: the
-/// form compares the value before and after its widget ran.
-pub trait FieldInput: Clone + PartialEq {
+/// Value of a form field: any `Clone + PartialEq` type; its [`FieldKind`] reads it.
+pub trait FieldValue: Clone + PartialEq {}
+
+impl<V: Clone + PartialEq> FieldValue for V {}
+
+/// Default widget kind of a value type, for fields without `#[form(kind = ..)]`.
+pub trait FieldInput: FieldValue {
     /// Widget kind of a field of this type unless `#[form(kind = ..)]` picks another.
     type Kind: FieldKind<Self>;
-
-    /// Blank text, unchecked, nothing picked; optional fields skip their checks while blank.
-    fn is_blank(&self) -> bool {
-        false
-    }
-
-    /// `self` holds the same value as `before`, ignoring view state such as a focused item; default `==`.
-    fn same_value(&self, before: &Self) -> bool {
-        self == before
-    }
 }
 
-/// Widget family a field of value `V` renders as; stylekits implement `egui_mineral::form::FieldWidget` per kind
-/// and value. Apps add kinds with their own marker types.
+/// Widget family a field of value `V` renders as, and how it reads the value: blankness for optional fields and
+/// what counts as an edit (the form compares the value before and after its widget ran). Stylekits implement
+/// `egui_mineral::form::FieldWidget` per kind and value; apps add kinds with their own marker types.
 pub trait FieldKind<V: ?Sized> {
     /// Presentation options of the kind, set on [`FieldSpec`](super::FieldSpec).
     type Options: Default;
+
+    /// Blank text, unchecked, nothing picked; optional fields skip their checks while blank. Default `false`.
+    fn is_blank(_value: &V) -> bool {
+        false
+    }
+
+    /// `after` holds the same value as `before`, ignoring view state such as a focused item; default `==`.
+    fn same(after: &V, before: &V) -> bool
+    where
+        V: PartialEq,
+    {
+        after == before
+    }
 }
 
 /// Widget kinds of the core value types.
@@ -137,9 +144,12 @@ impl FieldKind<Action> for kind::Action {
     type Options = ();
 }
 
-/// [`FieldInput`] that can be blank, so it can be required. Numbers and dates always hold a value; a field that may
-/// be empty binds `Option<V>`.
-pub trait Blank: FieldInput {}
+/// Value that can be blank, so it can be required ([`Required`](super::Required)). Numbers and dates always hold a
+/// value; a field that may be empty binds `Option<V>`.
+pub trait Blank: FieldValue {
+    /// Blank text, unchecked, nothing picked.
+    fn is_blank(&self) -> bool;
+}
 
 /// Options of a text field.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -234,35 +244,47 @@ impl NumberOptions {
 
 impl FieldKind<String> for kind::Text {
     type Options = TextOptions;
+
+    fn is_blank(value: &String) -> bool {
+        value.is_blank()
+    }
 }
 
 impl FieldInput for String {
     type Kind = kind::Text;
+}
 
+impl Blank for String {
     fn is_blank(&self) -> bool {
         self.trim().is_empty()
     }
 }
 
-impl Blank for String {}
-
 impl FieldKind<bool> for kind::Check {
     type Options = ();
+
+    fn is_blank(value: &bool) -> bool {
+        !value
+    }
 }
 
 impl FieldKind<bool> for kind::Switch {
     type Options = ();
+
+    fn is_blank(value: &bool) -> bool {
+        !value
+    }
 }
 
 impl FieldInput for bool {
     type Kind = kind::Check;
+}
 
+impl Blank for bool {
     fn is_blank(&self) -> bool {
         !self
     }
 }
-
-impl Blank for bool {}
 
 impl<T: Clone + PartialEq> FieldKind<T> for kind::Pick {
     type Options = Choices<T>;
@@ -270,14 +292,26 @@ impl<T: Clone + PartialEq> FieldKind<T> for kind::Pick {
 
 impl<T: Clone + PartialEq> FieldKind<Option<T>> for kind::OptionalPick {
     type Options = Choices<T>;
+
+    fn is_blank(value: &Option<T>) -> bool {
+        value.is_none()
+    }
 }
 
 impl FieldKind<Option<Date>> for kind::Date {
     type Options = ();
+
+    fn is_blank(value: &Option<Date>) -> bool {
+        value.is_none()
+    }
 }
 
 impl FieldKind<Option<String>> for kind::Text {
     type Options = TextOptions;
+
+    fn is_blank(value: &Option<String>) -> bool {
+        value.is_none()
+    }
 }
 
 /// Kind of a field of `Option<T>` for a `T` of this kind: the same widget, empty allowed.
@@ -302,43 +336,42 @@ impl OptionalKind for kind::Pick {
     type Optional = kind::OptionalPick;
 }
 
-// `None` is blank: an optional field skips its checks while empty and can be required.
 impl<T: FieldInput> FieldInput for Option<T>
 where
     T::Kind: OptionalKind,
     <T::Kind as OptionalKind>::Optional: FieldKind<Self>,
 {
     type Kind = <T::Kind as OptionalKind>::Optional;
+}
 
+// `None` is blank: an optional field skips its checks while empty and can be required.
+impl<T: FieldValue> Blank for Option<T> {
     fn is_blank(&self) -> bool {
         self.is_none()
     }
 }
 
-impl<T: FieldInput> Blank for Option<T>
-where
-    T::Kind: OptionalKind,
-    <T::Kind as OptionalKind>::Optional: FieldKind<Self>,
-{
-}
-
 impl<K: Ord + Clone> FieldKind<Selection<K>> for kind::MultiPick {
     type Options = Choices<K>;
+
+    fn is_blank(value: &Selection<K>) -> bool {
+        value.is_empty()
+    }
+
+    fn same(after: &Selection<K>, before: &Selection<K>) -> bool {
+        after.selected().eq(before.selected())
+    }
 }
 
 impl<K: Ord + Clone> FieldInput for Selection<K> {
     type Kind = kind::MultiPick;
+}
 
+impl<K: Ord + Clone> Blank for Selection<K> {
     fn is_blank(&self) -> bool {
         self.is_empty()
     }
-
-    fn same_value(&self, before: &Self) -> bool {
-        self.selected().eq(before.selected())
-    }
 }
-
-impl<K: Ord + Clone> Blank for Selection<K> {}
 
 impl FieldKind<Date> for kind::Date {
     type Options = ();
@@ -358,6 +391,10 @@ impl<N: Numeric> FieldKind<N> for kind::Slider {
 
 impl<N: Numeric> FieldKind<Option<N>> for kind::Number {
     type Options = NumberOptions;
+
+    fn is_blank(value: &Option<N>) -> bool {
+        value.is_none()
+    }
 }
 
 macro_rules! number_input {

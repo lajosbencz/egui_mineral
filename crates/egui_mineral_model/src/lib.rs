@@ -9,7 +9,7 @@
 //!
 //! ```
 //! use egui_mineral_model::{
-//!     form::{FieldInput, FieldKey, FieldKind, Form, FormModel, MinLength, VisitField, VisitFields},
+//!     form::{FieldValue, FieldKey, FieldKind, Form, FormModel, MinLength, VisitField, VisitFields},
 //!     i18n::{AsciiFormat, I18n, locale},
 //! };
 //!
@@ -27,7 +27,7 @@
 //!     out: Vec<String>,
 //! }
 //!
-//! impl<T: FormModel<Context = ()>, V: FieldInput, Kd: FieldKind<V>> VisitField<T, V, Kd> for Labels<'_, T> {
+//! impl<T: FormModel<Context = ()>, V: FieldValue, Kd: FieldKind<V>> VisitField<T, V, Kd> for Labels<'_, T> {
 //!     fn visit_field(&mut self, key: FieldKey<T, V, Kd>) {
 //!         self.out.push(key.spec(self.value, &()).label().text(self.i18n));
 //!     }
