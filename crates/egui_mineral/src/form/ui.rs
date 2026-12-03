@@ -94,13 +94,30 @@ impl<'a, V: FieldValue, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
         self.value
     }
 
-    /// `render` on the bound value, or on `blank()` while [`Self::mixed`] so the input shows no value; a changed
-    /// `blank()` becomes the bound value. The form sees a change itself ([`FieldKind::same`]): it marks the
-    /// field dirty, drops a server error the edit answers and updates the shown error under
-    /// [`ValidateOn::Change`]; a shown rule error follows the rules under every mode. `render` returns what else
-    /// the input did, an [`Interaction`].
-    pub fn edit<R>(&mut self, blank: impl FnOnce() -> V, render: impl FnOnce(&mut V) -> (R, Interaction)) -> R {
-        let (r, edit, changed) = if self.mixed {
+    /// `render` on the bound value. The form sees a change itself ([`FieldKind::same`]): it marks the field dirty,
+    /// drops a server error the edit answers and updates the shown error under [`ValidateOn::Change`]; a shown rule
+    /// error follows the rules under every mode. `render` returns what else the input did, an [`Interaction`].
+    pub fn edit<R>(&mut self, render: impl FnOnce(&mut V) -> (R, Interaction)) -> R {
+        self.edit_inner(None::<fn() -> V>, render)
+    }
+
+    /// [`Self::edit`], rendering on `blank()` while [`Self::mixed`] so the input starts empty, e.g. text that typing
+    /// would otherwise append to; a changed `blank()` becomes the bound value.
+    pub fn edit_or_blank<R>(
+        &mut self,
+        blank: impl FnOnce() -> V,
+        render: impl FnOnce(&mut V) -> (R, Interaction),
+    ) -> R {
+        self.edit_inner(Some(blank), render)
+    }
+
+    fn edit_inner<R>(
+        &mut self,
+        blank: Option<impl FnOnce() -> V>,
+        render: impl FnOnce(&mut V) -> (R, Interaction),
+    ) -> R {
+        let blank = blank.filter(|_| self.mixed);
+        let (r, edit, changed) = if let Some(blank) = blank {
             let before = blank();
             let mut stand_in = before.clone();
             let (r, edit) = render(&mut stand_in);

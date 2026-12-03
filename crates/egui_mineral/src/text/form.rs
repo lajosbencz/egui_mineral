@@ -85,7 +85,7 @@ where
     let (salt, label, required, disabled) = (f.salt(), f.label(), f.required(), f.disabled());
     let (supporting, visible) = (f.supporting(), f.label_slot() != LabelSlot::External);
     let (masked, rows, commit) = (o.masked, o.rows, spec.commits_on_submit());
-    f.edit(V::blank, |value| {
+    f.edit_or_blank(V::blank, |value| {
         let mut text = value.text();
         let mut tf = TextField::<K>::new(salt, label, &mut text)
             .label_visible(visible)

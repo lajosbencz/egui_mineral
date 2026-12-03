@@ -219,7 +219,7 @@ fn show(ui: &mut MineralUi<'_, TestKit>, app: &mut App) {
     let r = form.show_with(ui, |f| {
         if let Some(text) = edit {
             f.custom(Signup::KEYS.pw, |ui, c| {
-                c.edit(String::new, |v| {
+                c.edit_or_blank(String::new, |v| {
                     text.clone_into(v);
                     ((), Interaction::commit())
                 });
@@ -730,7 +730,7 @@ struct Live {
 fn live_fields(f: &mut FormUi<'_, '_, TestKit, Probe>, saw: &mut Vec<bool>, typed: Option<&str>) {
     f.custom(Probe::KEYS.note, |ui, c| {
         saw.push(c.mixed());
-        c.edit(String::new, |v| {
+        c.edit_or_blank(String::new, |v| {
             if let Some(t) = typed {
                 v.push_str(t);
             }
@@ -869,7 +869,7 @@ fn filtered_out_errors_count_as_hidden_and_enter_needs_a_submit_control() {
                     )]
                     f.filtered(&mut |label| label == "Repeat", |f| f.rest());
                     f.custom(Signup::KEYS.extra, |ui, c| {
-                        c.edit(|| false, |_| ((), Interaction::typing().submit(press)));
+                        c.edit_or_blank(|| false, |_| ((), Interaction::typing().submit(press)));
                         record(ui, c)
                     });
                     f.submit();
@@ -1426,7 +1426,7 @@ fn a_field_with_typed_text_is_pending() {
             let r = Form::new("o", value).state(state).show_with(ui, |f| {
                 f.nested(Order::KEYS.main_item, |f| {
                     f.custom(Item::KEYS.qty, |ui, f| {
-                        f.edit(
+                        f.edit_or_blank(
                             || 0,
                             |_| {
                                 let r = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
@@ -1834,7 +1834,7 @@ fn typing_until_blur_is_one_gesture_and_a_pick_is_its_own() {
             let step = step.take();
             let r = Form::new("g", value).state(state).show_with(ui, |f| {
                 f.custom(Signup::KEYS.email, |ui, c| {
-                    c.edit(String::new, |v| {
+                    c.edit_or_blank(String::new, |v| {
                         let (text, blur, pick) = step.unwrap_or(("", false, false));
                         v.push_str(text);
                         let base = if pick {
@@ -1890,7 +1890,7 @@ struct Panel {
 }
 
 fn bump(ui: &mut MineralUi<'_, TestKit>, c: &mut FieldCtx<'_, u32>) -> egui::Response {
-    c.edit(
+    c.edit_or_blank(
         || 0,
         |v| {
             *v += 1;
@@ -1913,7 +1913,7 @@ fn edits_come_back_typed_through_nested_values_lists_and_actions() {
                     return;
                 }
                 f.custom(Panel::KEYS.title, |ui, c| {
-                    c.edit(String::new, |v| {
+                    c.edit_or_blank(String::new, |v| {
                         v.push('x');
                         (
                             ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover()),
@@ -1922,13 +1922,10 @@ fn edits_come_back_typed_through_nested_values_lists_and_actions() {
                     })
                 });
                 f.custom(Panel::KEYS.reset, |ui, c| {
-                    c.edit(
-                        || Action,
-                        |_| {
-                            let r = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
-                            (r, Interaction::typing().activate(true))
-                        },
-                    )
+                    c.edit(|_| {
+                        let r = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
+                        (r, Interaction::typing().activate(true))
+                    })
                 });
                 f.nested(Panel::KEYS.main, |f| f.custom(Item::KEYS.qty, bump));
                 f.list(Panel::KEYS.rows, |f, item| {
@@ -1973,13 +1970,10 @@ fn a_clicked_action_leaves_the_form_clean() {
         |ui, (state, value, edits): &mut (FormState, Panel, Vec<PanelEdit>)| {
             let r = Form::new("p", value).state(state).show_with(ui, |f| {
                 f.custom(Panel::KEYS.reset, |ui, c| {
-                    c.edit(
-                        || Action,
-                        |_| {
-                            let r = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
-                            (r, Interaction::typing().activate(true))
-                        },
-                    )
+                    c.edit(|_| {
+                        let r = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
+                        (r, Interaction::typing().activate(true))
+                    })
                 });
             });
             edits.extend(r.edits);
@@ -2056,4 +2050,34 @@ fn a_form_without_app_state_keeps_it_in_memory_and_reports_dirty_and_valid() {
         Some(&(true, false)),
         "dirty stays across passes, 0 breaks the rule: {seen:?}"
     );
+}
+
+#[derive(Default, Form)]
+struct Count {
+    n: u32,
+}
+
+#[test]
+fn a_mixed_field_edited_without_a_blank_writes_the_bound_value() {
+    let mut h = harness(
+        |ui, (value, mixed): &mut (Count, bool)| {
+            let fields = [FieldPath::from(Count::KEYS.n)];
+            Form::new("c", value).mixed(&fields).show_with(ui, |f| {
+                f.custom(Count::KEYS.n, |ui, c| {
+                    *mixed = c.mixed();
+                    c.edit(|n| {
+                        *n = 7;
+                        (
+                            ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover()),
+                            Interaction::commit(),
+                        )
+                    })
+                });
+            });
+        },
+        (Count { n: 5 }, false),
+    );
+    h.run();
+    assert!(h.state().value.1, "the field is mixed");
+    assert_eq!(h.state().value.0.n, 7);
 }

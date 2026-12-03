@@ -227,20 +227,17 @@ impl FieldWidget<kind::Action, Action> for Material {
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Action, kind::Action>, (): &()) -> egui::Response {
         let (salt, label, disabled) = (f.salt(), f.label().to_owned(), f.disabled());
-        f.edit(
-            || Action,
-            |_| {
-                let r = ui
-                    .mineral(
-                        PushButton::new(salt, label)
-                            .variant(crate::actions::ButtonVariant::Tonal)
-                            .disabled(disabled),
-                    )
-                    .into_response();
-                let clicked = r.clicked();
-                (r, Interaction::typing().activate(clicked))
-            },
-        )
+        f.edit(|_| {
+            let r = ui
+                .mineral(
+                    PushButton::new(salt, label)
+                        .variant(crate::actions::ButtonVariant::Tonal)
+                        .disabled(disabled),
+                )
+                .into_response();
+            let clicked = r.clicked();
+            (r, Interaction::typing().activate(clicked))
+        })
     }
 
     fn inline_label(_: &egui_mineral::form::FieldSpec<Action, kind::Action>) -> bool {
@@ -257,7 +254,7 @@ impl FieldWidget<kind::Check, bool> for Material {
         let supporting = f.supporting().filter(|_| error.is_none());
         let (salt, disabled, mixed) = (f.salt(), f.disabled(), f.mixed());
         let rt = ui.rt();
-        f.edit(
+        f.edit_or_blank(
             || false,
             |on| {
                 ui.scope(|ui| {
@@ -290,7 +287,7 @@ impl FieldWidget<kind::Switch, bool> for Material {
         let supporting = f.supporting();
         let (salt, disabled) = (f.salt(), f.disabled());
         below(ui, error.as_deref(), supporting, |ui| {
-            f.edit(
+            f.edit_or_blank(
                 || false,
                 |on| {
                     let r = ui.mineral(Switch::new(salt, label, on).label_visible(visible).disabled(disabled));
@@ -311,24 +308,21 @@ impl<V: FieldValue> FieldWidget<kind::Pick, V> for Material {
         let choices = f.spec().options();
         let items = choices.indexed(ui.i18n());
         let supporting = f.supporting();
-        let (salt, disabled, current) = (f.salt(), f.disabled(), f.value().clone());
-        f.edit(
-            move || current,
-            |value| {
-                choices.pick_index(value, |picked| {
-                    let mut select = Select::new(salt, label, picked)
-                        .label_visible(visible)
-                        .items(items)
-                        .disabled(disabled)
-                        .maybe_error(error);
-                    if let Some(h) = supporting {
-                        select = select.supporting(h);
-                    }
-                    let r = ui.mineral(select);
-                    (r.response().clone(), Interaction::pick(r.response()))
-                })
-            },
-        )
+        let (salt, disabled) = (f.salt(), f.disabled());
+        f.edit(|value| {
+            choices.pick_index(value, |picked| {
+                let mut select = Select::new(salt, label, picked)
+                    .label_visible(visible)
+                    .items(items)
+                    .disabled(disabled)
+                    .maybe_error(error);
+                if let Some(h) = supporting {
+                    select = select.supporting(h);
+                }
+                let r = ui.mineral(select);
+                (r.response().clone(), Interaction::pick(r.response()))
+            })
+        })
     }
 }
 
@@ -346,7 +340,7 @@ impl<V: FieldValue> FieldWidget<kind::OptionalPick, Option<V>> for Material {
         let items = choices.indexed(ui.i18n());
         let supporting = f.supporting();
         let (salt, disabled) = (f.salt(), f.disabled());
-        f.edit(
+        f.edit_or_blank(
             || None,
             |value| {
                 choices.pick_optional_index(value, |picked| {
@@ -379,7 +373,7 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Material {
         let items = f.spec().options().localized(ui.i18n());
         let supporting = f.supporting();
         let (salt, disabled) = (f.salt(), f.disabled());
-        f.edit(Selection::default, |picked| {
+        f.edit_or_blank(Selection::default, |picked| {
             let mut select = Select::multi(salt, label, picked)
                 .label_visible(visible)
                 .items(items)
@@ -402,7 +396,7 @@ impl FieldWidget<kind::Date, Option<Date>> for Material {
         let (error, label) = decor(ui, f);
         let d = Dress::of(f, error);
         let salt = f.salt();
-        f.edit(
+        f.edit_or_blank(
             || None,
             |day| (date_picker(ui, salt, label, d, day), Interaction::commit()),
         )
@@ -416,18 +410,15 @@ impl FieldWidget<kind::Date, Date> for Material {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Date, kind::Date>, (): &()) -> egui::Response {
         let (error, label) = decor(ui, f);
         let d = Dress::of(f, error);
-        let (salt, mixed, current) = (f.salt(), f.mixed(), *f.value());
-        f.edit(
-            move || current,
-            |day| {
-                let mut value = (!mixed).then_some(*day);
-                let r = date_picker(ui, salt, label, d, &mut value);
-                if let Some(v) = value {
-                    *day = v;
-                }
-                (r, Interaction::commit())
-            },
-        )
+        let (salt, mixed) = (f.salt(), f.mixed());
+        f.edit(|day| {
+            let mut value = (!mixed).then_some(*day);
+            let r = date_picker(ui, salt, label, d, &mut value);
+            if let Some(v) = value {
+                *day = v;
+            }
+            (r, Interaction::commit())
+        })
     }
 }
 
@@ -439,15 +430,12 @@ impl<N: Numeric + FieldValue> FieldWidget<kind::Slider, N> for Material {
         let (error, label) = decor(ui, f);
         let range = f.spec().options().range_for::<N>();
         let supporting = f.supporting();
-        let (salt, disabled, current) = (f.salt(), f.disabled(), *f.value());
+        let (salt, disabled) = (f.salt(), f.disabled());
         below(ui, error.as_deref(), supporting, |ui| {
-            f.edit(
-                move || current,
-                |n| {
-                    let r = ui.mineral(ValueSlider::new(salt, label, range, n).disabled(disabled));
-                    (r.response().clone(), Interaction::drag(r.response()))
-                },
-            )
+            f.edit(|n| {
+                let r = ui.mineral(ValueSlider::new(salt, label, range, n).disabled(disabled));
+                (r.response().clone(), Interaction::drag(r.response()))
+            })
         })
     }
 }

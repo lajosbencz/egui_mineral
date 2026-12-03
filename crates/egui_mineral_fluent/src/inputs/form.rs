@@ -252,16 +252,13 @@ impl FieldWidget<kind::Action, Action> for Fluent {
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Action, kind::Action>, (): &()) -> egui::Response {
         let (salt, label, disabled) = (f.salt(), f.label().to_owned(), f.disabled());
-        f.edit(
-            || Action,
-            |_| {
-                let r = ui
-                    .mineral(PushButton::new(salt, label).disabled(disabled))
-                    .into_response();
-                let clicked = r.clicked();
-                (r, Interaction::typing().activate(clicked))
-            },
-        )
+        f.edit(|_| {
+            let r = ui
+                .mineral(PushButton::new(salt, label).disabled(disabled))
+                .into_response();
+            let clicked = r.clicked();
+            (r, Interaction::typing().activate(clicked))
+        })
     }
 
     fn inline_label(_: &egui_mineral::form::FieldSpec<Action, kind::Action>) -> bool {
@@ -277,21 +274,15 @@ impl FieldWidget<kind::Check, bool> for Fluent {
         let label = f.label();
         let own = f.label_slot() == LabelSlot::Own;
         let mixed = f.mixed();
-        picked(
-            ui,
-            f,
-            !own,
-            || false,
-            |ui, salt, checked, cx| {
-                ui.mineral(
-                    Checkbox::new(salt, label, checked)
-                        .mixed(mixed)
-                        .disabled(cx.disabled)
-                        .label_visible(own),
-                )
-                .into_response()
-            },
-        )
+        picked(ui, f, !own, Some(|| false), |ui, salt, checked, cx| {
+            ui.mineral(
+                Checkbox::new(salt, label, checked)
+                    .mixed(mixed)
+                    .disabled(cx.disabled)
+                    .label_visible(own),
+            )
+            .into_response()
+        })
     }
 }
 
@@ -302,20 +293,14 @@ impl FieldWidget<kind::Switch, bool> for Fluent {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, bool, kind::Switch>, (): &()) -> egui::Response {
         let label = f.label();
         let own = f.label_slot() == LabelSlot::Own;
-        picked(
-            ui,
-            f,
-            !own,
-            || false,
-            |ui, salt, checked, cx| {
-                ui.mineral(
-                    Switch::new(salt, label, checked)
-                        .disabled(cx.disabled)
-                        .label_visible(own),
-                )
-                .into_response()
-            },
-        )
+        picked(ui, f, !own, Some(|| false), |ui, salt, checked, cx| {
+            ui.mineral(
+                Switch::new(salt, label, checked)
+                    .disabled(cx.disabled)
+                    .label_visible(own),
+            )
+            .into_response()
+        })
     }
 }
 
@@ -327,24 +312,17 @@ impl<V: FieldValue> FieldWidget<kind::Pick, V> for Fluent {
         let label = f.label();
         let choices = f.spec().options();
         let items = choices.indexed(ui.i18n());
-        let current = f.value().clone();
-        picked(
-            ui,
-            f,
-            true,
-            move || current,
-            |ui, salt, value, cx| {
-                choices.pick_index(value, |picked| {
-                    ui.mineral(
-                        Dropdown::new(salt, label, picked)
-                            .items(items)
-                            .disabled(cx.disabled)
-                            .validation(cx.validation),
-                    )
-                    .into_response()
-                })
-            },
-        )
+        picked(ui, f, true, None, |ui, salt, value, cx| {
+            choices.pick_index(value, |picked| {
+                ui.mineral(
+                    Dropdown::new(salt, label, picked)
+                        .items(items)
+                        .disabled(cx.disabled)
+                        .validation(cx.validation),
+                )
+                .into_response()
+            })
+        })
     }
 }
 
@@ -359,23 +337,17 @@ impl<V: FieldValue> FieldWidget<kind::OptionalPick, Option<V>> for Fluent {
         let label = f.label();
         let choices = f.spec().options();
         let items = choices.indexed(ui.i18n());
-        picked(
-            ui,
-            f,
-            true,
-            || None,
-            |ui, salt, value, cx| {
-                choices.pick_optional_index(value, |picked| {
-                    ui.mineral(
-                        Dropdown::optional(salt, label, picked)
-                            .items(items)
-                            .disabled(cx.disabled)
-                            .validation(cx.validation),
-                    )
-                    .into_response()
-                })
-            },
-        )
+        picked(ui, f, true, Some(|| None), |ui, salt, value, cx| {
+            choices.pick_optional_index(value, |picked| {
+                ui.mineral(
+                    Dropdown::optional(salt, label, picked)
+                        .items(items)
+                        .disabled(cx.disabled)
+                        .validation(cx.validation),
+                )
+                .into_response()
+            })
+        })
     }
 }
 
@@ -389,7 +361,7 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Fluent {
     ) -> egui::Response {
         let label = f.label();
         let items = f.spec().options().localized(ui.i18n());
-        picked(ui, f, true, Selection::default, |ui, salt, picked, cx| {
+        picked(ui, f, true, Some(Selection::default), |ui, salt, picked, cx| {
             ui.mineral(
                 Dropdown::multi(salt, label, picked)
                     .items(items)
@@ -406,20 +378,14 @@ impl FieldWidget<kind::Date, Option<Date>> for Fluent {
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Option<Date>, kind::Date>, (): &()) -> egui::Response {
         let label = f.label();
-        picked(
-            ui,
-            f,
-            true,
-            || None,
-            |ui, salt, day, cx| {
-                ui.mineral(
-                    DatePicker::new(salt, label, day)
-                        .disabled(cx.disabled)
-                        .validation(cx.validation),
-                )
-                .into_response()
-            },
-        )
+        picked(ui, f, true, Some(|| None), |ui, salt, day, cx| {
+            ui.mineral(
+                DatePicker::new(salt, label, day)
+                    .disabled(cx.disabled)
+                    .validation(cx.validation),
+            )
+            .into_response()
+        })
     }
 }
 
@@ -429,27 +395,21 @@ impl FieldWidget<kind::Date, Date> for Fluent {
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Date, kind::Date>, (): &()) -> egui::Response {
         let label = f.label();
-        let (current, mixed) = (*f.value(), f.mixed());
-        picked(
-            ui,
-            f,
-            true,
-            || current,
-            |ui, salt, day, cx| {
-                let mut value = (!mixed).then_some(*day);
-                let r = ui
-                    .mineral(
-                        DatePicker::new(salt, label, &mut value)
-                            .disabled(cx.disabled)
-                            .validation(cx.validation),
-                    )
-                    .into_response();
-                if let Some(d) = value {
-                    *day = d;
-                }
-                r
-            },
-        )
+        let mixed = f.mixed();
+        picked(ui, f, true, None, |ui, salt, day, cx| {
+            let mut value = (!mixed).then_some(*day);
+            let r = ui
+                .mineral(
+                    DatePicker::new(salt, label, &mut value)
+                        .disabled(cx.disabled)
+                        .validation(cx.validation),
+                )
+                .into_response();
+            if let Some(d) = value {
+                *day = d;
+            }
+            r
+        })
     }
 }
 
@@ -460,20 +420,13 @@ impl<N: Numeric + FieldValue> FieldWidget<kind::Slider, N> for Fluent {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, N, kind::Slider>, (): &()) -> egui::Response {
         let label = f.label();
         let range = f.spec().options().range_for::<N>();
-        let current = *f.value();
-        wrapped(
-            ui,
-            f,
-            true,
-            || current,
-            |ui, salt, n, cx| {
-                let r = ui
-                    .mineral(Slider::new(salt, label, range, n).disabled(cx.disabled))
-                    .into_response();
-                let edit = Interaction::drag(&r);
-                (r, edit)
-            },
-        )
+        wrapped(ui, f, true, None, |ui, salt, n, cx| {
+            let r = ui
+                .mineral(Slider::new(salt, label, range, n).disabled(cx.disabled))
+                .into_response();
+            let edit = Interaction::drag(&r);
+            (r, edit)
+        })
     }
 }
 
@@ -482,7 +435,7 @@ fn wrapped<V: FieldValue, Kd: FieldKind<V>>(
     ui: &mut MineralUi<'_, Fluent>,
     f: &mut FieldCtx<'_, V, Kd>,
     labeled: bool,
-    blank: impl FnOnce() -> V,
+    blank: Option<fn() -> V>,
     control: impl FnOnce(&mut MineralUi<'_, Fluent>, KeyedSalt, &mut V, FieldContext) -> (egui::Response, Interaction),
 ) -> egui::Response {
     let salt = f.salt();
@@ -499,9 +452,11 @@ fn wrapped<V: FieldValue, Kd: FieldKind<V>>(
     if let Some(e) = f.visible_error() {
         field = field.validation(Validation::Error, e.message(ui.i18n()));
     }
-    f.edit(blank, |value| {
-        field.show(ui, |ui, cx| control(ui, salt, value, cx)).inner
-    })
+    let render = |value: &mut V| field.show(ui, |ui, cx| control(ui, salt, value, cx)).inner;
+    match blank {
+        Some(blank) => f.edit_or_blank(blank, render),
+        None => f.edit(render),
+    }
 }
 
 // `wrapped` for a control whose change commits the field, as a pick.
@@ -509,7 +464,7 @@ fn picked<V: FieldValue, Kd: FieldKind<V>>(
     ui: &mut MineralUi<'_, Fluent>,
     f: &mut FieldCtx<'_, V, Kd>,
     labeled: bool,
-    blank: impl FnOnce() -> V,
+    blank: Option<fn() -> V>,
     control: impl FnOnce(&mut MineralUi<'_, Fluent>, KeyedSalt, &mut V, FieldContext) -> egui::Response,
 ) -> egui::Response {
     wrapped(ui, f, labeled, blank, |ui, salt, value, cx| {

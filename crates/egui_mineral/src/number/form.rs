@@ -14,24 +14,21 @@ fn number<K: NumberChrome, N: Numeric + FieldValue>(
     props: &TextProps,
 ) -> egui::Response {
     let d = Dress::of::<K, N, N>(ui, f, props);
-    let (mixed, current) = (f.mixed(), *f.value());
-    f.edit(
-        move || current,
-        |n| {
-            if mixed {
-                let mut blank = None;
-                let r = d.show(ui, |salt, label, range| {
-                    NumberField::optional(salt, label, range, &mut blank)
-                });
-                if let Some(v) = blank {
-                    *n = v;
-                }
-                r
-            } else {
-                d.show(ui, |salt, label, range| NumberField::new(salt, label, range, n))
+    let mixed = f.mixed();
+    f.edit(|n| {
+        if mixed {
+            let mut blank = None;
+            let r = d.show(ui, |salt, label, range| {
+                NumberField::optional(salt, label, range, &mut blank)
+            });
+            if let Some(v) = blank {
+                *n = v;
             }
-        },
-    )
+            r
+        } else {
+            d.show(ui, |salt, label, range| NumberField::new(salt, label, range, n))
+        }
+    })
 }
 
 // Clearing the text binds `None`.
@@ -41,7 +38,7 @@ fn optional_number<K: NumberChrome, N: Numeric + FieldInput<Kind = kind::Number>
     props: &TextProps,
 ) -> egui::Response {
     let d = Dress::of::<K, N, Option<N>>(ui, f, props);
-    f.edit(
+    f.edit_or_blank(
         || None,
         |n| d.show(ui, |salt, label, range| NumberField::optional(salt, label, range, n)),
     )
