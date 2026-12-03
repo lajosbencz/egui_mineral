@@ -6,6 +6,114 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.24.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral-v0.23.0...egui_mineral-v0.24.0) - 2026-12-03
+
+Changed: `date`, `form`, `number`, `text`, `view`. Everything else is unchanged.
+
+### Added
+
+- *(date)* [**breaking**] kit-neutral segmented DateField in core over TextChrome; Fluent SearchBox and Combobox ride the core TextField
+  New API: egui_mineral::date::{DateField, DateFieldState, DateEntryError, segment_hint}, TextField::search,
+TextLook::search, TextPart::fill, Fluent extras::DateField, Fluent message mineral-combobox-toggle.
+  - Migration: Material DateField is an alias of egui_mineral::date::DateField<'a, Material>; variant and text_style come from TextFieldExt, DateFieldState is the core type.
+  - Migration: Fluent SearchBox dismiss button key is <id_salt>-search-box-trailing (was <id_salt>-clear-button); the input role is SearchInput.
+  - Migration: Fluent Combobox chevron is a trailing button node <id_salt>-combobox-trailing named by mineral-combobox-toggle.
+  - Migration: core messages mineral-date-invalid, mineral-date-out-of-range and mineral-date-hint-{year,month,day} are inherited by every kit.
+- *(number)* [**breaking**] kit-neutral NumberField in core over a NumberChrome trait and the core TextField; Material NumberField and Fluent SpinButton alias it
+  The core owns the number edit, keys, wheel, scrub, press-and-hold steps, commit and the kind::Number form wiring; kits place and paint the step buttons.
+
+New API: `number::{NumberField, NumberChrome, StepLayout, StepButton, NumberFieldOutput, fraction_digits}`, `TextLook::steps`, messages `mineral-number-decrement` and `mineral-number-increment`.
+  - Migration: Fluent `SpinButton` is the core `NumberField`: it draws its label above, its agent key is `<id_salt>-field`, the wheel over the focused field steps and the step buttons repeat while held and turn inert at the bound. Migration: call `.label_visible(false)` where a `Field` shows the label and use the `-field` key.
+  - Migration: Fluent `SpinButton::{validation, icon_before, icon_after}` are gone. Migration: use `.invalid(validation == Some(Validation::Error))`, `.icon(..)` and `.trailing_decoration(..)`.
+  - Migration: Fluent `SpinButton::suffix` sits at the field's end instead of after the digits. Migration: none; put the unit in `format` to keep it beside the value.
+  - Migration: Material `NumberField::variant` and `text_style` are `TextFieldExt` methods. Migration: import `TextFieldExt` (in the prelude).
+  - Migration: Fluent `spec::defaults::spin_button::{HEIGHT_SMALL, HEIGHT_MEDIUM}` are removed. Migration: use `spec::defaults::input::{HEIGHT_SMALL, HEIGHT_MEDIUM}`.
+  - Migration: the core inherits the messages `mineral-number-decrement` and `mineral-number-increment`. Migration: add them to custom catalogs.
+- *(text)* [**breaking**] kit-neutral TextField in core over a TextChrome trait, Material and Fluent alias it
+  - Migration: Material TextField is an alias of egui_mineral::text::TextField; migrate by importing TextFieldExt for variant/text_style, with_chrome -> dress, with_agent_key -> agent_key_from.
+  - Migration: Fluent Input and Textarea are replaced by TextField; migrate Input::new -> TextField::new, Textarea::new -> TextField::new(..).rows(2), icon_before -> icon, password -> masked, validation(..) -> error/maybe_error, appearance/size via TextFieldExt.
+  - Migration: Fluent TextField draws its label above and hint or error below; migrate fields inside a Field with label_visible(false).
+  - Migration: text field agent keys end in -field instead of -input/-textarea; migrate agent scripts and tests to <salt>-field.
+  - Migration: the required mark is no longer part of the accessible name, the node sets required; migrate name assertions to the bare label.
+  - Migration: TextProps and the kind::Text FieldWidget impls moved to egui_mineral::text; migrate imports from the kit's form module to the kit prelude or egui_mineral::text.
+  - Migration: Fluent IconSet gained eye and eye_off; migrate custom IconSet literals by setting both.
+  - Migration: new inherited messages mineral-text-counter, mineral-password-show, mineral-password-hide and Fluent mineral-date-picker-open; migrate custom kit locales by adding them.
+- *(view)* [**breaking**] view! nodes map 1:1 to FormUi fns, generic layout fns, nesting by key expression and typed context params
+  Adds InlineLabel, ListAdd(p.list, label), Controls(item), the drag list option, set on list fields (SetKey), path(p[key], ..), context c: C params, generics and where clauses on view fns and their Props, FormUi::context and the kit feature view (default).
+  - Migration: view! needs the stylekit feature view; enable it when building a kit with default-features = false.
+  - Migration: view! section keys drop the doubled form salt (<form>-<form>-<fn>-<n> is <form>-<fn>-<n>) and FormUi::section keys under a nested value's path; update agent keys that name sections.
+- *(form)* [**breaking**] form state lives in egui memory unless the app holds it, runtime forms split into schema and values
+  Adds Form::state, FormResponse::dirty and valid, DynSchema, DynValues, DynValue and DynEdit { key, value }; DynForm binds a schema to its values per show.
+  - Migration: Form::new(salt, state, value) is Form::new(salt, value) and with_context drops its state argument; chain .state(&mut state) where the app reads or writes the FormState.
+  - Migration: DynForm::new(fields) is DynSchema::new(fields) plus DynForm::new(&schema, &mut values); read values from DynValues instead of DynField::input, and DynSchema::unsupported replaces DynForm::unsupported.
+  - Migration: DynEdit is a struct { key, value } instead of DynEdit::Field(key).
+- *(form)* [**breaking**] list drag reorder, add buttons anywhere, app-placed item controls and whole-list edits
+  Adds ListControls::drag with ListAction::Drag, ListItem::drag_handle and ListItem::controls, FormUi::list_add and set_list (FormEdit::Replaced), FormKit::drop_indicator in both kits.
+  - Migration: FormKit requires fn drop_indicator(ui, span, y); paint the kit's drop line there.
+  - Migration: FormUi::list requires K: FormKit.
+  - Migration: ListAction gains Drag and the core catalog gains mineral-list-drag; add it to kit locales that inherit the core messages with `complete`.
+- *(form)* [**breaking**] placements draw field labels, containers take kit spacing, inline_label per call
+  Adds FormKit::spacing with FormSpacing, FormKit::label and label_size (Fluent draws its field labels), FormUi::inline_label, kit row gap in section bodies outside containers; Fluent FormGrid as a form container is a LabelGrid.
+  - Migration: FormKit requires fn spacing; return FormSpacing::from_style(ui.spacing()) for egui's gaps.
+  - Migration: LabelSlot::Column and Row::label_slot are removed; children of FormUi::labelled hide their labels without it.
+  - Migration: Row, Column and Table Container impls require K: FormKit and default their gaps to FormKit::spacing.
+- *(form)* [**breaking**] form contexts are typed, nested values take the context their parent's provides
+  Adds Provide<C> (every context provides (), #[derive(FormContext)] provides itself, app impls project parts), key context() accessors and FormModel for ().
+  - Migration: Validation::context returns &T::Context, not Option; drop the unwrap.
+  - Migration: a nested or list value's context must be provided by its parent's; derive FormContext on shared context types or impl Provide for projections.
+  - Migration: spec_in_context and show_if_in_context take fn(&T, &T::Context); FieldKey, NestedKey, ListKey, VariantKey, the Visit* traits and FormUi require T: FormModel.
+  - Migration: nested_context is removed; use key.context(ctx).
+- *(form)* [**breaking**] Option<T> means may-be-empty with T's widget, choices select Pick or OptionalPick
+  Adds kind::OptionalPick, OptionalKind, #[derive(Pick)], required Pick fields for any T: Clone + PartialEq and Option<String> text fields in both kits.
+  - Migration: Option<T> is no longer a pick by itself; add `choices = ..` to the field or `#[derive(Pick)]` to T.
+  - Migration: kit FieldWidget impls for picks over Option<K> move from kind::Pick to kind::OptionalPick; kind::Pick binds K.
+- *(form)* [**breaking**] edits come back typed as the derived <T>Edit, with ListEdit for lists and Action fields as buttons
+  Adds FormModel::Edit and decode, ListEdit, decode_field/nested/list/variant, form::Action with kind::Action and both kits' button widgets, Interaction::activate, FormEdit::Activated and Replaced, FormResponse::paths and edited_at, FieldPath::from_key, DynEdit.
+  - Migration: FormResponse<R> is FormResponse<T, R> and edits holds T::Edit; match the derived <T>Edit, or read FormResponse::paths for path edits.
+  - Migration: FormModel requires type Edit and fn decode; hand-written models use `type Edit = FormEdit` and return `Some(edit.clone())`.
+  - Migration: FormResponse::edited takes a key of T; use edited_at(&path) for other paths.
+  - Migration: #[derive(Form)] adds a <Type>Edit enum next to the type; rename a type of that name.
+- *(form)* [**breaking**] field widgets edit through FieldCtx::edit and return an Interaction; the form detects changes itself and reports edit gestures
+  Adds Interaction (typing, commit, drag, blur, submit, pending), FieldInput::same_value, EditGesture, FormResponse::gesture and FormState::track_gesture.
+  - Migration: FieldCtx::value is read-only and with_value, changed, committed, blurred, submit and pending are gone; edit through `f.edit(blank, |v| (response, Interaction::typing().blur(lost)))`.
+  - Migration: FieldInput requires Clone + PartialEq; derive them on custom field value types.
+  - Migration: writing the value a field already holds is no edit; FormResponse::edits and dirty state skip it.
+- *(form)* [**breaking**] FormUi takes two lifetimes, tables head single columns and draw nothing without rows, numeric kinds need no where clause
+  Adds Table::heading(column, label) and MineralUi::reborrow; kind::Number and kind::Slider are FieldKind for every Numeric.
+  - Migration: FormUi<'_, '_, '_, K, T> is FormUi<'_, '_, K, T>; drop one `'_`.
+  - Migration: a Table without rows draws no headings; show headings for an empty list outside the table.
+  - Migration: Table::headings sets the column count only while Table::columns is unset; call columns(n) after it to override.
+
+### Fixed
+
+- *(text)* DateField paints its trailing decoration and drops value-text setters it ignores; Fluent text inputs take validation
+  New API: TextPurpose (TextLook::purpose replaces steps and search), DateField::text_align, Fluent TextFieldExt::validation.
+Unreleased renames: Interaction::committed is Interaction::pick, NumberChrome::COMMIT_ON_SUBMIT is NUMBERS_COMMIT_ON_SUBMIT; TextField::spin is crate-private.
+- *(text)* [**breaking**] a reveal state without its toggle no longer unmasks, End elision shows its copy, Fluent wrapped support follows RTL and elides when cramped
+  Material layout measures once; docs note the Fluent icon names and the kit-dependent support overflow.
+  - Migration: Fluent support text (hint, error) wraps by default instead of eliding its end, so long messages grow the field. Migration: call `.elide(Elide::End)` to keep one line.
+  - Migration: `TextDress` is `#[non_exhaustive]` and gained `invalid` and `trailing_decoration`. Migration: build it with `TextDress::default()` and assign fields instead of a struct literal.
+  - Migration: `TextLook::support` changed from `bool` to `Option<TextSupport>`. Migration: kits read the message, counter and overflow from the `TextSupport` instead of the field.
+  - Migration: `TextMetrics::fill_width == false` now requires metrics that don't depend on `TextLook::width`. Migration: kits whose metrics read the width set `fill_width`.
+- *(text)* [**breaking**] review fixes for the core TextField: multiline slots, per-size trailing buttons, wrapped Fluent label and support row
+  - Migration: TextDress no longer holds the kit style and its fields match the setters (icon, tabular_figures, label_visible); migrate dress.style to TextField::style, leading -> icon, tabular -> tabular_figures, label_hidden -> !label_visible.
+  - Migration: TextChrome::text_button takes the TextLook instead of disabled, text_support reads TextLook::support, and kits implement text_icon; migrate kit impls to the new signatures.
+  - Migration: TextSupport::elide is Option<Elide>, None the kit's default; migrate kits with unwrap_or_default.
+  - Migration: TextProps::icon_before is TextProps::icon; migrate view! props icon_before: -> icon:.
+  - Migration: a trailing_icon takes the reveal toggle's slot on masked fields; migrate by dropping trailing_icon where the toggle is wanted.
+  - Migration: a Fluent TextField with grow_rows uses Textarea geometry from its first line; migrate single-line fields by leaving grow_rows at 0.
+
+### Other
+
+- *(text)* [**breaking**] one TextFieldOutput for every text-like input, number form fields take TextProps, DateField reports Enter and blur
+  New API: kit::paint::text_parts, TextProps on kind::Number, DateField output TextFieldOutput.
+  - Migration: Fluent FieldOutput is removed; SearchBox, Combobox, DatePicker and TimePicker return TextFieldOutput (SearchBox sets trailing_clicked on its dismiss button).
+  - Migration: Fluent Combobox, DatePicker and TimePicker take icon instead of icon_before.
+  - Migration: form number fields take TextProps in FormUi::show_with instead of ().
+  - Migration: Material DateField output is TextFieldOutput instead of ().
+- *(form)* shared pick labels and commit interaction in core instead of per-kit helpers
+  New API: Choices::localized, Interaction::committed.
 ## [0.23.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral-v0.22.0...egui_mineral-v0.23.0) - 2026-12-01
 
 Changed: `form`. Everything else is unchanged.

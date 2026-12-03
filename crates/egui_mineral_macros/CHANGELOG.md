@@ -6,6 +6,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.24.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_macros-v0.23.0...egui_mineral_macros-v0.24.0) - 2026-12-03
+
+Changed: `form`, `view`. Everything else is unchanged.
+
+### Added
+
+- *(view)* [**breaking**] view! nodes map 1:1 to FormUi fns, generic layout fns, nesting by key expression and typed context params
+  Adds InlineLabel, ListAdd(p.list, label), Controls(item), the drag list option, set on list fields (SetKey), path(p[key], ..), context c: C params, generics and where clauses on view fns and their Props, FormUi::context and the kit feature view (default).
+  - Migration: view! needs the stylekit feature view; enable it when building a kit with default-features = false.
+  - Migration: view! section keys drop the doubled form salt (<form>-<form>-<fn>-<n> is <form>-<fn>-<n>) and FormUi::section keys under a nested value's path; update agent keys that name sections.
+- *(form)* [**breaking**] placements draw field labels, containers take kit spacing, inline_label per call
+  Adds FormKit::spacing with FormSpacing, FormKit::label and label_size (Fluent draws its field labels), FormUi::inline_label, kit row gap in section bodies outside containers; Fluent FormGrid as a form container is a LabelGrid.
+  - Migration: FormKit requires fn spacing; return FormSpacing::from_style(ui.spacing()) for egui's gaps.
+  - Migration: LabelSlot::Column and Row::label_slot are removed; children of FormUi::labelled hide their labels without it.
+  - Migration: Row, Column and Table Container impls require K: FormKit and default their gaps to FormKit::spacing.
+- *(form)* [**breaking**] form contexts are typed, nested values take the context their parent's provides
+  Adds Provide<C> (every context provides (), #[derive(FormContext)] provides itself, app impls project parts), key context() accessors and FormModel for ().
+  - Migration: Validation::context returns &T::Context, not Option; drop the unwrap.
+  - Migration: a nested or list value's context must be provided by its parent's; derive FormContext on shared context types or impl Provide for projections.
+  - Migration: spec_in_context and show_if_in_context take fn(&T, &T::Context); FieldKey, NestedKey, ListKey, VariantKey, the Visit* traits and FormUi require T: FormModel.
+  - Migration: nested_context is removed; use key.context(ctx).
+- *(form)* [**breaking**] Option<T> means may-be-empty with T's widget, choices select Pick or OptionalPick
+  Adds kind::OptionalPick, OptionalKind, #[derive(Pick)], required Pick fields for any T: Clone + PartialEq and Option<String> text fields in both kits.
+  - Migration: Option<T> is no longer a pick by itself; add `choices = ..` to the field or `#[derive(Pick)]` to T.
+  - Migration: kit FieldWidget impls for picks over Option<K> move from kind::Pick to kind::OptionalPick; kind::Pick binds K.
+- *(form)* [**breaking**] edits come back typed as the derived <T>Edit, with ListEdit for lists and Action fields as buttons
+  Adds FormModel::Edit and decode, ListEdit, decode_field/nested/list/variant, form::Action with kind::Action and both kits' button widgets, Interaction::activate, FormEdit::Activated and Replaced, FormResponse::paths and edited_at, FieldPath::from_key, DynEdit.
+  - Migration: FormResponse<R> is FormResponse<T, R> and edits holds T::Edit; match the derived <T>Edit, or read FormResponse::paths for path edits.
+  - Migration: FormModel requires type Edit and fn decode; hand-written models use `type Edit = FormEdit` and return `Some(edit.clone())`.
+  - Migration: FormResponse::edited takes a key of T; use edited_at(&path) for other paths.
+  - Migration: #[derive(Form)] adds a <Type>Edit enum next to the type; rename a type of that name.
+- *(form)* [**breaking**] FormUi takes two lifetimes, tables head single columns and draw nothing without rows, numeric kinds need no where clause
+  Adds Table::heading(column, label) and MineralUi::reborrow; kind::Number and kind::Slider are FieldKind for every Numeric.
+  - Migration: FormUi<'_, '_, '_, K, T> is FormUi<'_, '_, K, T>; drop one `'_`.
+  - Migration: a Table without rows draws no headings; show headings for an empty list outside the table.
+  - Migration: Table::headings sets the column count only while Table::columns is unset; call columns(n) after it to override.
 ## [0.23.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_macros-v0.22.0...egui_mineral_macros-v0.23.0) - 2026-12-01
 
 Changed: `form`. Everything else is unchanged.
