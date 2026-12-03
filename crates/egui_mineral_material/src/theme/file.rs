@@ -84,7 +84,7 @@ fn overlay(base: &mut toml::Value, top: toml::Value) {
 /// # Errors
 /// When the initial [`load_toml`] fails or the file watcher cannot be created or started.
 pub fn watch(rt: &Arc<Runtime<Material>>, path: impl Into<PathBuf>) -> Result<ThemeWatcher, ThemeError> {
-    use notify_debouncer_mini::{DebounceEventResult, DebouncedEventKind, notify};
+    use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch, DebouncedEventKind, notify};
     let watch_error = |e: notify::Error| ThemeError::Watch(Box::new(e));
     let path: PathBuf = path.into();
     load_toml(rt, &path)?;
@@ -102,9 +102,13 @@ pub fn watch(rt: &Arc<Runtime<Material>>, path: impl Into<PathBuf>) -> Result<Th
                 return;
             }
         };
-        let changed = events
-            .iter()
-            .any(|e| e.kind == DebouncedEventKind::Any && e.path.file_name() == target.file_name());
+        let changed = match events {
+            DebouncedEventBatch::Events(events) => events
+                .iter()
+                .any(|e| e.kind == DebouncedEventKind::Any && e.path.file_name() == target.file_name()),
+            // Rescan: the backend dropped events
+            _ => true,
+        };
         let Some(rt) = rt.upgrade().filter(|_| changed) else {
             return;
         };
