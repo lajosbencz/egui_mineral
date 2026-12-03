@@ -54,7 +54,7 @@ thiserror.workspace = true
 futures-channel.workspace = true
 futures-util.workspace = true
 egui_mineral_macros.workspace = true
-egui_mineral_model.workspace = true
+egui_mineral_model = { workspace = true, features = ["fluent"] }
 percent-encoding.workspace = true
 unicode-segmentation.workspace = true
 egui_taffy.workspace = true

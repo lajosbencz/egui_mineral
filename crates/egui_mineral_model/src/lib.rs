@@ -4,12 +4,17 @@
 //! crates that must not depend on a UI toolkit (domain types, servers, tests) declare their forms here, and the UI
 //! renders them.
 //!
+//! Features (default on): `icu`, ICU4X locale formatting (else [`AsciiFormat`](i18n::AsciiFormat)); `fluent`, Fluent
+//! catalogs read by [`I18n`](i18n::I18n) (else messages resolve through the app's
+//! [`Localizer`](i18n::Localizer) only). `default-features = false` keeps a domain crate to form declarations and
+//! validation.
+//!
 //! `#[derive(Form)]` keys the fields and checks them; [`VisitFields`](form::VisitFields) walks them for any
 //! consumer, here one listing labels:
 //!
 //! ```
 //! use egui_mineral_model::{
-//!     form::{FieldValue, FieldKey, FieldKind, Form, FormModel, MinLength, VisitField, VisitFields},
+//!     form::{FieldKey, FieldKind, FieldValue, Form, FormModel, MinLength, VisitField, VisitFields},
 //!     i18n::{AsciiFormat, I18n, locale},
 //! };
 //!

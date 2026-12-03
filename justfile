@@ -359,6 +359,8 @@ toolkit-free:
         echo "egui_mineral_model depends on egui"
         exit 1
     fi
+    # Form declarations build and pass without Fluent catalogs or ICU.
+    cargo test -p egui_mineral_model --no-default-features --lib --tests
 
 # Native showcase under `dx` subsecond hot-patching (dioxus-cli `dx_version`)
 hotpatch:

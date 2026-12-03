@@ -1,4 +1,5 @@
 //! Library message fallback.
+#![cfg(feature = "fluent")]
 
 use egui_mineral_model::i18n::{Catalog, I18n, locale, messages, msg};
 

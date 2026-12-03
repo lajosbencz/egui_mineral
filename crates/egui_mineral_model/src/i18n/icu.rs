@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use fixed_decimal::{Decimal, FloatPrecision};
+#[cfg(feature = "fluent")]
 use fluent_bundle::FluentValue;
 use icu_calendar::{Date as IcuDate, Gregorian, week::WeekInformation};
 use icu_collator::{CollatorBorrowed, options::CollatorOptions};
@@ -395,8 +396,10 @@ fn format_f64(f: &DecimalFormatter, value: f64, fraction_digits: Option<i16>) ->
     }
 }
 
+#[cfg(feature = "fluent")]
 struct FluentDecimal(DecimalFormatter);
 
+#[cfg(feature = "fluent")]
 impl intl_memoizer::Memoizable for FluentDecimal {
     type Args = ();
     type Error = String;
@@ -409,6 +412,7 @@ impl intl_memoizer::Memoizable for FluentDecimal {
     }
 }
 
+#[cfg(feature = "fluent")]
 pub(super) fn fluent_number(v: &FluentValue<'_>, memo: &intl_memoizer::concurrent::IntlLangMemoizer) -> Option<String> {
     let FluentValue::Number(n) = v else {
         return None;

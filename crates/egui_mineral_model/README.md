@@ -10,12 +10,17 @@ selections (`select`) and numeric ranges (`range`). `egui_mineral` re-exports ea
 crates that must not depend on a UI toolkit (domain types, servers, tests) declare their forms here, and the UI
 renders them.
 
+Features (default on): `icu`, ICU4X locale formatting (else `AsciiFormat`); `fluent`, Fluent
+catalogs read by `I18n` (else messages resolve through the app's
+`Localizer` only). `default-features = false` keeps a domain crate to form declarations and
+validation.
+
 `#[derive(Form)]` keys the fields and checks them; `VisitFields` walks them for any
 consumer, here one listing labels:
 
 ```rust
 use egui_mineral_model::{
-    form::{FieldValue, FieldKey, FieldKind, Form, FormModel, MinLength, VisitField, VisitFields},
+    form::{FieldKey, FieldKind, FieldValue, Form, FormModel, MinLength, VisitField, VisitFields},
     i18n::{AsciiFormat, I18n, locale},
 };
 

@@ -1,6 +1,7 @@
 use jiff::civil::{Date, Time, Weekday};
 
 #[cfg(not(feature = "icu"))]
+#[cfg(feature = "fluent")]
 use fluent_bundle::FluentValue;
 use unic_langid::CharacterDirection;
 
@@ -67,7 +68,7 @@ impl Default for AsciiFormat {
     }
 }
 
-#[cfg(not(feature = "icu"))]
+#[cfg(all(feature = "fluent", not(feature = "icu")))]
 pub(super) fn fluent_number(v: &FluentValue<'_>, _: &intl_memoizer::concurrent::IntlLangMemoizer) -> Option<String> {
     let FluentValue::Number(n) = v else {
         return None;

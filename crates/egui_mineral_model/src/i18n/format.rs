@@ -92,6 +92,7 @@ pub enum DatePart {
     Day,
 }
 
+#[cfg(feature = "fluent")]
 pub(super) fn fluent_fraction_digits(n: &fluent_bundle::types::FluentNumber) -> Option<i16> {
     n.options
         .maximum_fraction_digits

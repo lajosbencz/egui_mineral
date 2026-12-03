@@ -36,10 +36,11 @@ mod format;
 #[cfg(feature = "icu")]
 mod icu;
 
-#[cfg(feature = "icu")]
-use self::icu::fluent_number;
-#[cfg(not(feature = "icu"))]
-use ascii::fluent_number;
+#[cfg(feature = "fluent")]
+mod fluent;
+
+#[cfg(feature = "fluent")]
+pub use self::fluent::FluentLocalizer;
 
 #[cfg(feature = "icu")]
 type SystemFormat = IcuFormat;
@@ -64,7 +65,6 @@ use std::{
     sync::Arc,
 };
 
-use fluent_bundle::{FluentArgs, FluentResource, FluentValue, concurrent::FluentBundle};
 use parking_lot::Mutex;
 use unic_langid::LanguageIdentifier;
 
@@ -361,6 +361,11 @@ impl Locale {
     pub(crate) fn id(&self) -> &LanguageIdentifier {
         &self.0
     }
+
+    #[cfg(feature = "fluent")]
+    pub(crate) fn from_id(id: LanguageIdentifier) -> Self {
+        Self(id)
+    }
 }
 
 /// Failure selecting a locale or loading a message catalog.
@@ -385,9 +390,12 @@ fn cause_suffix(source: Option<&(dyn std::error::Error + Send + Sync)>) -> Strin
     source.map_or_else(String::new, |e| format!(": {e}"))
 }
 
+// Parse or format errors of a catalog or formatter, as one error cause.
+#[cfg(any(feature = "fluent", feature = "icu"))]
 #[derive(Debug)]
 pub(super) struct Messages(Vec<String>);
 
+#[cfg(any(feature = "fluent", feature = "icu"))]
 impl Messages {
     pub(super) fn boxed(
         errs: impl IntoIterator<Item = impl std::fmt::Display>,
@@ -396,88 +404,15 @@ impl Messages {
     }
 }
 
+#[cfg(any(feature = "fluent", feature = "icu"))]
 impl std::fmt::Display for Messages {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0.join("; "))
     }
 }
 
+#[cfg(any(feature = "fluent", feature = "icu"))]
 impl std::error::Error for Messages {}
-
-/// [`Localizer`] over Fluent bundles with locale fallback.
-pub struct FluentLocalizer {
-    locale: Locale,
-    bundles: Vec<FluentBundle<FluentResource>>,
-}
-
-crate::opaque_debug!(FluentLocalizer);
-
-impl FluentLocalizer {
-    /// `chain` is in fallback order; the first is the primary locale.
-    ///
-    /// # Errors
-    /// [`I18nError::Locale`] when a locale does not parse or `chain` is empty, [`I18nError::Resource`] when FTL does not parse or register.
-    pub fn new<'a>(chain: impl IntoIterator<Item = &'a Catalog>) -> Result<Self, I18nError> {
-        let mut bundles = Vec::new();
-        for Catalog { locale, ftl } in chain {
-            let lang: LanguageIdentifier = locale.parse().map_err(|e| I18nError::Locale {
-                tag: locale.to_string(),
-                source: Some(Box::new(e)),
-            })?;
-            let res = FluentResource::try_new(ftl.to_string())
-                .map_err(|(_, errs)| I18nError::Resource(Messages::boxed(errs)))?;
-            let mut bundle = FluentBundle::new_concurrent(vec![lang]);
-            // egui renders the default FSI/PDI isolation marks as glyph boxes.
-            bundle.set_use_isolating(false);
-            bundle.set_formatter(Some(fluent_number));
-            bundle
-                .add_builtins()
-                .map_err(|e| I18nError::Resource(Messages::boxed([e])))?;
-            bundle
-                .add_resource(res)
-                .map_err(|errs| I18nError::Resource(Messages::boxed(errs)))?;
-            bundles.push(bundle);
-        }
-        let locale = bundles
-            .first()
-            .map(|b| Locale(b.locales[0].clone()))
-            .ok_or_else(|| I18nError::Locale {
-                tag: String::new(),
-                source: None,
-            })?;
-        Ok(Self { locale, bundles })
-    }
-}
-
-impl Localizer for FluentLocalizer {
-    fn locale(&self) -> &Locale {
-        &self.locale
-    }
-
-    fn message(&self, id: &str, args: &Args<'_>) -> Option<String> {
-        let mut fargs = FluentArgs::new();
-        for (k, v) in args {
-            match v {
-                Arg::Str(s) => fargs.set(*k, FluentValue::from(s.as_ref())),
-                Arg::Num(n) => fargs.set(*k, FluentValue::from(*n)),
-            }
-        }
-        let (message, attribute) = id.split_once('.').map_or((id, None), |(m, a)| (m, Some(a)));
-        self.bundles.iter().find_map(|bundle| {
-            let message = bundle.get_message(message)?;
-            let pattern = match attribute {
-                Some(a) => message.get_attribute(a)?.value(),
-                None => message.value()?,
-            };
-            let mut errs = Vec::new();
-            let out = bundle.format_pattern(pattern, Some(&fargs), &mut errs);
-            if !errs.is_empty() {
-                crate::sanitize::report(format_args!("fluent format errors in message {id:?}: {errs:?}"));
-            }
-            Some(out.into_owned())
-        })
-    }
-}
 
 /// Library catalog: FTL source for one locale; a library's first catalog is its source language.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -508,14 +443,35 @@ impl Catalog {
     }
 }
 
+// Localizer over `chain` in fallback order; without the `fluent` feature catalogs are not read.
+#[cfg(feature = "fluent")]
+fn compile<'a>(chain: impl IntoIterator<Item = &'a Catalog>) -> Result<Option<Arc<dyn Localizer>>, I18nError> {
+    Ok(Some(Arc::new(FluentLocalizer::new(chain)?)))
+}
+
+#[cfg(not(feature = "fluent"))]
+#[expect(clippy::unnecessary_wraps, reason = "same signature as with `fluent`")]
+fn compile<'a>(_: impl IntoIterator<Item = &'a Catalog>) -> Result<Option<Arc<dyn Localizer>>, I18nError> {
+    Ok(None)
+}
+
+#[cfg(feature = "fluent")]
+use self::fluent::negotiate;
+
+#[cfg(not(feature = "fluent"))]
+#[expect(clippy::unnecessary_wraps, reason = "same signature as with `fluent`")]
+fn negotiate(_: &[Catalog], _: &Locale) -> Result<Option<Arc<dyn Localizer>>, I18nError> {
+    Ok(None)
+}
+
 struct State {
     locale: Locale,
     app: Option<Arc<dyn Localizer>>,
     format: Arc<dyn LocaleFormat>,
     sources: Vec<Catalog>,
-    defaults: Option<Arc<FluentLocalizer>>,
+    defaults: Option<Arc<dyn Localizer>>,
     fallback_sources: Vec<Catalog>,
-    fallback: Option<Arc<FluentLocalizer>>,
+    fallback: Option<Arc<dyn Localizer>>,
     // Ids served by `fallback`, warned about once.
     fell_back: HashSet<String>,
     plain: HashMap<String, Arc<str>>,
@@ -524,51 +480,13 @@ struct State {
 }
 
 impl State {
-    fn set_defaults(&mut self, defaults: Option<Arc<FluentLocalizer>>) {
+    fn set_defaults(&mut self, defaults: Option<Arc<dyn Localizer>>) {
         self.defaults = defaults;
         self.plain.clear();
         self.missing.clear();
         self.fell_back.clear();
         self.generation = self.generation.wrapping_add(1);
     }
-}
-
-fn negotiate(sources: &[Catalog], locale: &Locale) -> Result<Option<Arc<FluentLocalizer>>, I18nError> {
-    let parsed: Vec<(LanguageIdentifier, &Catalog)> = sources
-        .iter()
-        .map(|catalog| {
-            catalog
-                .locale
-                .parse()
-                .map(|lang| (lang, catalog))
-                .map_err(|e| I18nError::Locale {
-                    tag: catalog.locale.to_string(),
-                    source: Some(Box::new(e)),
-                })
-        })
-        .collect::<Result<_, _>>()?;
-    let Some((fallback, _)) = parsed.first() else {
-        return Ok(None);
-    };
-    let fallback = fallback.clone();
-    let available: Vec<LanguageIdentifier> = parsed.iter().map(|(lang, _)| lang.clone()).collect();
-    let requested = [locale.0.clone()];
-    let mut order: Vec<LanguageIdentifier> = fluent_langneg::negotiate_languages(
-        &requested,
-        &available,
-        Some(&fallback),
-        fluent_langneg::NegotiationStrategy::Filtering,
-    )
-    .into_iter()
-    .cloned()
-    .collect();
-    if !order.contains(&fallback) {
-        order.push(fallback);
-    }
-    let chain = order
-        .iter()
-        .flat_map(|lang| parsed.iter().filter(move |(l, _)| l == lang).map(|(_, c)| *c));
-    Ok(Some(Arc::new(FluentLocalizer::new(chain)?)))
 }
 
 /// Active locale, formatter and message catalogs; `egui_mineral`'s runtime owns one and repaints on change.
@@ -614,7 +532,7 @@ impl I18n {
         catalogs: &[Catalog],
     ) -> Result<Self, I18nError> {
         for catalog in catalogs {
-            FluentLocalizer::new([catalog])?;
+            compile([catalog])?;
         }
         let defaults = negotiate(catalogs, &locale)?;
         let state = State {
@@ -624,7 +542,7 @@ impl I18n {
             sources: catalogs.to_vec(),
             defaults,
             fallback_sources: vec![msg::CATALOG],
-            fallback: Some(Arc::new(FluentLocalizer::new([&msg::CATALOG])?)),
+            fallback: compile([&msg::CATALOG])?,
             fell_back: HashSet::new(),
             plain: HashMap::new(),
             missing: HashSet::new(),
@@ -715,9 +633,9 @@ impl I18n {
     /// Registers a library catalog after construction; duplicates are ignored.
     ///
     /// # Errors
-    /// As [`FluentLocalizer::new`] for the catalog.
+    /// When the catalog's locale or FTL does not parse ([`I18nError`]).
     pub fn add_resource(&self, catalog: &Catalog) -> Result<(), I18nError> {
-        FluentLocalizer::new([catalog])?;
+        compile([catalog])?;
         let added = loop {
             let snapshot = self.with(|s| {
                 let known = s.sources.contains(catalog);
@@ -750,18 +668,18 @@ impl I18n {
     /// an app or kit catalog lacks shows its source text instead of its id; duplicates are ignored.
     ///
     /// # Errors
-    /// As [`FluentLocalizer::new`] for the catalog.
+    /// When the catalog's locale or FTL does not parse ([`I18nError`]).
     pub fn add_fallback(&self, catalog: &Catalog) -> Result<(), I18nError> {
         let mut sources = self.with(|s| s.fallback_sources.clone());
         if sources.contains(catalog) {
             return Ok(());
         }
         sources.push(catalog.clone());
-        let fallback = Arc::new(FluentLocalizer::new(&sources)?);
+        let fallback = compile(&sources)?;
         self.with(|s| {
             if !s.fallback_sources.contains(catalog) {
                 s.fallback_sources.push(catalog.clone());
-                s.fallback = Some(Arc::clone(&fallback));
+                s.fallback.clone_from(&fallback);
                 s.set_defaults(s.defaults.clone());
             }
         });
@@ -882,6 +800,7 @@ mod tests {
         assert_eq!(Direction::Rtl.pick('<', '>'), '>');
     }
 
+    #[cfg(feature = "fluent")]
     #[test]
     fn errors_carry_their_cause() {
         use std::error::Error;
@@ -899,6 +818,7 @@ mod tests {
         assert!(empty.source().is_none(), "an empty chain has no cause");
     }
 
+    #[cfg(feature = "fluent")]
     #[test]
     fn fallback_and_args() {
         let l = FluentLocalizer::new(&[
@@ -914,6 +834,7 @@ mod tests {
         assert_eq!(l.message("missing", &[]), None);
     }
 
+    #[cfg(feature = "fluent")]
     #[test]
     fn library_catalog_negotiation() {
         let i18n = I18n::new(&[]).unwrap();
@@ -981,6 +902,7 @@ mod tests {
         assert_eq!(i18n.lookup("m", &[]), "b0", "a new localizer drops the cache");
     }
 
+    #[cfg(feature = "fluent")]
     #[test]
     fn added_catalog_notifies() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -998,6 +920,7 @@ mod tests {
         assert_eq!(i18n.lookup("farewell", &[]), "Two");
     }
 
+    #[cfg(feature = "fluent")]
     #[test]
     fn invalid_catalog_fails_construction() {
         assert!(I18n::new(&[__private::catalog("en", "broken = {")]).is_err());
