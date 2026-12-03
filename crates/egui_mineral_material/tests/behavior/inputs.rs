@@ -1058,13 +1058,22 @@ struct Layout {
 #[test]
 fn a_value_with_no_mineral_impls_is_a_pick_keyed_by_its_label_ids() {
     use egui_mineral_material::text_inputs::FormExt;
-    let mut h = harness(SCREEN, Layout::default(), |ui, l| {
-        egui_mineral::form::Form::new("f", l).show_all(ui);
-    });
+    let mut h = harness(
+        SCREEN,
+        (Layout::default(), Vec::new()),
+        |ui, (l, edits): &mut (Layout, Vec<LayoutEdit>)| {
+            edits.extend(egui_mineral::form::Form::new("f", l).show_all(ui).edits);
+        },
+    );
     h.run();
     h.click("f-align-select");
     h.run();
     h.click("f-align-select-align-end-option");
     h.run();
-    assert_eq!(h.state().value.align, foreign::Align::End);
+    assert_eq!(h.state().value.0.align, foreign::Align::End);
+    assert_eq!(
+        h.state().value.1,
+        [LayoutEdit::Align(foreign::Align::End)],
+        "the edit carries the value"
+    );
 }
