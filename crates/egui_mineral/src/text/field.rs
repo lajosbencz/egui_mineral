@@ -54,7 +54,7 @@ pub struct TextDress {
     /// Hover text.
     pub tooltip: Option<String>,
     /// Overflow of the unfocused single-line value and of the support text; `None` the value scrolls to its
-    /// start and the support text elides its end.
+    /// start and the support text follows the kit: Material elides its end, Fluent wraps.
     pub elide: Option<Elide>,
 }
 
@@ -255,7 +255,7 @@ impl<'a, K: TextChrome> TextField<'a, K> {
 
     /// Overflowing text keeps this part visible: a single-line value while unfocused, and the supporting text.
     /// [`Elide::Start`] shows a path's file name. Default: the value scrolls to its start and the supporting
-    /// text elides its end.
+    /// text follows the kit: Material elides its end, Fluent wraps.
     pub fn elide(mut self, elide: Elide) -> Self {
         self.dress.elide = Some(elide);
         self
@@ -558,7 +558,7 @@ impl<K: TextChrome> TextField<'_, K> {
                 }
                 elide
                     .map(|e| crate::kit::paint::elided(ui.ctx(), text, &part_format, cx.rect.width(), e))
-                    .filter(|g| g.text() != text.as_str())
+                    .filter(|g| g.elided || g.text() != text.as_str())
             })
             .flatten();
         let color = if display.is_some() {
@@ -673,7 +673,7 @@ impl<K: TextChrome> MineralWidget for TextField<'_, K> {
         };
         let lines = self.lines(ui, &m, w, buffer);
         #[expect(clippy::float_cmp, reason = "the width the metrics were measured at")]
-        let m = if lines == self.rows && w == bound {
+        let m = if lines == self.rows && (w == bound || !m.fill_width) {
             m
         } else {
             K::text_metrics(ui, &self.look(id, lines, w, counter.as_deref()))
@@ -703,7 +703,7 @@ impl<K: TextChrome> MineralWidget for TextField<'_, K> {
         let focused = ctx.memory(|m| m.has_focus(edit_id));
         let session = TextSession::begin(&ctx, edit_id, self.commit_on_submit, !self.disabled, self.value, buffer);
         let empty = self.shown(buffer).is_empty();
-        self.revealed = bool::load(&ctx, reveal_id(base));
+        self.revealed = self.has_toggle() && bool::load(&ctx, reveal_id(base));
         let hovered = !self.disabled && ui.rect_contains_pointer(field);
         let live = TextLive {
             focused,

@@ -118,6 +118,7 @@ pub struct TextMetrics {
     /// Container size at [`TextLook::lines`]; the width is the default width.
     pub size: Vec2,
     /// `true`: the container takes the full finite width offered, [`Self::size`] only when unconstrained.
+    /// `false`: the metrics don't depend on [`TextLook::width`].
     pub fill_width: bool,
     /// Room outside the container, e.g. a label above it or the support row below.
     pub margin: MarginF32,

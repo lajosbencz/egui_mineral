@@ -1,11 +1,14 @@
 use std::sync::Arc;
 
 use egui::{
-    Color32, Galley, Id, Pos2, Rangef, Rect, Response, Sense, UiBuilder, epaint::MarginF32, pos2, text::LayoutJob, vec2,
+    Align, Color32, Galley, Id, Pos2, Rangef, Rect, Response, Sense, UiBuilder, epaint::MarginF32, pos2,
+    text::LayoutJob, vec2,
 };
 use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
+    i18n::Direction,
     icon::Icon,
+    layout::Elide,
     semantic::{self, Role, SemanticNode},
     text::{TextChrome, TextLive, TextLook, TextMetrics, TextPaint, TextPart, TextSupport},
     widget::MineralUi,
@@ -113,6 +116,9 @@ fn field_label(look: &TextLook<'_, Fluent>) -> FieldLabel {
         .disabled(look.disabled)
 }
 
+// Narrower wrap room breaks the message into a few glyphs per line; it elides instead.
+const MIN_WRAP_ROOM: f32 = 48.0;
+
 // Support row galleys at `width`: the message, the counter and the message's start indent.
 struct SupportRow {
     text: Option<Arc<Galley>>,
@@ -121,7 +127,7 @@ struct SupportRow {
 }
 
 impl SupportRow {
-    fn new(ctx: &egui::Context, width: f32, support: &TextSupport<'_>) -> Self {
+    fn new(ctx: &egui::Context, width: f32, support: &TextSupport<'_>, rtl: bool) -> Self {
         let format = crate::typography::format(
             ctx,
             crate::typography::TypeSpec {
@@ -143,11 +149,13 @@ impl SupportRow {
             0.0
         };
         let room = (width - indent - count_w).max(0.0);
+        let elide = support.elide.or((room < MIN_WRAP_ROOM).then_some(Elide::End));
         let text = support.text.map(|text| {
-            support.elide.map_or_else(
+            elide.map_or_else(
                 || {
                     let mut job = LayoutJob::single_section(text.to_owned(), format.clone());
                     job.wrap.max_width = room;
+                    job.halign = if rtl { Align::RIGHT } else { Align::LEFT };
                     layout(job)
                 },
                 |elide| egui_mineral::kit::paint::elided(ctx, text, &format, room, elide),
@@ -221,7 +229,8 @@ impl TextChrome for Fluent {
             out.margin.top = field_label_top(ui, look);
         }
         if let Some(support) = &look.support {
-            out.margin.bottom = g::SPACING_VERTICAL_XXS + SupportRow::new(ui.ctx(), look.width, support).height();
+            out.margin.bottom = g::SPACING_VERTICAL_XXS
+                + SupportRow::new(ui.ctx(), look.width, support, ui.i18n().direction() == Direction::Rtl).height();
         }
         out
     }
@@ -316,7 +325,7 @@ impl TextChrome for Fluent {
         let Some(support) = look.support else { return };
         let t = ui.tokens();
         let dir = ui.i18n().direction();
-        let row = SupportRow::new(ui.ctx(), field.width(), &support);
+        let row = SupportRow::new(ui.ctx(), field.width(), &support, dir == Direction::Rtl);
         let y = field.bottom() + g::SPACING_VERTICAL_XXS;
         let p = ui.painter().clone();
         if let (Some(g), Some(text)) = (row.text, support.text) {
@@ -327,7 +336,13 @@ impl TextChrome for Fluent {
             };
             let x = dir.start_x(field, Rangef::new(row.indent, row.indent + g.size().x));
             let rect = Rect::from_min_size(pos2(x, y), g.size());
-            p.galley(rect.min, g, color);
+            // A right-aligned galley's rows end at its position.
+            let at = if g.job.halign == Align::RIGHT {
+                rect.right_top()
+            } else {
+                rect.min
+            };
+            p.galley(at, g, color);
             let part = if support.error { "validation-message" } else { "hint" };
             semantic::emit(ui.ctx(), None, rect, || {
                 SemanticNode::new(look.key.sub(part), Role::Label, text)

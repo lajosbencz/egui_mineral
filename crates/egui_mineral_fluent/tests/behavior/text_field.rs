@@ -38,6 +38,25 @@ fn a_multiline_masked_field_has_no_reveal_button() {
     assert!(h.tree().find_key("pw-field-reveal").is_none());
 }
 
+#[test]
+fn a_reveal_left_on_stays_masked_once_a_trailing_icon_takes_its_slot() {
+    let mut h = harness((String::new(), false), |ui, (v, clear)| {
+        let field = TextField::new("pw", "Password", v).masked(true);
+        ui.mineral(if *clear {
+            field.trailing_icon(ICON_DISMISS, "Clear")
+        } else {
+            field
+        });
+    });
+    h.run();
+    h.click("pw-field-reveal");
+    h.run();
+    h.state_mut().value.0 = "secret".to_owned();
+    h.state_mut().value.1 = true;
+    h.run();
+    assert_eq!(h.node("pw-field").value.as_deref(), Some("******"));
+}
+
 #[derive(Default)]
 struct Typed {
     value: String,
