@@ -184,6 +184,14 @@ impl<T> Choices<T> {
     pub fn items(&self) -> &[(T, Label)] {
         &self.0
     }
+
+    /// [`Self::items`] with their labels translated.
+    pub fn localized(&self, i18n: &I18n) -> Vec<(T, String)>
+    where
+        T: Clone,
+    {
+        self.0.iter().map(|(v, l)| (v.clone(), l.text(i18n))).collect()
+    }
 }
 
 /// Options of a number field.

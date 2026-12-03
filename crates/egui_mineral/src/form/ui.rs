@@ -179,6 +179,11 @@ impl Interaction {
         base.blur(response.drag_stopped() || response.lost_focus())
     }
 
+    /// For a pick or toggle input from its `response`: [`Self::commit`], touching the field on focus loss.
+    pub fn committed(response: &egui::Response) -> Self {
+        Self::commit().blur(response.lost_focus())
+    }
+
     /// Focus left the input: touches the field.
     pub const fn blur(mut self, lost: bool) -> Self {
         self.blur |= lost;

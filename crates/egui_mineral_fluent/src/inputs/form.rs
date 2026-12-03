@@ -1,7 +1,7 @@
 use egui_mineral::date::Date;
 use egui_mineral::form::{
     Action, FieldCtx, FieldInput, FieldKind, FieldWidget, Form, FormFields, FormModel, FormResponse, FormUi,
-    Interaction, Label, LabelSlot, ListAction, ListControl, SubmitControl, kind,
+    Interaction, LabelSlot, ListAction, ListControl, SubmitControl, kind,
 };
 use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::range::Numeric;
@@ -325,7 +325,7 @@ impl<K: ItemKey + FieldInput> FieldWidget<kind::Pick, K> for Fluent {
 
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, K, kind::Pick>, (): &()) -> egui::Response {
         let label = f.label();
-        let items = choices(ui, f.spec().options().items());
+        let items = f.spec().options().localized(ui.i18n());
         let current = f.value().clone();
         picked(
             ui,
@@ -357,7 +357,7 @@ where
         (): &(),
     ) -> egui::Response {
         let label = f.label();
-        let items = choices(ui, f.spec().options().items());
+        let items = f.spec().options().localized(ui.i18n());
         picked(
             ui,
             f,
@@ -385,7 +385,7 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Fluent {
         (): &(),
     ) -> egui::Response {
         let label = f.label();
-        let items = choices(ui, f.spec().options().items());
+        let items = f.spec().options().localized(ui.i18n());
         picked(ui, f, true, Selection::default, |ui, salt, picked, cx| {
             ui.mineral(
                 Dropdown::multi(salt, label, picked)
@@ -474,10 +474,6 @@ impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Fluent {
     }
 }
 
-fn choices<K: Clone>(ui: &MineralUi<'_, Fluent>, items: &[(K, Label)]) -> Vec<(K, String)> {
-    items.iter().map(|(k, l)| (k.clone(), l.text(ui.i18n()))).collect()
-}
-
 // `control` in a `Field` with the label, hint and error; while mixed it edits `blank()`.
 fn wrapped<V: FieldInput, Kd: FieldKind<V>>(
     ui: &mut MineralUi<'_, Fluent>,
@@ -514,14 +510,10 @@ fn picked<V: FieldInput, Kd: FieldKind<V>>(
     control: impl FnOnce(&mut MineralUi<'_, Fluent>, KeyedSalt, &mut V, FieldContext) -> egui::Response,
 ) -> egui::Response {
     wrapped(ui, f, labeled, blank, |ui, salt, value, cx| {
-        stepped(false, control(ui, salt, value, cx))
+        let r = control(ui, salt, value, cx);
+        let edit = Interaction::committed(&r);
+        (r, edit)
     })
-}
-
-// A step or a pick commits the field.
-fn stepped(pending: bool, r: egui::Response) -> (egui::Response, Interaction) {
-    let edit = Interaction::commit().pending(pending).blur(r.lost_focus());
-    (r, edit)
 }
 
 // Fluent Subtitle2, as a form grid section.

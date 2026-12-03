@@ -304,3 +304,17 @@ fn a_nested_value_reads_the_part_of_the_context_its_parent_provides() {
     assert!(report(true).error(email.clone()).is_some());
     assert!(report(false).error(email).is_none());
 }
+
+#[test]
+fn choices_translate_their_labels_in_order() {
+    use egui_mineral_model::form::Choices;
+    let i18n = I18n::with_format(locale!("en-US"), AsciiFormat::default(), &[]).expect("i18n");
+    i18n.set_localizer(Table(locale!("en-US"))).expect("localizer");
+    let choices: Choices<u8> = [(2, Label::Message("Label.Trip.StartDate")), (1, Label::from("Plain"))]
+        .into_iter()
+        .collect();
+    assert_eq!(
+        choices.localized(&i18n),
+        vec![(2, "Departure".to_owned()), (1, "Plain".to_owned())]
+    );
+}

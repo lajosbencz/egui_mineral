@@ -137,7 +137,7 @@ impl<'a> Dress<'a> {
             nf = nf.scrub(rate);
         }
         let r = ui.mineral(nf);
-        let edit = Interaction::commit().pending(r.output().pending).blur(r.lost_focus());
+        let edit = Interaction::committed(r.response()).pending(r.output().pending);
         (r.into_response(), edit)
     }
 }

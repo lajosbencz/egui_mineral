@@ -272,7 +272,7 @@ impl FieldWidget<kind::Check, bool> for Material {
                         let t = rt.tokens();
                         parts::type_label(ui, h, m::SUPPORTING_FONT, t.role(m::SUPPORTING_COLOR), 0);
                     }
-                    (r.response().clone(), Interaction::commit().blur(r.lost_focus()))
+                    (r.response().clone(), Interaction::committed(r.response()))
                 })
                 .inner
             },
@@ -294,7 +294,7 @@ impl FieldWidget<kind::Switch, bool> for Material {
                 || false,
                 |on| {
                     let r = ui.mineral(Switch::new(salt, label, on).label_visible(visible).disabled(disabled));
-                    (r.response().clone(), Interaction::commit().blur(r.lost_focus()))
+                    (r.response().clone(), Interaction::committed(r.response()))
                 },
             )
         })
@@ -308,7 +308,7 @@ impl<K: ItemKey + FieldInput> FieldWidget<kind::Pick, K> for Material {
     fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, K, kind::Pick>, (): &()) -> egui::Response {
         let (error, label) = decor(ui, f);
         let visible = own_label(f);
-        let items = choices(ui, f.spec().options().items());
+        let items = f.spec().options().localized(ui.i18n());
         let supporting = f.supporting();
         let (salt, disabled, current) = (f.salt(), f.disabled(), f.value().clone());
         f.edit(
@@ -323,7 +323,7 @@ impl<K: ItemKey + FieldInput> FieldWidget<kind::Pick, K> for Material {
                     select = select.supporting(h);
                 }
                 let r = ui.mineral(select);
-                (r.response().clone(), Interaction::commit().blur(r.lost_focus()))
+                (r.response().clone(), Interaction::committed(r.response()))
             },
         )
     }
@@ -342,7 +342,7 @@ where
     ) -> egui::Response {
         let (error, label) = decor(ui, f);
         let visible = own_label(f);
-        let items = choices(ui, f.spec().options().items());
+        let items = f.spec().options().localized(ui.i18n());
         let supporting = f.supporting();
         let (salt, disabled) = (f.salt(), f.disabled());
         f.edit(
@@ -357,7 +357,7 @@ where
                     select = select.supporting(h);
                 }
                 let r = ui.mineral(select);
-                (r.response().clone(), Interaction::commit().blur(r.lost_focus()))
+                (r.response().clone(), Interaction::committed(r.response()))
             },
         )
     }
@@ -373,7 +373,7 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Material {
     ) -> egui::Response {
         let (error, label) = decor(ui, f);
         let visible = own_label(f);
-        let items = choices(ui, f.spec().options().items());
+        let items = f.spec().options().localized(ui.i18n());
         let supporting = f.supporting();
         let (salt, disabled) = (f.salt(), f.disabled());
         f.edit(Selection::default, |picked| {
@@ -386,7 +386,7 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Material {
                 select = select.supporting(h);
             }
             let r = ui.mineral(select);
-            (r.response().clone(), Interaction::commit().blur(r.lost_focus()))
+            (r.response().clone(), Interaction::committed(r.response()))
         })
     }
 }
@@ -466,10 +466,6 @@ impl<'a> Dress<'a> {
             disabled: f.disabled(),
         }
     }
-}
-
-fn choices<K: Clone>(ui: &MineralUi<'_, Material>, items: &[(K, egui_mineral::form::Label)]) -> Vec<(K, String)> {
-    items.iter().map(|(k, l)| (k.clone(), l.text(ui.i18n()))).collect()
 }
 
 fn date_picker(
