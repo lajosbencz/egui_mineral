@@ -565,8 +565,8 @@ enum SignupAct {
 
 egui_mineral_material::view! {
     fn signup_form(bind u: Signup) -> SignupAct {
-        Row { u.username { cell.stretch, icon_before: ICON_PERSON, } u.email { cell.stretch, icon_before: ICON_EMAIL, } }
-        Row { u.password { cell.stretch, icon_before: ICON_LOCK, } u.confirm { cell.stretch } }
+        Row { u.username { cell.stretch, icon: ICON_PERSON, } u.email { cell.stretch, icon: ICON_EMAIL, } }
+        Row { u.password { cell.stretch, icon: ICON_LOCK, } u.confirm { cell.stretch } }
         u.bio
         Row { u.role { cell.stretch } u.topics { cell.stretch } }
         Row { u.start { cell.stretch } u.experience { cell.width: 160.0 } }

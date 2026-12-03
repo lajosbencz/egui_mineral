@@ -428,7 +428,7 @@ impl<'a, K: ItemKey> Select<'a, K> {
     }
 
     fn content_width(&self, density: Density, w: f32) -> f32 {
-        w - content_inset(density, self.chrome.leading.is_some()) - content_inset(density, true)
+        w - content_inset(density, self.chrome.dress.icon.is_some()) - content_inset(density, true)
     }
 
     fn chip_widths(&self, ui: &MineralUi<'_, Material>, chips: &[usize]) -> Vec<f32> {
@@ -550,9 +550,9 @@ impl<'a, K: ItemKey> Select<'a, K> {
             label: if labeled { &self.label } else { "" },
             focused,
             floated: focused || summary.as_ref().is_some_and(|s| !s.is_empty()) || !chips.is_empty(),
-            error: self.chrome.error.is_some(),
+            error: self.chrome.dress.error.is_some(),
             disabled: self.disabled,
-            leading: self.chrome.leading,
+            leading: self.chrome.dress.icon,
             trailing: true,
         }
         .paint(ui, field, &t);
@@ -600,8 +600,8 @@ impl<'a, K: ItemKey> Select<'a, K> {
                 changed |= self.commit(i);
             }
         }
-        if self.chrome.error.is_some() || self.chrome.supporting.is_some() {
-            let s = self.chrome.error.as_deref().or(self.chrome.supporting.as_deref());
+        if self.chrome.dress.error.is_some() || self.chrome.dress.supporting.is_some() {
+            let s = self.chrome.support_text();
             text_field::paint_support(ui, field, s, None, colors.supporting, text_field::Elide::End);
         }
         changed
@@ -680,7 +680,7 @@ impl<K: ItemKey> MineralWidget for Select<'_, K> {
 
     fn layout(&self, ui: &MineralUi<'_, Material>, c: Constraints, _: &Self::State) -> Measure {
         let w = c.constrain(vec2(tf::MIN_WIDTH, 0.0)).x;
-        let support = self.chrome.supporting.is_some() || self.chrome.error.is_some();
+        let support = self.chrome.dress.supporting.is_some() || self.chrome.dress.error.is_some();
         text_field::measure(
             c.constrain(vec2(w, self.field_height(ui, w))),
             self.chrome.style.variant,
@@ -709,7 +709,7 @@ impl<K: ItemKey> MineralWidget for Select<'_, K> {
         let mut n = SemanticNode::new(self.key.id(&self.salt), Role::ComboBox, &self.label)
             .value(self.summary())
             .clickable(Availability::disabled_if(self.disabled));
-        n.state.invalid = self.chrome.error.is_some();
+        n.state.invalid = self.chrome.dress.error.is_some();
         n.state.expanded = Some(state.combo.is_open());
         n.active_descendant = state.active_id.filter(|_| state.combo.is_open());
         Some(n)

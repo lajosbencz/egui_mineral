@@ -28,7 +28,7 @@ use egui_mineral::{
 
 use crate::containment::dialog;
 use crate::selection::{PickerModalResponse, PickerResponse};
-use crate::text_inputs::text_field::FieldChrome;
+use crate::text_inputs::text_field::{FieldChrome, WithChrome as _};
 use crate::text_inputs::{TextField, TextFieldVariant};
 use crate::widget::{
     common::{self, Interaction},
@@ -247,13 +247,13 @@ macro_rules! config_builders {
 
         /// Helper text below the docked field and the modal input fields.
         pub fn supporting(mut self, supporting: impl Into<String>) -> Self {
-            self.cfg.chrome.supporting = Some(supporting.into());
+            self.cfg.chrome.dress.supporting = Some(supporting.into());
             self
         }
 
         crate::widget::error_setters! {
             /// Error state and text of the docked field and the modal input fields, in place of the supporting text.
-            |s| s.cfg.chrome.error
+            |s| s.cfg.chrome.dress.error
         }
 
         dialog::picker_label_setters!(cfg.labels);
@@ -374,7 +374,7 @@ impl Config {
     fn field_chrome(&self, default: TextFieldVariant, hint: String) -> FieldChrome {
         let mut c = self.chrome.clone();
         c.style.variant = self.variant.unwrap_or(default);
-        c.placeholder.get_or_insert(hint);
+        c.dress.placeholder.get_or_insert(hint);
         c
     }
 
@@ -448,10 +448,12 @@ impl Config {
             text = format_date(loc, *value);
         }
         // An unparsable entry outranks the app's error.
-        let error = self.text_error(rt, loc, &text).or_else(|| self.chrome.error.clone());
+        let error = self
+            .text_error(rt, loc, &text)
+            .or_else(|| self.chrome.dress.error.clone());
         let hint = input_hint(rt, loc);
         let field = TextField::new(field_salt, &self.label, &mut text)
-            .dress(self.field_chrome(TextFieldVariant::Filled, hint))
+            .chrome(self.field_chrome(TextFieldVariant::Filled, hint))
             .trailing_icon(ui.icons().calendar_month, crate::tr(rt.i18n(), msg::DATE_PICKER_OPEN))
             .maybe_error(error)
             .disabled(self.disabled);
@@ -785,7 +787,7 @@ impl Config {
                                 tr(rt.i18n(), msg.clone()),
                                 &mut work.texts[i],
                             )
-                            .dress(self.field_chrome(TextFieldVariant::Outlined, hint.clone()))
+                            .chrome(self.field_chrome(TextFieldVariant::Outlined, hint.clone()))
                             .maybe_error(error)
                             .preferred_width(field_w),
                         );

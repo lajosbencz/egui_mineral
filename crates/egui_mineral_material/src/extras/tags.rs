@@ -101,12 +101,12 @@ impl<'a> TagsField<'a> {
     }
 
     fn labeled(&self) -> bool {
-        !self.chrome.label_hidden && !self.label.is_empty()
+        self.chrome.dress.label_visible && !self.label.is_empty()
     }
 
     fn content_width(&self, ui: &MineralUi<'_, Material>, w: f32) -> f32 {
         let density = ui.density();
-        let span = w - content_inset(density, self.chrome.leading.is_some()) - content_inset(density, false);
+        let span = w - content_inset(density, self.chrome.dress.icon.is_some()) - content_inset(density, false);
         span - text_field::affix_room(ui, &self.chrome, span)
     }
 
@@ -142,7 +142,7 @@ impl<'a> TagsField<'a> {
     }
 
     fn has_support(&self) -> bool {
-        self.chrome.supporting.is_some() || self.chrome.error.is_some() || self.max.is_some()
+        self.chrome.dress.supporting.is_some() || self.chrome.dress.error.is_some() || self.max.is_some()
     }
 
     fn full(&self) -> bool {
@@ -204,9 +204,9 @@ impl MineralWidget for TagsField<'_> {
             label: if self.labeled() { &self.label } else { "" },
             focused,
             floated: focused || !self.tags.is_empty() || !input.is_empty() || !self.labeled(),
-            error: self.chrome.error.is_some(),
+            error: self.chrome.dress.error.is_some(),
             disabled: self.disabled,
-            leading: self.chrome.leading,
+            leading: self.chrome.dress.icon,
             trailing: false,
         }
         .paint(ui, field, &t);
@@ -277,7 +277,7 @@ impl MineralWidget for TagsField<'_> {
         tags::add(self.tags, done, self.max);
         out.added.extend(self.tags[start..].iter().cloned());
         if self.has_support() {
-            let s = self.chrome.error.as_deref().or(self.chrome.supporting.as_deref());
+            let s = self.chrome.support_text();
             let count = self.max.map(|m| text_field::counter(rt, self.tags.len(), m));
             text_field::paint_support(ui, field, s, count, colors.supporting, text_field::Elide::End);
         }
@@ -290,7 +290,7 @@ impl MineralWidget for TagsField<'_> {
     fn semantics(&self, _: &I18n, _: &WidgetResponse<TagsFieldOutput>, (): &()) -> Option<SemanticNode> {
         let mut n =
             SemanticNode::new(self.key.id(&self.salt), Role::TextInput, &self.label).value(self.tags.join(", "));
-        n.state.invalid = self.chrome.error.is_some();
+        n.state.invalid = self.chrome.dress.error.is_some();
         Some(n.editable(Availability::disabled_if(self.disabled)))
     }
 }

@@ -292,7 +292,7 @@ fn field_hands_its_state_to_the_control_and_names_its_messages() {
                 ui.mineral(
                     TextField::new("f-in", "Email", text)
                         .label_visible(false)
-                        .maybe_error((cx.validation == Some(Validation::Error)).then(String::new)),
+                        .invalid(cx.validation == Some(Validation::Error)),
                 )
             });
     });

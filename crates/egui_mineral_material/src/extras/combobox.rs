@@ -2,7 +2,7 @@ use crate::Material;
 use crate::MaterialExt;
 use crate::Rt;
 use crate::msg;
-use crate::text_inputs::text_field::FieldChrome;
+use crate::text_inputs::text_field::{FieldChrome, WithChrome as _};
 use egui_mineral::kit::{choice::Choice, state::TempState};
 use egui_mineral::select::ItemKey;
 use egui_mineral::semantic::AgentKey;
@@ -156,7 +156,7 @@ impl<'a, K: ItemKey> Combobox<'a, K> {
             rt.icons().arrow_drop_down
         };
         TextField::new(self.salt.clone(), self.label.clone(), &mut *self.text)
-            .dress(std::mem::take(&mut self.chrome))
+            .chrome(std::mem::take(&mut self.chrome))
             .event_filter(text_field::editor_keys(false))
             .trailing_icon(arrow, crate::tr(rt.i18n(), msg::COMBOBOX_TOGGLE))
             .disabled(self.disabled)

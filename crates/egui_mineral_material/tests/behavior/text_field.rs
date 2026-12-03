@@ -146,3 +146,38 @@ fn text_form_fields_bind_strings_and_optional_strings() {
     assert_eq!(h.state().value.contact.name, "Ada");
     assert!(h.state().value.submitted, "Enter in a single-line field submits");
 }
+
+#[test]
+fn a_trailing_icon_takes_the_reveal_slot_and_a_decoration_has_no_node() {
+    let mut h = harness(SCREEN, (String::new(), String::new()), |ui, (a, b)| {
+        ui.mineral(
+            TextField::new("pw", "Password", a)
+                .masked(true)
+                .trailing_icon(egui_mineral_material::icons::ICON_EDIT, "Clear"),
+        );
+        ui.mineral(TextField::new("d", "Amount", b).trailing_decoration(egui_mineral_material::icons::ICON_EDIT));
+    });
+    h.run();
+    assert!(h.tree().find_key("pw-field-reveal").is_none());
+    assert_eq!(h.node("pw-field-trailing").name, "Clear");
+    assert!(h.tree().find_key("d-field-trailing").is_none());
+    assert!(h.tree().find_key("d-field-reveal").is_none());
+}
+
+#[test]
+fn invalid_marks_the_field_without_a_message() {
+    let mut h = harness(SCREEN, String::new(), |ui, v| {
+        ui.mineral(TextField::new("c", "Code", v).invalid(true).supporting("Six letters"));
+    });
+    h.run();
+    assert!(h.node("c-field").state.invalid);
+    let p = render(|ui| {
+        let mut v = String::new();
+        ui.mineral(
+            TextField::new("c", "Code", &mut v)
+                .invalid(true)
+                .supporting("Six letters"),
+        );
+    });
+    assert!(p.text("Six letters").height() > 0.0, "the supporting text stays");
+}

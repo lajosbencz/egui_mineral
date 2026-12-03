@@ -10,14 +10,21 @@ use crate::{
 #[must_use]
 pub struct TextProps {
     icon: Option<Icon>,
+    trailing_decoration: Option<Icon>,
     prefix: Option<String>,
     suffix: Option<String>,
 }
 
 impl TextProps {
     /// Leading icon ([`TextField::icon`]).
-    pub fn icon_before(mut self, icon: impl Into<Icon>) -> Self {
+    pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.icon = Some(icon.into());
+        self
+    }
+
+    /// Non-interactive trailing icon ([`TextField::trailing_decoration`]).
+    pub fn trailing_decoration(mut self, icon: impl Into<Icon>) -> Self {
+        self.trailing_decoration = Some(icon.into());
         self
     }
 
@@ -96,6 +103,9 @@ where
         if let Some(i) = props.icon {
             tf = tf.icon(i);
         }
+        if let Some(i) = props.trailing_decoration {
+            tf = tf.trailing_decoration(i);
+        }
         if let Some(p) = &props.prefix {
             tf = tf.prefix(p.clone());
         }
@@ -107,7 +117,7 @@ where
         let edit = Interaction::typing()
             .pending(r.output().pending)
             .blur(lost)
-            .submit(rows == 1 && r.output().submitted);
+            .submit(r.output().submitted);
         value.set_text(text);
         (r.into_response(), edit)
     })

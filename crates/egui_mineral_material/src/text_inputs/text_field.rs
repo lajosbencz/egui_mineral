@@ -611,10 +611,42 @@ pub(crate) fn counter(rt: &Rt, count: usize, max: usize) -> String {
 }
 
 // Shared with the composites built on the field.
-pub(crate) type FieldChrome = egui_mineral::text::TextDress<TextFieldStyle>;
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FieldChrome {
+    pub(crate) style: TextFieldStyle,
+    pub(crate) dress: egui_mineral::text::TextDress,
+}
+
+impl FieldChrome {
+    // Error message, else supporting text.
+    pub(crate) fn support_text(&self) -> Option<&str> {
+        self.dress.error.as_deref().or(self.dress.supporting.as_deref())
+    }
+
+    // Style and label visibility only, for a part field of a composite.
+    #[cfg(feature = "extras")]
+    pub(crate) fn label_only(&self) -> Self {
+        let mut dress = egui_mineral::text::TextDress::default();
+        dress.label_visible = self.dress.label_visible;
+        Self {
+            style: self.style,
+            dress,
+        }
+    }
+}
+
+pub(crate) trait WithChrome {
+    fn chrome(self, chrome: FieldChrome) -> Self;
+}
+
+impl WithChrome for super::TextField<'_> {
+    fn chrome(self, chrome: FieldChrome) -> Self {
+        self.style(chrome.style).dress(chrome.dress)
+    }
+}
 
 pub(crate) fn show_tooltip(chrome: &FieldChrome, rt: &Rt, response: &Response) {
-    if let Some(tip) = &chrome.tooltip {
+    if let Some(tip) = &chrome.dress.tooltip {
         crate::communication::PlainTooltip::new(tip.clone()).show(rt, response);
     }
 }
@@ -627,7 +659,7 @@ macro_rules! field_chrome_setters {
 
         /// Leading icon.
         pub fn icon(mut self, icon: impl Into<$crate::Icon>) -> Self {
-            self.chrome.leading = Some(icon.into());
+            self.chrome.dress.icon = Some(icon.into());
             self
         }
     };
@@ -639,13 +671,13 @@ macro_rules! field_chrome_setters {
 
         /// Hint shown while empty.
         pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-            self.$($path).+.placeholder = Some(placeholder.into());
+            self.$($path).+.dress.placeholder = Some(placeholder.into());
             self
         }
 
         /// Character limit, with a counter below the field.
         pub fn max_chars(mut self, max_chars: usize) -> Self {
-            self.$($path).+.max_chars = Some(max_chars);
+            self.$($path).+.dress.max_chars = Some(max_chars);
             self
         }
     };
@@ -662,19 +694,19 @@ macro_rules! field_chrome_setters {
 
         /// Text before the input, e.g. a currency sign.
         pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
-            self.$($path).+.prefix = Some(prefix.into());
+            self.$($path).+.dress.prefix = Some(prefix.into());
             self
         }
 
         /// Text after the input, e.g. a unit.
         pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
-            self.$($path).+.suffix = Some(suffix.into());
+            self.$($path).+.dress.suffix = Some(suffix.into());
             self
         }
 
         /// `false` hides the label but keeps it as the accessible name; default `true`.
         pub fn label_visible(mut self, label_visible: bool) -> Self {
-            self.$($path).+.label_hidden = !label_visible;
+            self.$($path).+.dress.label_visible = label_visible;
             self
         }
     };
@@ -682,7 +714,7 @@ macro_rules! field_chrome_setters {
         /// Reading-order edge the value aligns to, edited and displayed; default
         /// [`Edge::Start`]($crate::egui_mineral::layout::Edge::Start).
         pub fn text_align(mut self, text_align: $crate::egui_mineral::layout::Edge) -> Self {
-            self.chrome.text_align = Some(text_align);
+            self.chrome.dress.text_align = Some(text_align);
             self
         }
     };
@@ -698,20 +730,20 @@ macro_rules! field_chrome_setters {
 
         /// Helper text below the field; replaced by an error.
         pub fn supporting(mut self, supporting: impl Into<String>) -> Self {
-            self.chrome.supporting = Some(supporting.into());
+            self.chrome.dress.supporting = Some(supporting.into());
             self
         }
 
         /// [`PlainTooltip`]($crate::communication::PlainTooltip) on hover; also the field's accessible
         /// description.
         pub fn tooltip(mut self, text: impl Into<String>) -> Self {
-            self.chrome.tooltip = Some(text.into());
+            self.chrome.dress.tooltip = Some(text.into());
             self
         }
 
         $crate::widget::error_setters! {
             /// Error colors; `message` replaces the supporting text.
-            |s| s.chrome.error
+            |s| s.chrome.dress.error
         }
     };
 }
@@ -756,7 +788,7 @@ pub(crate) fn affix_room(ui: &MineralUi<'_, Material>, chrome: &FieldChrome, spa
             line_galley(ui.painter(), s, style, Color32::PLACEHOLDER, span).size().x + tf::AFFIX_PADDING
         })
     };
-    room(&chrome.prefix) + room(&chrome.suffix)
+    room(&chrome.dress.prefix) + room(&chrome.dress.suffix)
 }
 
 #[cfg(feature = "extras")]
@@ -797,7 +829,7 @@ pub(crate) fn paint_affixes(ui: &MineralUi<'_, Material>, decor: &DecorOut, cx: 
         s.as_deref()
             .map(|s| line_galley(&p, s, style, colors.affix, decor.span.span()))
     };
-    let (prefix, suffix) = (affix(&chrome.prefix), affix(&chrome.suffix));
+    let (prefix, suffix) = (affix(&chrome.dress.prefix), affix(&chrome.dress.suffix));
     let room = |g: &Option<Arc<Galley>>| g.as_ref().map_or(0.0, |g| g.size().x + tf::AFFIX_PADDING);
     let (lead_room, trail_room) = (room(&prefix), room(&suffix));
     let Sides { left, right } = dir.sides(lead_room, trail_room);
@@ -820,7 +852,7 @@ pub(crate) fn paint_affixes(ui: &MineralUi<'_, Material>, decor: &DecorOut, cx: 
             p.galley(pos2(x, decor.text_top), g, fade(colors.affix, affix_alpha));
         }
     }
-    if let (Some(ph), true) = (&chrome.placeholder, empty && placeholder_alpha > 0.0) {
+    if let (Some(ph), true) = (&chrome.dress.placeholder, empty && placeholder_alpha > 0.0) {
         let g = line_galley(&p, ph, style, colors.placeholder, text_rect.width());
         let x = dir.start_x(text_rect, Rangef::new(0.0, 0.0 + g.size().x));
         p.galley(pos2(x, text_rect.top()), g, fade(colors.placeholder, placeholder_alpha));

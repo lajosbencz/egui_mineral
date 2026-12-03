@@ -207,7 +207,7 @@ impl Composite for DatePicker<'_> {
                 ui.icons().calendar_month,
                 crate::tr(rt.i18n(), crate::msg::DATE_PICKER_OPEN),
             )
-            .maybe_error(invalid.then(String::new))
+            .invalid(invalid)
             .disabled(self.disabled)
             .agent_key(self.key.id(&self.salt));
         if let Some(p) = &self.placeholder {

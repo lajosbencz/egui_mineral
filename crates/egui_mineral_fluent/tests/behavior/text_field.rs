@@ -2,7 +2,7 @@
 
 use egui::{Event, Key};
 use egui_mineral::{form::Form, range::RangeModel, select::Check, semantic::Role};
-use egui_mineral_fluent::prelude::*;
+use egui_mineral_fluent::{icons::ICON_DISMISS, prelude::*};
 
 use crate::support::*;
 
@@ -145,4 +145,87 @@ fn text_form_fields_bind_strings_and_optional_strings() {
     h.press(Key::Enter);
     assert_eq!(h.state().value.contact.name, "Ada");
     assert!(h.state().value.submitted, "Enter in a single-line field submits");
+}
+
+#[test]
+fn a_trailing_icon_takes_the_reveal_slot_and_a_decoration_has_no_node() {
+    let mut h = harness((String::new(), String::new()), |ui, (a, b)| {
+        ui.mineral(
+            TextField::new("pw", "Password", a)
+                .masked(true)
+                .trailing_icon(egui_mineral_fluent::icons::ICON_DISMISS, "Clear"),
+        );
+        ui.mineral(TextField::new("d", "Amount", b).trailing_decoration(egui_mineral_fluent::icons::ICON_DISMISS));
+    });
+    h.run();
+    assert!(h.tree().find_key("pw-field-reveal").is_none());
+    assert_eq!(h.node("pw-field-trailing").name, "Clear");
+    assert!(h.tree().find_key("d-field-trailing").is_none());
+    assert!(h.tree().find_key("d-field-reveal").is_none());
+}
+
+#[test]
+fn invalid_marks_the_field_without_a_message() {
+    let mut h = harness(String::new(), |ui, v| {
+        ui.mineral(TextField::new("c", "Code", v).invalid(true).supporting("Six letters"));
+    });
+    h.run();
+    assert!(h.node("c-field").state.invalid);
+    let p = render(|ui| {
+        let mut v = String::new();
+        ui.mineral(
+            TextField::new("c", "Code", &mut v)
+                .invalid(true)
+                .supporting("Six letters"),
+        );
+    });
+    assert!(p.text("Six letters").height() > 0.0, "the supporting text stays");
+}
+
+#[test]
+fn trailing_buttons_follow_the_field_size() {
+    let mut h = harness((String::new(), String::new()), |ui, (a, b)| {
+        ui.mineral(
+            TextField::new("s", "Small", a)
+                .size(Size::Small)
+                .trailing_icon(ICON_DISMISS, "Clear"),
+        );
+        ui.mineral(
+            TextField::new("l", "Large", b)
+                .size(Size::Large)
+                .trailing_icon(ICON_DISMISS, "Clear"),
+        );
+    });
+    h.run();
+    let (small, large) = (h.node("s-field-trailing").rect, h.node("l-field-trailing").rect);
+    assert!(small.width() < large.width(), "{small:?} vs {large:?}");
+}
+
+#[test]
+fn a_textarea_keeps_its_trailing_button_in_the_first_line() {
+    let mut h = harness(String::new(), |ui, v| {
+        ui.mineral(
+            TextField::new("n", "Notes", v)
+                .rows(4)
+                .trailing_icon(ICON_DISMISS, "Clear"),
+        );
+    });
+    h.run();
+    let (field, button) = (h.node("n-field").rect, h.node("n-field-trailing").rect);
+    assert!(button.bottom() < field.center().y, "{button:?} in {field:?}");
+}
+
+#[test]
+fn a_growing_field_at_one_line_keeps_the_textarea_geometry() {
+    let mut h = harness((String::new(), String::new()), |ui, (a, b)| {
+        ui.mineral(TextField::new("g", "Grow", a).grow_rows(3));
+        ui.mineral(TextField::new("t", "Area", b).rows(2));
+    });
+    h.run();
+    let (grow, area) = (h.node("g-field").rect, h.node("t-field").rect);
+    assert_eq!(
+        grow.height(),
+        area.height(),
+        "both clamp to the textarea minimum height"
+    );
 }

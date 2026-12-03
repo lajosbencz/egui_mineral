@@ -42,21 +42,18 @@ pub trait TextChrome: Stylekit + Sized {
         center: Pos2,
         id: Id,
         icon: Icon,
+        look: &TextLook<'_, Self>,
         paint: &TextPaint,
-        disabled: bool,
     ) -> Response;
+
+    /// Non-interactive icon centered at `center` in the trailing slot ([`TextField::trailing_decoration`]).
+    fn text_icon(ui: &mut MineralUi<'_, Self>, center: Pos2, icon: Icon, look: &TextLook<'_, Self>, paint: &TextPaint);
 
     /// Icon of the reveal toggle of a masked field: it unmasks while `revealed` is `false`.
     fn reveal_icon(ui: &MineralUi<'_, Self>, revealed: bool) -> Icon;
 
-    /// Support row in the bottom [`TextMetrics::margin`] of `field`.
-    fn text_support(
-        ui: &mut MineralUi<'_, Self>,
-        field: Rect,
-        look: &TextLook<'_, Self>,
-        support: &TextSupport<'_>,
-        paint: &TextPaint,
-    );
+    /// Support row ([`TextLook::support`], `Some`) in the bottom [`TextMetrics::margin`] of `field`.
+    fn text_support(ui: &mut MineralUi<'_, Self>, field: Rect, look: &TextLook<'_, Self>, paint: &TextPaint);
 
     /// Paints the field's text `parts` besides the editor: affixes, placeholder and the elided or tabular copy of
     /// an unfocused value, each `galley` at `pos` in `color`.
@@ -84,12 +81,16 @@ pub struct TextLook<'s, K: TextChrome> {
     pub required: bool,
     /// Leading icon.
     pub leading: Option<Icon>,
-    /// Trailing button in the end slot.
+    /// End slot taken by a button or a decoration.
     pub trailing: bool,
     /// Visible lines.
     pub lines: usize,
+    /// Wraps and grows past one line, also while [`Self::lines`] is 1.
+    pub multiline: bool,
+    /// Container width; infinite while measuring without a width bound.
+    pub width: f32,
     /// Support row below the container.
-    pub support: bool,
+    pub support: Option<TextSupport<'s>>,
     /// Error state.
     pub invalid: bool,
     /// Disabled state.
@@ -128,8 +129,10 @@ pub struct TextMetrics {
     pub format: TextFormat,
     /// Space between an affix and the value.
     pub affix_gap: f32,
-    /// Trailing button center from the container's end edge.
+    /// Trailing slot center from the container's end edge.
     pub trailing: f32,
+    /// Trailing slot center from the container's top; `None` the container's middle.
+    pub trailing_y: Option<f32>,
 }
 
 impl TextMetrics {
@@ -144,6 +147,7 @@ impl TextMetrics {
             format,
             affix_gap: 0.0,
             trailing: size.y / 2.0,
+            trailing_y: None,
         }
     }
 }
@@ -217,6 +221,6 @@ pub struct TextSupport<'s> {
     pub error: bool,
     /// Character counter, e.g. `3/10`.
     pub counter: Option<&'s str>,
-    /// Overflow of `text`.
-    pub elide: Elide,
+    /// Overflow of `text`; `None` the kit's own.
+    pub elide: Option<Elide>,
 }

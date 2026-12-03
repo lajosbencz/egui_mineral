@@ -1,13 +1,13 @@
 use egui::{Color32, Id, Pos2, Rect, Response, epaint::MarginF32, vec2};
 use egui_mineral::{
     icon::Icon,
-    text::{TextChrome, TextLive, TextLook, TextMetrics, TextPaint, TextPart, TextSupport},
+    text::{TextChrome, TextLive, TextLook, TextMetrics, TextPaint, TextPart},
     widget::MineralUi,
 };
 
 use super::text_field::{
     Decor, FieldColors, INPUT_FONT, TextFieldStyle, TextFieldVariant, content_inset, field_h, icon_slot, label_cutout,
-    line_h, paint_support, slot_button, support_h, text_top,
+    line_h, paint_support, slot_button, support_h, text_top, trailing_icon_size,
 };
 use crate::{Material, MaterialExt as _, MaterialUiExt as _, motion, spec::defaults::text_field as tf};
 
@@ -61,7 +61,7 @@ impl TextChrome for Material {
         );
         m.margin = MarginF32 {
             top: label_cutout(variant, labeled),
-            bottom: if look.support { support_h() } else { 0.0 },
+            bottom: if look.support.is_some() { support_h() } else { 0.0 },
             ..MarginF32::ZERO
         };
         m.text = MarginF32 {
@@ -125,10 +125,15 @@ impl TextChrome for Material {
         center: Pos2,
         id: Id,
         icon: Icon,
+        look: &TextLook<'_, Self>,
         paint: &TextPaint,
-        disabled: bool,
     ) -> Response {
-        slot_button(ui, center, id, icon, paint.trailing, disabled)
+        slot_button(ui, center, id, icon, paint.trailing, look.disabled)
+    }
+
+    fn text_icon(ui: &mut MineralUi<'_, Self>, center: Pos2, icon: Icon, look: &TextLook<'_, Self>, paint: &TextPaint) {
+        let size = trailing_icon_size(look.style.variant);
+        crate::widget::common::icon(ui.painter(), center, icon, size, paint.trailing);
     }
 
     fn reveal_icon(ui: &MineralUi<'_, Self>, revealed: bool) -> Icon {
@@ -146,20 +151,15 @@ impl TextChrome for Material {
         }
     }
 
-    fn text_support(
-        ui: &mut MineralUi<'_, Self>,
-        field: Rect,
-        _look: &TextLook<'_, Self>,
-        support: &TextSupport<'_>,
-        paint: &TextPaint,
-    ) {
+    fn text_support(ui: &mut MineralUi<'_, Self>, field: Rect, look: &TextLook<'_, Self>, paint: &TextPaint) {
+        let Some(support) = look.support else { return };
         paint_support(
             ui,
             field,
             support.text,
             support.counter.map(str::to_owned),
             paint.support,
-            support.elide,
+            support.elide.unwrap_or_default(),
         );
     }
 

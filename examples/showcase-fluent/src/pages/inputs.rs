@@ -249,7 +249,7 @@ fn composed(ui: &mut FluentUi<'_>, s: &mut State) {
             ui.mineral(
                 TextField::new("fd-1-in", "Name", &mut s.text[0])
                     .label_visible(false)
-                    .maybe_error((cx.validation == Some(Validation::Error)).then(String::new)),
+                    .invalid(cx.validation == Some(Validation::Error)),
             )
         });
     Field::new("fd-2")
@@ -259,7 +259,7 @@ fn composed(ui: &mut FluentUi<'_>, s: &mut State) {
             ui.mineral(
                 TextField::new("fd-2-in", "Email", &mut s.text[1])
                     .label_visible(false)
-                    .maybe_error((cx.validation == Some(Validation::Error)).then(String::new)),
+                    .invalid(cx.validation == Some(Validation::Error)),
             )
         });
     Field::new("fd-3")
@@ -270,7 +270,7 @@ fn composed(ui: &mut FluentUi<'_>, s: &mut State) {
             ui.mineral(
                 TextField::new("fd-3-in", "Code", &mut s.text[2])
                     .label_visible(false)
-                    .maybe_error((cx.validation == Some(Validation::Error)).then(String::new)),
+                    .invalid(cx.validation == Some(Validation::Error)),
             )
         });
     ui.mineral(InfoLabel::new(
@@ -453,8 +453,8 @@ enum SignupAct {
 egui_mineral_fluent::view! {
     fn signup_form(bind u: Signup) -> SignupAct {
         FormGrid {
-            u.name { icon_before: ICON_PERSON, }
-            u.email { icon_before: ICON_MAIL, }
+            u.name { icon: ICON_PERSON, }
+            u.email { icon: ICON_MAIL, }
             u.pet
             u.start
         }

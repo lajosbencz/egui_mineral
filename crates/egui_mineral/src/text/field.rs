@@ -20,40 +20,64 @@ use crate::{
     widget::{Availability, MineralUi, MineralWidget, WidgetFrame, WidgetResponse},
 };
 
-/// Decoration of a [`TextField`] besides its value and editing options; composite widgets built on the field
-/// keep one and hand it over with [`TextField::dress`]. `S` is the kit's [`TextChrome::TextStyle`].
-#[derive(Clone, Debug, Default)]
+/// Decoration of a [`TextField`] besides its value, editing options and kit style; composite widgets built on
+/// the field keep one and hand it over with [`TextField::dress`]. Fields match the setters of [`TextField`].
+#[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct TextDress<S> {
-    /// Kit look options.
-    pub style: S,
+pub struct TextDress {
     /// Hint shown while empty.
     pub placeholder: Option<String>,
     /// Help text below the field; replaced by an error message.
     pub supporting: Option<String>,
     /// Error state; a non-empty message replaces the supporting text.
     pub error: Option<String>,
+    /// Error state without a message, e.g. one a surrounding field shows.
+    pub invalid: bool,
     /// Leading icon.
-    pub leading: Option<Icon>,
+    pub icon: Option<Icon>,
+    /// Non-interactive trailing icon, below a trailing button or the reveal toggle.
+    pub trailing_decoration: Option<Icon>,
     /// Text before the value, e.g. a currency sign.
     pub prefix: Option<String>,
     /// Text after the value, e.g. a unit.
     pub suffix: Option<String>,
     /// Character limit, with a counter below the field.
     pub max_chars: Option<usize>,
-    /// Label kept as the accessible name only, not drawn.
-    pub label_hidden: bool,
+    /// `false`: the label is the accessible name only, not drawn.
+    pub label_visible: bool,
     /// Marks the label as required.
     pub required: bool,
     /// Reading-order edge the value aligns to; `None` the start.
     pub text_align: Option<Edge>,
     /// Digits of the unfocused value keep one width ([`tabular_figures`](crate::kit::paint::tabular_figures)).
-    pub tabular: bool,
+    pub tabular_figures: bool,
     /// Hover text.
     pub tooltip: Option<String>,
     /// Overflow of the unfocused single-line value and of the support text; `None` the value scrolls to its
     /// start and the support text elides its end.
     pub elide: Option<Elide>,
+}
+
+impl Default for TextDress {
+    fn default() -> Self {
+        Self {
+            placeholder: None,
+            supporting: None,
+            error: None,
+            invalid: false,
+            icon: None,
+            trailing_decoration: None,
+            prefix: None,
+            suffix: None,
+            max_chars: None,
+            label_visible: true,
+            required: false,
+            text_align: None,
+            tabular_figures: false,
+            tooltip: None,
+            elide: None,
+        }
+    }
 }
 
 /// Text field over `egui::TextEdit`, painted by the kit `K` ([`TextChrome`]).
@@ -64,7 +88,8 @@ pub struct TextField<'a, K: TextChrome> {
     key: AgentKey,
     label: String,
     value: &'a mut String,
-    dress: TextDress<K::TextStyle>,
+    style: K::TextStyle,
+    dress: TextDress,
     trailing: Option<(Icon, String)>,
     masked: bool,
     reveal_toggle: bool,
@@ -103,6 +128,7 @@ impl<'a, K: TextChrome> TextField<'a, K> {
             key: crate::agent_key!("field"),
             label: label.into(),
             value,
+            style: K::TextStyle::default(),
             dress: TextDress::default(),
             trailing: None,
             masked: false,
@@ -121,17 +147,17 @@ impl<'a, K: TextChrome> TextField<'a, K> {
 
     /// Kit look options; default `K::TextStyle::default()`.
     pub fn style(mut self, style: K::TextStyle) -> Self {
-        self.dress.style = style;
+        self.style = style;
         self
     }
 
     /// Kit look options, for the kit's setters.
     pub fn style_mut(&mut self) -> &mut K::TextStyle {
-        &mut self.dress.style
+        &mut self.style
     }
 
-    /// Replaces the whole decoration.
-    pub fn dress(mut self, dress: TextDress<K::TextStyle>) -> Self {
+    /// Replaces the decoration set so far; the kit style stays.
+    pub fn dress(mut self, dress: TextDress) -> Self {
         self.dress = dress;
         self
     }
@@ -160,9 +186,22 @@ impl<'a, K: TextChrome> TextField<'a, K> {
         self
     }
 
+    /// Error state without a message, e.g. one a surrounding field shows; default `false`.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.dress.invalid = invalid;
+        self
+    }
+
     /// Leading icon.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
-        self.dress.leading = Some(icon.into());
+        self.dress.icon = Some(icon.into());
+        self
+    }
+
+    /// Non-interactive trailing icon, e.g. a unit or status glyph; a trailing button or the reveal toggle takes
+    /// the slot instead.
+    pub fn trailing_decoration(mut self, icon: impl Into<Icon>) -> Self {
+        self.dress.trailing_decoration = Some(icon.into());
         self
     }
 
@@ -186,7 +225,7 @@ impl<'a, K: TextChrome> TextField<'a, K> {
 
     /// `false` hides the label but keeps it as the accessible name; default `true`.
     pub fn label_visible(mut self, label_visible: bool) -> Self {
-        self.dress.label_hidden = !label_visible;
+        self.dress.label_visible = label_visible;
         self
     }
 
@@ -204,7 +243,7 @@ impl<'a, K: TextChrome> TextField<'a, K> {
 
     /// Digits of the unfocused single-line value keep one width; default `false`.
     pub fn tabular_figures(mut self, tabular_figures: bool) -> Self {
-        self.dress.tabular = tabular_figures;
+        self.dress.tabular_figures = tabular_figures;
         self
     }
 
@@ -222,7 +261,8 @@ impl<'a, K: TextChrome> TextField<'a, K> {
         self
     }
 
-    /// Trailing icon button named `label`; reports [`TextFieldOutput::trailing_clicked`].
+    /// Trailing icon button named `label`; reports [`TextFieldOutput::trailing_clicked`]. Takes the slot of the
+    /// reveal toggle.
     pub fn trailing_icon(mut self, icon: impl Into<Icon>, label: impl Into<String>) -> Self {
         self.trailing = Some((icon.into(), label.into()));
         self
@@ -234,7 +274,8 @@ impl<'a, K: TextChrome> TextField<'a, K> {
         self
     }
 
-    /// Masked single-line fields only: trailing button that unmasks the value; default `true`.
+    /// Masked single-line fields without a [`Self::trailing_icon`]: trailing button that unmasks the value;
+    /// default `true`.
     pub fn reveal_toggle(mut self, reveal_toggle: bool) -> Self {
         self.reveal_toggle = reveal_toggle;
         self
@@ -312,21 +353,35 @@ impl<'a, K: TextChrome> TextField<'a, K> {
     }
 
     fn labeled(&self) -> bool {
-        !self.dress.label_hidden && !self.label.is_empty()
+        self.dress.label_visible && !self.label.is_empty()
     }
 
     fn has_toggle(&self) -> bool {
-        self.masked && self.reveal_toggle && !self.multiline()
+        self.masked && self.reveal_toggle && !self.multiline() && self.trailing.is_none()
     }
 
     fn has_trailing(&self) -> bool {
-        self.has_toggle() || self.trailing.is_some()
+        self.has_toggle() || self.trailing.is_some() || self.dress.trailing_decoration.is_some()
     }
 
-    fn has_support(&self) -> bool {
-        self.dress.supporting.is_some()
-            || self.dress.error.as_ref().is_some_and(|e| !e.is_empty())
-            || self.dress.max_chars.is_some()
+    fn is_invalid(&self) -> bool {
+        self.dress.invalid || self.dress.error.is_some()
+    }
+
+    fn counter(&self, ui: &MineralUi<'_, K>, buffer: &EditBuffer<String>) -> Option<String> {
+        let max = self.dress.max_chars?;
+        Some(super::counter(ui.i18n(), self.shown(buffer).chars().count(), max))
+    }
+
+    fn support<'s>(&'s self, counter: Option<&'s str>) -> Option<TextSupport<'s>> {
+        let error = self.dress.error.as_deref().filter(|e| !e.is_empty());
+        let text = error.or(self.dress.supporting.as_deref());
+        (text.is_some() || counter.is_some()).then_some(TextSupport {
+            text,
+            error: error.is_some(),
+            counter,
+            elide: self.dress.elide,
+        })
     }
 
     fn shown<'s>(&'s self, buffer: &'s EditBuffer<String>) -> &'s str {
@@ -337,18 +392,20 @@ impl<'a, K: TextChrome> TextField<'a, K> {
         }
     }
 
-    fn look(&self, id: Id, lines: usize) -> TextLook<'_, K> {
+    fn look<'s>(&'s self, id: Id, lines: usize, width: f32, counter: Option<&'s str>) -> TextLook<'s, K> {
         TextLook {
             id,
             key: self.key.id(&self.salt),
-            style: &self.dress.style,
+            style: &self.style,
             label: if self.labeled() { &self.label } else { "" },
             required: self.dress.required,
-            leading: self.dress.leading,
+            leading: self.dress.icon,
             trailing: self.has_trailing(),
             lines,
-            support: self.has_support(),
-            invalid: self.dress.error.is_some(),
+            multiline: self.multiline(),
+            width,
+            support: self.support(counter),
+            invalid: self.is_invalid(),
             disabled: self.disabled,
         }
     }
@@ -369,13 +426,12 @@ impl<'a, K: TextChrome> TextField<'a, K> {
     }
 
     // Visible lines of a `width` wide field: `rows`, grown to the wrapped text up to `grow_rows` more.
-    fn lines(&self, ui: &MineralUi<'_, K>, id: Id, width: f32, buffer: &EditBuffer<String>) -> usize {
+    fn lines(&self, ui: &MineralUi<'_, K>, m: &TextMetrics, width: f32, buffer: &EditBuffer<String>) -> usize {
         if self.grow_rows == 0 {
             return self.rows;
         }
-        let m = K::text_metrics(ui, &self.look(id, self.rows));
         let mut job = LayoutJob::single_section(self.shown(buffer).to_owned(), m.format.clone());
-        job.wrap.max_width = self.text_width(ui, &m, width).max(1.0);
+        job.wrap.max_width = self.text_width(ui, m, width).max(1.0);
         let galley = ui.fonts_mut(|f| f.layout_job(job));
         galley.rows.len().clamp(self.rows, self.max_lines())
     }
@@ -488,19 +544,20 @@ impl<K: TextChrome> TextField<'_, K> {
         let (interactive, max_chars, event_filter) = (!self.disabled, self.dress.max_chars, self.event_filter);
         let format = with_color(&cx.metrics.format, cx.paint.input);
         let align = self.dress.text_align.unwrap_or(Edge::Start);
-        let (tabular, elide) = (self.dress.tabular, self.dress.elide);
+        let (tabular, elide) = (self.dress.tabular_figures, self.dress.elide);
         let text = session.text(self.value, buffer);
         // The unfocused editor stays for clicks and Tab; an elided or tabular copy is painted over its
         // transparent text.
+        let part_format = with_color(&format, Color32::PLACEHOLDER);
         let display = (!cx.focused && rows.is_none() && !mask)
             .then(|| {
                 if tabular {
-                    let mut job = crate::kit::paint::tabular_figures(ui.ctx(), text, &format);
+                    let mut job = crate::kit::paint::tabular_figures(ui.ctx(), text, &part_format);
                     job.wrap = TextWrapping::truncate_at_width(cx.rect.width());
                     return Some(ui.fonts_mut(|f| f.layout_job(job)));
                 }
                 elide
-                    .map(|e| crate::kit::paint::elided(ui.ctx(), text, &format, cx.rect.width(), e))
+                    .map(|e| crate::kit::paint::elided(ui.ctx(), text, &part_format, cx.rect.width(), e))
                     .filter(|g| g.text() != text.as_str())
             })
             .flatten();
@@ -516,7 +573,7 @@ impl<K: TextChrome> TextField<'_, K> {
                 .measured_from(align)
                 .start_x(cx.rect, Rangef::new(0.0, g.size().x));
             let y = line_top(cx.rect, g.size().y, cx.metrics.v_align);
-            K::text_parts(ui, &[TextPart::new(pos2(x, y), Arc::clone(g), Color32::PLACEHOLDER)]);
+            K::text_parts(ui, &[TextPart::new(pos2(x, y), Arc::clone(g), cx.paint.input)]);
         }
         BareEdit::new(cx.id, cx.rect, with_color(&format, color), cx.paint.selection)
             .caret(cx.paint.caret)
@@ -542,79 +599,58 @@ impl<K: TextChrome> TextField<'_, K> {
             })
     }
 
+    // Trailing slot; the reveal state after a toggle click.
     fn show_trailing(
-        &mut self,
+        &self,
         ui: &mut MineralUi<'_, K>,
-        field: Rect,
         base: Id,
-        cx: (&TextMetrics, &TextPaint),
+        look: &TextLook<'_, K>,
+        cx: (Rect, &TextMetrics, &TextPaint),
         out: &mut TextFieldOutput,
-    ) {
-        let (m, paint) = cx;
+    ) -> bool {
+        let (field, m, paint) = cx;
         let ctx = ui.ctx().clone();
         let x = ui
             .i18n()
             .direction()
             .reversed()
             .start_x(field, Rangef::point(m.trailing));
-        let center = pos2(x, field.center().y);
-        let (key, disabled) = (self.key.id(&self.salt), self.disabled);
-        if self.has_toggle() {
-            let revealed = self.revealed;
-            let icon = K::reveal_icon(ui, revealed);
-            let r = K::text_button(ui, center, trailing_id(base), icon, paint, disabled);
-            let revealed = if r.clicked() {
-                let flipped = !revealed;
-                flipped.store(&ctx, reveal_id(base));
-                self.revealed = flipped;
+        let y = m.trailing_y.map_or(field.center().y, |y| field.top() + y);
+        let center = pos2(x, y);
+        let disabled = self.disabled;
+        if let Some((icon, label)) = &self.trailing {
+            let r = K::text_button(ui, center, trailing_id(base), *icon, look, paint);
+            out.trailing_clicked = r.clicked();
+            semantic::emit(&ctx, Some(r.id), r.rect, || {
+                SemanticNode::new(look.key.sub("trailing"), Role::Button, label)
+                    .clickable(Availability::disabled_if(disabled))
+            });
+        } else if self.has_toggle() {
+            let icon = K::reveal_icon(ui, self.revealed);
+            let r = K::text_button(ui, center, trailing_id(base), icon, look, paint);
+            let revealed = self.revealed ^ r.clicked();
+            if r.clicked() {
+                revealed.store(&ctx, reveal_id(base));
                 if ctx.current_pass_index() == 0 {
                     ctx.request_discard("password reveal toggled after the editor laid out");
                 }
-                flipped
-            } else {
-                revealed
-            };
+            }
             let name = ui.i18n().tr(if revealed {
                 crate::i18n::msg::PASSWORD_HIDE
             } else {
                 crate::i18n::msg::PASSWORD_SHOW
             });
             semantic::emit(&ctx, Some(r.id), r.rect, || {
-                let mut n = SemanticNode::new(key.sub("reveal"), Role::Button, name)
+                let mut n = SemanticNode::new(look.key.sub("reveal"), Role::Button, name)
                     .clickable(Availability::disabled_if(disabled));
                 n.state.checked = Some(revealed.into());
                 n
             });
-        } else if let Some((icon, label)) = &self.trailing {
-            let r = K::text_button(ui, center, trailing_id(base), *icon, paint, disabled);
-            out.trailing_clicked = r.clicked();
-            semantic::emit(&ctx, Some(r.id), r.rect, || {
-                SemanticNode::new(key.sub("trailing"), Role::Button, label)
-                    .clickable(Availability::disabled_if(disabled))
-            });
+            return revealed;
+        } else if let Some(icon) = self.dress.trailing_decoration {
+            K::text_icon(ui, center, icon, look, paint);
         }
-    }
-
-    fn show_support(
-        &self,
-        ui: &mut MineralUi<'_, K>,
-        field: Rect,
-        look: &TextLook<'_, K>,
-        paint: &TextPaint,
-        shown_chars: usize,
-    ) {
-        let error = self.dress.error.as_deref().filter(|e| !e.is_empty());
-        let counter = self
-            .dress
-            .max_chars
-            .map(|max| super::counter(ui.i18n(), shown_chars, max));
-        let support = TextSupport {
-            text: error.or(self.dress.supporting.as_deref()),
-            error: error.is_some(),
-            counter: counter.as_deref(),
-            elide: self.dress.elide.unwrap_or_default(),
-        };
-        K::text_support(ui, field, look, &support, paint);
+        self.revealed
     }
 }
 
@@ -627,17 +663,20 @@ impl<K: TextChrome> MineralWidget for TextField<'_, K> {
 
     fn layout(&self, ui: &MineralUi<'_, K>, constraints: Constraints, buffer: &Self::State) -> Measure {
         let id = self.base_id(ui);
-        let m = K::text_metrics(ui, &self.look(id, self.rows));
-        let w = if m.fill_width && constraints.max.x.is_finite() {
-            constraints.max.x
+        let counter = self.counter(ui, buffer);
+        let bound = constraints.max.x;
+        let m = K::text_metrics(ui, &self.look(id, self.rows, bound, counter.as_deref()));
+        let w = if m.fill_width && bound.is_finite() {
+            bound
         } else {
             constraints.constrain(vec2(m.size.x, 0.0)).x
         };
-        let lines = self.lines(ui, id, w, buffer);
-        let m = if lines == self.rows {
+        let lines = self.lines(ui, &m, w, buffer);
+        #[expect(clippy::float_cmp, reason = "the width the metrics were measured at")]
+        let m = if lines == self.rows && w == bound {
             m
         } else {
-            K::text_metrics(ui, &self.look(id, lines))
+            K::text_metrics(ui, &self.look(id, lines, w, counter.as_deref()))
         };
         Measure::new(constraints.constrain(vec2(w, m.size.y))).margin(m.margin)
     }
@@ -652,7 +691,14 @@ impl<K: TextChrome> MineralWidget for TextField<'_, K> {
         let base = self.base_id(ui);
         let edit_id = base.with("edit");
         let field = frame.zones.visual;
-        let lines = self.lines(ui, base, field.width(), buffer);
+        let counter = self.counter(ui, buffer);
+        let probe = K::text_metrics(ui, &self.look(base, self.rows, field.width(), counter.as_deref()));
+        let lines = self.lines(ui, &probe, field.width(), buffer);
+        let m = if lines == self.rows {
+            probe
+        } else {
+            K::text_metrics(ui, &self.look(base, lines, field.width(), counter.as_deref()))
+        };
         let mut out = TextFieldOutput::default();
         let focused = ctx.memory(|m| m.has_focus(edit_id));
         let session = TextSession::begin(&ctx, edit_id, self.commit_on_submit, !self.disabled, self.value, buffer);
@@ -665,11 +711,12 @@ impl<K: TextChrome> MineralWidget for TextField<'_, K> {
             hovered,
             pressed: hovered && ctx.input(|i| i.pointer.primary_down()),
         };
-        let (m, paint) = {
-            let look = self.look(base, lines);
-            let m = K::text_metrics(ui, &look);
-            (m, K::text_frame(ui, field, &look, live))
-        };
+        let paint = K::text_frame(
+            ui,
+            field,
+            &self.look(base, lines, field.width(), counter.as_deref()),
+            live,
+        );
         let Sides { left, right } = ui.i18n().direction().sides(m.text.left, m.text.right);
         let content = Rect::from_min_max(
             pos2(field.left() + left, field.top() + m.text.top),
@@ -693,17 +740,23 @@ impl<K: TextChrome> MineralWidget for TextField<'_, K> {
             },
         );
         // After the editor: Tab order is registration order.
-        self.show_trailing(ui, field, base, (&m, &paint), &mut out);
+        self.revealed = self.show_trailing(
+            ui,
+            base,
+            &self.look(base, lines, field.width(), counter.as_deref()),
+            (field, &m, &paint),
+            &mut out,
+        );
         if !focused && !self.disabled && frame.response.clicked() {
             ctx.memory_mut(|m| m.request_focus(edit_id));
         }
         let settled = session.end(&mut te, self.multiline(), self.value, buffer);
         (out.edit, out.submitted, out.blurred, out.pending) =
             (settled.edit, settled.submitted, settled.blurred, settled.pending);
-        if self.has_support() {
-            let chars = self.shown(buffer).chars().count();
-            let look = self.look(base, lines);
-            self.show_support(ui, field, &look, &paint, chars);
+        let counter = self.counter(ui, buffer);
+        let look = self.look(base, lines, field.width(), counter.as_deref());
+        if look.support.is_some() {
+            K::text_support(ui, field, &look, &paint);
         }
         if let Some(tip) = &self.dress.tooltip {
             K::text_tooltip(ui, &te, tip);
@@ -733,7 +786,7 @@ impl<K: TextChrome> MineralWidget for TextField<'_, K> {
         let mut node = SemanticNode::new(self.key.id(&self.salt), role, &self.label)
             .value(value)
             .editable(Availability::disabled_if(self.disabled));
-        node.state.invalid = self.dress.error.is_some();
+        node.state.invalid = self.is_invalid();
         node.state.required = self.dress.required;
         node.state.range = self.spin;
         node.state.expanded = self.expanded;

@@ -1324,7 +1324,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         self.field_of(key, K::inline_label, show_field)
     }
 
-    /// Field `key` in the kit widget of its kind, dressed by the props `props` sets, e.g. `|p| p.icon_before(..)`.
+    /// Field `key` in the kit widget of its kind, dressed by the props `props` sets, e.g. `|p| p.icon(..)`.
     pub fn show_with<V: FieldInput, Kd: FieldKind<V>>(
         &mut self,
         key: FieldKey<T, V, Kd>,

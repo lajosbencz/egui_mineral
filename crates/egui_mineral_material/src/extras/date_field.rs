@@ -67,7 +67,7 @@ impl<'a> DateField<'a> {
     crate::text_inputs::text_field::field_chrome_setters!(affix);
 
     fn labeled(&self) -> bool {
-        !self.chrome.label_hidden && !self.label.is_empty()
+        self.chrome.dress.label_visible && !self.label.is_empty()
     }
 
     /// Allowed range; out-of-range entries show an error. Default unbounded.
@@ -333,7 +333,7 @@ impl MineralWidget for DateField<'_> {
         } else if complete_invalid {
             Some(tr(rt.i18n(), msg::DATE_INVALID))
         } else {
-            self.chrome.error.clone()
+            self.chrome.dress.error.clone()
         };
 
         let decor = Decor {
@@ -344,7 +344,7 @@ impl MineralWidget for DateField<'_> {
             floated: focused || !seg.is_empty() || !self.labeled(),
             error: error.is_some(),
             disabled: self.disabled,
-            leading: self.chrome.leading,
+            leading: self.chrome.dress.icon,
             trailing: false,
         }
         .paint(ui, field, &t);
@@ -378,7 +378,7 @@ impl MineralWidget for DateField<'_> {
         if focused && !self.disabled && ctx.memory(|m| m.owns_ime_events(r.id)) {
             request_ime(ui, field, seg_rects[st.active.min(2)]);
         }
-        let support = error.as_deref().or(self.chrome.supporting.as_deref());
+        let support = error.as_deref().or(self.chrome.dress.supporting.as_deref());
         text_field::paint_support(ui, field, support, None, colors.supporting, text_field::Elide::End);
 
         st.segments = Some(seg);
@@ -393,7 +393,7 @@ impl MineralWidget for DateField<'_> {
         });
         let mut n = SemanticNode::new(self.key.id(&self.salt), Role::DateInput, &self.label).value(value);
         n.state.invalid =
-            self.chrome.error.is_some() || st.segments.is_some_and(|s| !s.is_empty() && self.value.is_none());
+            self.chrome.dress.error.is_some() || st.segments.is_some_and(|s| !s.is_empty() && self.value.is_none());
         Some(n.editable(Availability::disabled_if(self.disabled)))
     }
 }

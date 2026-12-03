@@ -34,7 +34,7 @@ egui_mineral_fluent::view! {
     }
 
     fn team_form(bind t: Team) -> Act {
-        Row { t.title { cell.stretch, icon_before: egui_mineral_fluent::icons::ICON_PEOPLE, } t.public }
+        Row { t.title { cell.stretch, icon: egui_mineral_fluent::icons::ICON_PEOPLE, } t.public }
         for m in t.members [remove, reorder, append: "Add member"] {
             member_row(m)
         }

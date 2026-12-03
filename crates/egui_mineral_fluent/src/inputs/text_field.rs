@@ -1,5 +1,7 @@
+use std::sync::Arc;
+
 use egui::{
-    Color32, Id, Pos2, Rangef, Rect, Response, Sense, UiBuilder, epaint::MarginF32, pos2, text::LayoutJob, vec2,
+    Color32, Galley, Id, Pos2, Rangef, Rect, Response, Sense, UiBuilder, epaint::MarginF32, pos2, text::LayoutJob, vec2,
 };
 use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::{
@@ -111,6 +113,64 @@ fn field_label(look: &TextLook<'_, Fluent>) -> FieldLabel {
         .disabled(look.disabled)
 }
 
+// Support row galleys at `width`: the message, the counter and the message's start indent.
+struct SupportRow {
+    text: Option<Arc<Galley>>,
+    count: Option<Arc<Galley>>,
+    indent: f32,
+}
+
+impl SupportRow {
+    fn new(ctx: &egui::Context, width: f32, support: &TextSupport<'_>) -> Self {
+        let format = crate::typography::format(
+            ctx,
+            crate::typography::TypeSpec {
+                size: ty::FONT_SIZE_BASE_200,
+                line_height: ty::LINE_HEIGHT_BASE_200,
+                weight: ty::FONT_WEIGHT_REGULAR,
+            },
+            Color32::PLACEHOLDER,
+        );
+        let layout = |job: LayoutJob| ctx.fonts_mut(|f| f.layout_job(job));
+        let count = support
+            .counter
+            .map(|c| layout(LayoutJob::single_section(c.to_owned(), format.clone())));
+        let count_w = count.as_ref().map_or(0.0, |g| g.size().x + g::SPACING_HORIZONTAL_S);
+        // `useSecondaryTextBaseClassName`: the error icon hangs in the start padding.
+        let indent = if support.error {
+            fd::VALIDATION_ICON + g::SPACING_HORIZONTAL_XS
+        } else {
+            0.0
+        };
+        let room = (width - indent - count_w).max(0.0);
+        let text = support.text.map(|text| {
+            support.elide.map_or_else(
+                || {
+                    let mut job = LayoutJob::single_section(text.to_owned(), format.clone());
+                    job.wrap.max_width = room;
+                    layout(job)
+                },
+                |elide| egui_mineral::kit::paint::elided(ctx, text, &format, room, elide),
+            )
+        });
+        Self { text, count, indent }
+    }
+
+    fn height(&self) -> f32 {
+        self.text
+            .as_ref()
+            .map_or(0.0, |g| g.size().y)
+            .max(ty::LINE_HEIGHT_BASE_200)
+    }
+}
+
+// Start padding and first line center of a multiline field.
+fn area_slot(look: &TextLook<'_, Fluent>, line: f32) -> (f32, f32) {
+    let (_, _, pad_v, pad_h) = area_spec(look.style.size);
+    let stroke = g::STROKE_WIDTH_THIN;
+    (stroke + pad_h, stroke + pad_v + line / 2.0)
+}
+
 impl TextChrome for Fluent {
     type TextStyle = TextFieldStyle;
 
@@ -119,18 +179,22 @@ impl TextChrome for Fluent {
         let m = c.metrics();
         let format = c.text_format(ui.ctx(), &ui.tokens());
         let stroke = g::STROKE_WIDTH_THIN;
-        let mut out = if look.lines > 1 {
+        let mut out = if look.multiline {
             let (min, max, pad_v, pad_h) = area_spec(look.style.size);
             // Border box: the text, `padding-bottom` for the focus underline and both borders.
             let text = look.lines as f32 * m.line + 2.0 * pad_v;
             let height = text.clamp(min, max) + ta::FOCUS_UNDERLINE + 2.0 * stroke;
             let mut out = TextMetrics::new(vec2(inp::DEFAULT_WIDTH, height), format);
+            let slot = |taken: bool| if taken { m.icon + m.gap } else { 0.0 };
             out.text = MarginF32 {
-                left: stroke + pad_h,
-                right: stroke + pad_h,
+                left: stroke + pad_h + slot(look.leading.is_some()),
+                right: stroke + pad_h + slot(look.trailing),
                 top: stroke + pad_v,
                 bottom: stroke + pad_v + ta::FOCUS_UNDERLINE,
             };
+            let (start, center) = area_slot(look, m.line);
+            out.trailing = start + m.icon / 2.0;
+            out.trailing_y = Some(center);
             out
         } else {
             let p = pads(
@@ -148,16 +212,16 @@ impl TextChrome for Fluent {
                 bottom: stroke,
             };
             out.v_align = egui::Align::Center;
+            out.trailing = stroke + m.root + m.icon / 2.0;
             out
         };
         out.fill_width = true;
         out.affix_gap = m.gap;
-        out.trailing = stroke + m.root + m.icon / 2.0;
         if !look.label.is_empty() {
             out.margin.top = field_label_top(ui, look);
         }
-        if look.support {
-            out.margin.bottom = g::SPACING_VERTICAL_XXS + ty::LINE_HEIGHT_BASE_200;
+        if let Some(support) = &look.support {
+            out.margin.bottom = g::SPACING_VERTICAL_XXS + SupportRow::new(ui.ctx(), look.width, support).height();
         }
         out
     }
@@ -179,22 +243,20 @@ impl TextChrome for Fluent {
             &t,
         );
         let dir = ui.i18n().direction();
-        if let (Some(icon), true) = (look.leading, look.lines <= 1) {
-            let start = g::STROKE_WIDTH_THIN + m.root;
+        if let Some(icon) = look.leading {
+            let (start, y) = if look.multiline {
+                let (start, center) = area_slot(look, m.line);
+                (start, field.top() + center)
+            } else {
+                (g::STROKE_WIDTH_THIN + m.root, field.center().y)
+            };
             let x = dir.start_x(field, Rangef::new(start, start + m.icon)) + m.icon / 2.0;
-            paint::icon(
-                ui.painter(),
-                pos2(x, field.center().y),
-                icon,
-                false,
-                m.icon,
-                c.icon_color(&t),
-            );
+            paint::icon(ui.painter(), pos2(x, y), icon, false, m.icon, c.icon_color(&t));
         }
         if !look.label.is_empty() {
             let (above, _) = label_pads(look.style.size);
             let label = field_label(look);
-            let size = label.size_wrapped(ui, field.width());
+            let size = label.size_wrapped(ui, look.width);
             let top = field.top() - field_label_top(ui, look) + above;
             let rect = Rect::from_min_size(pos2(field.left(), top), vec2(field.width(), size.y));
             let rt = ui.rt();
@@ -219,13 +281,13 @@ impl TextChrome for Fluent {
         center: Pos2,
         id: Id,
         icon: Icon,
+        look: &TextLook<'_, Self>,
         paint: &TextPaint,
-        disabled: bool,
     ) -> Response {
         let t = ui.tokens();
-        let size = inp::CONTENT_ICON;
+        let size = chrome(look).metrics().icon;
         let slot = Rect::from_center_size(center, vec2(size, size));
-        let sense = if disabled { Sense::hover() } else { Sense::click() };
+        let sense = if look.disabled { Sense::hover() } else { Sense::click() };
         let r = ui.interact(slot.expand(g::SPACING_HORIZONTAL_XS), id, sense);
         if r.hovered() {
             ui.painter()
@@ -235,71 +297,49 @@ impl TextChrome for Fluent {
         r
     }
 
+    fn text_icon(ui: &mut MineralUi<'_, Self>, center: Pos2, icon: Icon, look: &TextLook<'_, Self>, paint: &TextPaint) {
+        let size = chrome(look).metrics().icon;
+        paint::icon(ui.painter(), center, icon, false, size, paint.trailing);
+    }
+
     fn reveal_icon(ui: &MineralUi<'_, Self>, revealed: bool) -> Icon {
         if revealed { ui.icons().eye_off } else { ui.icons().eye }
     }
 
     fn text_parts(ui: &mut MineralUi<'_, Self>, parts: &[TextPart]) {
         for part in parts {
-            ui.painter()
-                .galley(part.pos, std::sync::Arc::clone(&part.galley), part.color);
+            ui.painter().galley(part.pos, Arc::clone(&part.galley), part.color);
         }
     }
 
-    fn text_support(
-        ui: &mut MineralUi<'_, Self>,
-        field: Rect,
-        look: &TextLook<'_, Self>,
-        support: &TextSupport<'_>,
-        paint: &TextPaint,
-    ) {
+    fn text_support(ui: &mut MineralUi<'_, Self>, field: Rect, look: &TextLook<'_, Self>, paint: &TextPaint) {
+        let Some(support) = look.support else { return };
         let t = ui.tokens();
         let dir = ui.i18n().direction();
-        let format = crate::typography::format(
-            ui.ctx(),
-            crate::typography::TypeSpec {
-                size: ty::FONT_SIZE_BASE_200,
-                line_height: ty::LINE_HEIGHT_BASE_200,
-                weight: ty::FONT_WEIGHT_REGULAR,
-            },
-            Color32::PLACEHOLDER,
-        );
+        let row = SupportRow::new(ui.ctx(), field.width(), &support);
         let y = field.bottom() + g::SPACING_VERTICAL_XXS;
         let p = ui.painter().clone();
-        let count = support
-            .counter
-            .map(|c| p.layout_job(LayoutJob::single_section(c.to_owned(), format.clone())));
-        let count_w = count.as_ref().map_or(0.0, |g| g.size().x + g::SPACING_HORIZONTAL_S);
-        if let Some(text) = support.text {
-            let (color, icon) = if support.error {
-                let red = t.color(ColorPaletteRedForeground1);
-                (red, Some(ui.icons().error_circle))
+        if let (Some(g), Some(text)) = (row.text, support.text) {
+            let color = if support.error {
+                t.color(ColorPaletteRedForeground1)
             } else {
-                (paint.support, None)
+                paint.support
             };
-            // `useSecondaryTextBaseClassName`: the icon hangs in the start padding.
-            let indent = icon.map_or(0.0, |_| fd::VALIDATION_ICON + g::SPACING_HORIZONTAL_XS);
-            let g = egui_mineral::kit::paint::elided(
-                p.ctx(),
-                text,
-                &format,
-                field.width() - indent - count_w,
-                support.elide,
-            );
-            let x = dir.start_x(field, Rangef::new(indent, indent + g.size().x));
+            let x = dir.start_x(field, Rangef::new(row.indent, row.indent + g.size().x));
             let rect = Rect::from_min_size(pos2(x, y), g.size());
             p.galley(rect.min, g, color);
             let part = if support.error { "validation-message" } else { "hint" };
             semantic::emit(ui.ctx(), None, rect, || {
                 SemanticNode::new(look.key.sub(part), Role::Label, text)
             });
-            if let Some(icon) = icon {
+            if support.error {
                 let at = dir.start_x(field, Rangef::new(0.0, fd::VALIDATION_ICON));
                 let center = pos2(at + fd::VALIDATION_ICON / 2.0, y + ty::LINE_HEIGHT_BASE_200 / 2.0);
+                let icon = ui.icons().error_circle;
                 paint::icon(&p, center, icon, true, fd::VALIDATION_ICON, color);
             }
         }
-        if let Some(g) = count {
+        if let Some(g) = row.count {
             let x = dir.reversed().start_x(field, Rangef::new(0.0, g.size().x));
             p.galley(pos2(x, y), g, paint.support);
         }
@@ -309,5 +349,5 @@ impl TextChrome for Fluent {
 // Height of the label block above the container.
 fn field_label_top(ui: &MineralUi<'_, Fluent>, look: &TextLook<'_, Fluent>) -> f32 {
     let (above, below) = label_pads(look.style.size);
-    above + field_label(look).size_wrapped(ui, f32::INFINITY).y + below
+    above + field_label(look).size_wrapped(ui, look.width).y + below
 }

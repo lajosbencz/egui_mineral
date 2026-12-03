@@ -198,7 +198,7 @@ egui_mineral::i18n::messages!(
 ///     }
 ///
 ///     pub fn team_form(bind t: Team) -> Act {
-///         Row { t.title { cell.stretch, icon_before: egui_mineral_fluent::icons::ICON_PEOPLE, } t.public }
+///         Row { t.title { cell.stretch, icon: egui_mineral_fluent::icons::ICON_PEOPLE, } t.public }
 ///         Section("Crew") {
 ///             Note("Everyone listed can edit the team.")
 ///             for m in t.members [divider, remove, reorder, append: "Add member"] {

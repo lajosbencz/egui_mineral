@@ -4,7 +4,7 @@ use crate::MaterialUiExt as _;
 use crate::Rt;
 use crate::adaptive::Density;
 use crate::msg;
-use crate::text_inputs::text_field::FieldChrome;
+use crate::text_inputs::text_field::{FieldChrome, WithChrome as _};
 use egui::{Align, Context, CursorIcon, Event, Id, Layout, MouseWheelUnit, Ui, Vec2, vec2};
 use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::kit::state::TempState;
@@ -130,7 +130,7 @@ impl<'a, N: Numeric> NumberField<'a, N> {
     /// Shows the unfocused value with every digit in a cell as wide as the widest one, so its width
     /// holds as digits change (fonts' own `tnum` figures cannot be requested); default `false`.
     pub fn tabular_figures(mut self, tabular_figures: bool) -> Self {
-        self.chrome.tabular = tabular_figures;
+        self.chrome.dress.tabular_figures = tabular_figures;
         self
     }
 
@@ -223,7 +223,7 @@ impl<'a, N: Numeric> NumberField<'a, N> {
 
     fn field<'t>(&'t self, text: &'t mut String, v: Option<f64>) -> TextField<'t> {
         TextField::new(self.salt.child("field"), self.label.clone(), text)
-            .dress(self.chrome.clone())
+            .chrome(self.chrome.clone())
             .disabled(self.disabled)
             // Arrows step the value and Escape cancels, so the editor keeps them.
             .event_filter(text_field::editor_keys(true))
@@ -234,14 +234,14 @@ impl<'a, N: Numeric> NumberField<'a, N> {
     fn row_metrics(&self, density: Density, foot: Option<Vec2>, total: f32, gap: f32) -> RowMetrics {
         let slot = foot.map_or(0.0, |f| f.x + gap);
         let field_w = (total - 2.0 * slot).max(MIN_FIELD_W);
-        let support = self.chrome.supporting.is_some() || self.chrome.error.is_some();
+        let support = self.chrome.dress.supporting.is_some() || self.chrome.dress.error.is_some();
         let measure = text_field::measure(
             vec2(
                 field_w,
                 field_h(
                     density,
                     self.chrome.style.variant,
-                    !self.label.is_empty() && !self.chrome.label_hidden,
+                    !self.label.is_empty() && self.chrome.dress.label_visible,
                 ),
             ),
             self.chrome.style.variant,
