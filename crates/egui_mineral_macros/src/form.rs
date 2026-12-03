@@ -17,6 +17,8 @@ struct TypeAttrs {
     context: Option<Type>,
     // `edit(..)`: attributes of the generated `<Type>Edit`.
     edit: Vec<syn::Meta>,
+    // `defaults(..)`: `FieldSpec` setters every leaf field starts with; `on` holds a `ValidateOn` variant.
+    defaults: Vec<(Ident, Option<Expr>)>,
 }
 
 // Message id template of `ids`/`help_ids`: literal text and placeholders.
@@ -156,6 +158,25 @@ fn type_attrs(attrs: &[syn::Attribute]) -> syn::Result<TypeAttrs> {
                 out.help_ids = Some(IdPattern::parse(&meta.value()?.parse()?)?);
             } else if meta.path.is_ident("context") {
                 out.context = Some(meta.value()?.parse()?);
+            } else if meta.path.is_ident("defaults") {
+                meta.parse_nested_meta(|d| {
+                    let Some(name) = d.path.get_ident().cloned() else {
+                        return Err(d.error("expected a single identifier"));
+                    };
+                    let value = if name == "on" {
+                        let on: Ident = d.value()?.parse()?;
+                        if !["Change", "Blur", "Submit"].contains(&on.to_string().as_str()) {
+                            return Err(Error::new(on.span(), "expected `Change`, `Blur` or `Submit`"));
+                        }
+                        Some(syn::parse_quote!(#on))
+                    } else if d.input.peek(syn::Token![=]) {
+                        Some(d.value()?.parse()?)
+                    } else {
+                        None
+                    };
+                    out.defaults.push((name, value));
+                    Ok(())
+                })?;
             } else if meta.path.is_ident("edit") {
                 let content;
                 syn::parenthesized!(content in meta.input);
@@ -164,7 +185,7 @@ fn type_attrs(attrs: &[syn::Attribute]) -> syn::Result<TypeAttrs> {
             } else {
                 return Err(meta.error(
                     "expected `crate = path`, `check = path`, `messages = path`, `prefix = \"..\"`, `ids = \"..\"`, \
-                     `help_ids = \"..\"`, `context = Type` or `edit(attr, ..)`",
+                     `help_ids = \"..\"`, `context = Type`, `defaults(option, ..)` or `edit(attr, ..)`",
                 ));
             }
             Ok(())
@@ -339,6 +360,8 @@ struct EditArm {
 
 struct Ctx<'a> {
     form: TokenStream2,
+    // `defaults(..)` setters, before each field's own.
+    defaults: &'a [(Ident, Option<Expr>)],
     // `<Type>Edit`.
     edit: Ident,
     // The form type with its generics.
@@ -367,6 +390,18 @@ fn is_action(ty: &Type, kind: Option<&syn::Path>) -> bool {
         || matches!(ty, Type::Path(t) if t.qself.is_none() && last(&t.path)),
         last,
     )
+}
+
+// `FieldSpec` setters of the type's `defaults(..)`.
+fn spec_defaults(form: &TokenStream2, defaults: &[(Ident, Option<Expr>)]) -> Vec<TokenStream2> {
+    defaults
+        .iter()
+        .map(|(name, value)| match value {
+            Some(on) if name == "on" => quote_spanned!(name.span()=> .validate_on(#form::ValidateOn::#on)),
+            Some(value) => quote_spanned!(name.span()=> .#name(#value)),
+            None => quote_spanned!(name.span()=> .#name(true)),
+        })
+        .collect()
 }
 
 // Returns whether the field is an `Action`.
@@ -428,6 +463,7 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         (None, None, None) => quote!(),
     };
     let on = a.on.as_ref().map(|on| quote!(.validate_on(#form::ValidateOn::#on)));
+    let defaults = spec_defaults(form, cx.defaults);
     let options = a
         .options
         .iter()
@@ -447,7 +483,7 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
     out.specs.push(quote! {
         #[doc(hidden)]
         fn #spec_fn(&self #context_param) -> #form::FieldSpec<#fty, #kd> {
-            #form::FieldSpec::new(#label) #supporting #on #disabled #(#options)*
+            #form::FieldSpec::new(#label) #(#defaults)* #supporting #on #disabled #(#options)*
         }
     });
     out.keys.push(Key {
@@ -649,6 +685,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let ty_generics = input.generics.split_for_impl().1;
     let cx = Ctx {
         form: quote!(#root::form),
+        defaults: &attrs.defaults,
         edit: format_ident!("{}Edit", ty),
         ty: quote!(#ty #ty_generics),
         v: Ident::new("v", Span::mixed_site()),

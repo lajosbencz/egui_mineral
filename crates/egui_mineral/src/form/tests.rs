@@ -2087,3 +2087,27 @@ fn a_mixed_field_edited_without_a_blank_writes_the_bound_value() {
     assert!(h.state().value.1, "the field is mixed");
     assert_eq!(h.state().value.0.n, 7);
 }
+
+#[test]
+fn mixed_all_marks_every_field() {
+    let mut h = harness(
+        |ui, (value, seen): &mut (Panel, Vec<bool>)| {
+            seen.clear();
+            Form::new("m", value).mixed_all().show_with(ui, |f| {
+                f.custom(Panel::KEYS.title, |ui, c| {
+                    seen.push(c.mixed());
+                    ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
+                });
+                f.nested(Panel::KEYS.main, |f| {
+                    f.custom(Item::KEYS.qty, |ui, c| {
+                        seen.push(c.mixed());
+                        ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
+                    })
+                });
+            });
+        },
+        (Panel::default(), Vec::new()),
+    );
+    h.run();
+    assert_eq!(h.state().value.1, [true, true]);
+}

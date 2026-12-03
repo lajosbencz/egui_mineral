@@ -209,7 +209,7 @@ pub struct Form<'a, T: FormModel> {
     submit_label: Option<String>,
     locale: Option<Arc<dyn LocaleFormat>>,
     pending: bool,
-    mixed: &'a [FieldPath],
+    mixed: ui::Mixed<'a>,
     submit: bool,
 }
 
@@ -239,7 +239,7 @@ impl<'a, T: FormModel> Form<'a, T> {
             submit_label: None,
             locale: None,
             pending: false,
-            mixed: &[],
+            mixed: ui::Mixed::Fields(&[]),
             submit: true,
         }
     }
@@ -254,7 +254,13 @@ impl<'a, T: FormModel> Form<'a, T> {
     /// Fields whose value stands for several differing values, e.g. of a multi-object selection; their inputs
     /// show blank or indeterminate ([`FieldCtx::mixed`]).
     pub fn mixed(mut self, fields: &'a [FieldPath]) -> Self {
-        self.mixed = fields;
+        self.mixed = ui::Mixed::Fields(fields);
+        self
+    }
+
+    /// [`Self::mixed`] for every field, e.g. an inspector over a multi-selection that does not compare values.
+    pub fn mixed_all(mut self) -> Self {
+        self.mixed = ui::Mixed::All;
         self
     }
 

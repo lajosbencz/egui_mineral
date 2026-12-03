@@ -404,3 +404,22 @@ fn edits_apply_and_their_inverses_undo_them() {
     let back: Vec<RouteEdit> = serde_json::from_str(&json).unwrap_or_default();
     assert_eq!(back, edits);
 }
+
+#[derive(Default, Form)]
+#[form(defaults(commit_on_submit, on = Blur))]
+struct Defaults {
+    name: String,
+    #[form(commit_on_submit = false, on = Change)]
+    live: String,
+}
+
+#[test]
+fn type_defaults_start_every_field_and_field_options_override_them() {
+    let d = Defaults::default();
+    let name = Defaults::KEYS.name.spec(&d, &());
+    assert!(name.commits_on_submit());
+    assert_eq!(name.validates_on(), egui_mineral_model::form::ValidateOn::Blur);
+    let live = Defaults::KEYS.live.spec(&d, &());
+    assert!(!live.commits_on_submit());
+    assert_eq!(live.validates_on(), egui_mineral_model::form::ValidateOn::Change);
+}

@@ -38,6 +38,8 @@ pub use edit::ListEdit;
 /// - `context = Type`: [`FormModel::Context`]; conditions and field option expressions read it as `context`.
 ///   Nested values and list items take the context their parent's [`Provide`]s: `()`, the same type
 ///   (`#[derive(FormContext)]`), or a part the app projects with an `impl Provide<Part> for Type`.
+/// - `defaults(option, ..)`: field options every field starts with, overridden by its own: `on = ..` and the
+///   [`FieldSpec`] options of every kind, e.g. `defaults(commit_on_submit, on = Blur)`.
 /// - `edit(attr, ..)`: attributes of the generated `<Type>Edit`, e.g. `edit(derive(serde::Serialize,
 ///   serde::Deserialize))` to store edits; it always derives `Clone`, `Debug` and `PartialEq`.
 /// - `crate = path`: path of `egui_mineral_model` (or `egui_mineral`, which re-exports it).

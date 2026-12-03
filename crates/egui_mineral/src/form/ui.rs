@@ -523,7 +523,7 @@ pub fn layout<K, R>(
             label: None,
         },
     );
-    let mut pass = Pass::new(&salt, &mut state, &report, &[], &options);
+    let mut pass = Pass::new(&salt, &mut state, &report, Mixed::Fields(&[]), &options);
     let mut unit = ();
     add(&mut FormUi {
         ui: ui.reborrow(),
@@ -949,6 +949,22 @@ struct Collected<K> {
 type Heading<K> = Box<dyn FnOnce(&mut MineralUi<'_, K>) -> egui::Response>;
 
 // Form state of one pass, apart from the `Ui` the fields go in.
+// Fields of a form standing for several differing values.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Mixed<'a> {
+    Fields(&'a [FieldPath]),
+    All,
+}
+
+impl Mixed<'_> {
+    fn contains(self, path: &FieldPath) -> bool {
+        match self {
+            Self::Fields(fields) => fields.contains(path),
+            Self::All => true,
+        }
+    }
+}
+
 pub(super) struct Pass<'a, K> {
     pub(super) salt: &'a KeyedSalt,
     pub(super) state: &'a mut FormState,
@@ -958,7 +974,7 @@ pub(super) struct Pass<'a, K> {
     pub(super) widgets: Vec<(FieldId, egui::Id)>,
     pub(super) edits: Vec<FormEdit>,
     pub(super) gesture: EditGesture,
-    pub(super) mixed: &'a [FieldPath],
+    pub(super) mixed: Mixed<'a>,
     pub(super) filter: Option<&'a mut dyn FnMut(&str) -> bool>,
     // Enter in a field asked to submit.
     pub(super) submit: bool,
@@ -994,7 +1010,7 @@ impl<'a, K> Pass<'a, K> {
         salt: &'a KeyedSalt,
         state: &'a mut FormState,
         report: &'a Report,
-        mixed: &'a [FieldPath],
+        mixed: Mixed<'a>,
         controls: &'a SubmitOptions,
     ) -> Self {
         Self {
