@@ -7,7 +7,7 @@ use egui_mineral::{
     widget::{Availability, Interaction, MineralUi},
 };
 
-use super::text_field::{TextFieldExt, TextFieldStyle, spin_size};
+use super::text_field::{TextFieldStyle, spin_size};
 use super::textbox::InputAppearance;
 use crate::spec::ColorToken::{
     ColorNeutralBackground1Hover, ColorNeutralBackground1Pressed, ColorNeutralBackground3Hover,
@@ -27,11 +27,11 @@ use crate::{
 /// Fluent `SpinButton`: a number field over any [`Numeric`] with the step buttons stacked in its end, the `Field`
 /// label above it and its hint or error below. Typed text commits on Enter or blur by default
 /// ([`commit_on_submit`](egui_mineral::number::NumberField::commit_on_submit)); keys, buttons and the wheel over
-/// the focused field step.
+/// the focused field step. [`Size::Large`](crate::Size::Large) is medium, as in React.
 pub type SpinButton<'a, N = f64> = egui_mineral::number::NumberField<'a, Fluent, N>;
 
 impl NumberChrome for Fluent {
-    const COMMIT_ON_SUBMIT: bool = true;
+    const NUMBERS_COMMIT_ON_SUBMIT: bool = true;
 
     fn step_layout(_: &MineralUi<'_, Self>, style: &TextFieldStyle) -> StepLayout {
         StepLayout::Inside {
@@ -71,18 +71,7 @@ impl NumberChrome for Fluent {
     }
 }
 
-impl<N: Numeric> TextFieldExt for SpinButton<'_, N> {
-    fn appearance(mut self, appearance: InputAppearance) -> Self {
-        self.style_mut().appearance = appearance;
-        self
-    }
-
-    /// [`Size::Small`] or [`Size::Medium`] (default); [`Size::Large`] is medium, as in React.
-    fn size(mut self, size: Size) -> Self {
-        self.style_mut().size = size;
-        self
-    }
-}
+super::text_field::text_field_ext!(SpinButton<'_, N>, N: Numeric);
 
 // useBaseButtonClassName / useButtonStyles `:enabled` colors per appearance.
 fn button_ramps(appearance: InputAppearance) -> (Ramp, Ramp) {

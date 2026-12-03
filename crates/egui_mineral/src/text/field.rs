@@ -6,7 +6,7 @@ use egui::{
     vec2,
 };
 
-use super::{TextChrome, TextLive, TextLook, TextMetrics, TextPaint, TextPart, TextSupport};
+use super::{TextChrome, TextLive, TextLook, TextMetrics, TextPaint, TextPart, TextPurpose, TextSupport};
 use crate::{
     edit::{EditBuffer, EditEvent},
     i18n::{DirectionExt as _, I18n, Sides},
@@ -100,8 +100,7 @@ pub struct TextField<'a, K: TextChrome> {
     commit_on_submit: bool,
     event_filter: Option<EventFilter>,
     spin: Option<NumericRange>,
-    steps: bool,
-    search: bool,
+    purpose: TextPurpose,
     support_row: bool,
     expanded: Option<bool>,
     active_descendant: Option<Id>,
@@ -143,8 +142,7 @@ impl<'a, K: TextChrome> TextField<'a, K> {
             commit_on_submit: false,
             event_filter: None,
             spin: None,
-            steps: false,
-            search: false,
+            purpose: TextPurpose::Plain,
             support_row: false,
             expanded: None,
             active_descendant: None,
@@ -152,6 +150,7 @@ impl<'a, K: TextChrome> TextField<'a, K> {
     }
 
     super::dress_setters!();
+    super::dress_setters!(value);
 
     /// Character limit, with a counter below the field.
     pub fn max_chars(mut self, max_chars: usize) -> Self {
@@ -224,15 +223,19 @@ impl<'a, K: TextChrome> TextField<'a, K> {
         self
     }
 
-    /// Spin button semantics over `range`, e.g. a number field: increment and decrement actions.
-    pub fn spin(mut self, range: Option<NumericRange>) -> Self {
+    // Spin button semantics over `range`: increment and decrement actions.
+    pub(crate) fn spin(mut self, range: Option<NumericRange>) -> Self {
         self.spin = range;
         self
     }
 
-    /// Search input semantics; default `false`.
+    /// Search input semantics, and the kit's search geometry ([`TextPurpose::Search`]); default `false`.
     pub fn search(mut self, search: bool) -> Self {
-        self.search = search;
+        self.purpose = if search {
+            TextPurpose::Search
+        } else {
+            TextPurpose::Plain
+        };
         self
     }
 
@@ -311,14 +314,15 @@ impl<'a, K: TextChrome> TextField<'a, K> {
             support: self.support(counter),
             invalid: self.is_invalid(),
             disabled: self.disabled,
-            steps: self.steps,
-            search: self.search,
+            purpose: self.purpose,
         }
     }
 
     // Number field step buttons inside the container ([`StepLayout::Inside`](crate::number::StepLayout)).
     pub(crate) const fn steps(mut self, steps: bool) -> Self {
-        self.steps = steps;
+        if steps {
+            self.purpose = TextPurpose::Steps;
+        }
         self
     }
 
@@ -337,6 +341,9 @@ impl<'a, K: TextChrome> TextField<'a, K> {
         let paint = K::text_frame(ui, field, &look, live);
         let content = content_rect(ui.i18n().direction(), field, &metrics);
         let text = self.paint_affixes(ui, content, &metrics, &paint, !live.filled);
+        if let Some(icon) = self.dress.trailing_decoration {
+            K::text_icon(ui, trailing_center(ui, field, &metrics), icon, &look, &paint);
+        }
         Shell { metrics, paint, text }
     }
 
@@ -406,6 +413,15 @@ pub(crate) struct Shell {
     pub(crate) paint: TextPaint,
     // Left for the value after the insets and affixes.
     pub(crate) text: Rect,
+}
+
+fn trailing_center(ui: &MineralUi<'_, impl Sized>, field: Rect, m: &TextMetrics) -> egui::Pos2 {
+    let x = ui
+        .i18n()
+        .direction()
+        .reversed()
+        .start_x(field, Rangef::point(m.trailing));
+    pos2(x, m.trailing_y.map_or(field.center().y, |y| field.top() + y))
 }
 
 // `field` inset by the metrics' text insets in reading order.
@@ -575,13 +591,7 @@ impl<K: TextChrome> TextField<'_, K> {
     ) -> bool {
         let (field, m, paint) = cx;
         let ctx = ui.ctx().clone();
-        let x = ui
-            .i18n()
-            .direction()
-            .reversed()
-            .start_x(field, Rangef::point(m.trailing));
-        let y = m.trailing_y.map_or(field.center().y, |y| field.top() + y);
-        let center = pos2(x, y);
+        let center = trailing_center(ui, field, m);
         let disabled = self.disabled;
         if let Some((icon, label)) = &self.trailing {
             let r = K::text_button(ui, center, trailing_id(base), *icon, look, paint);
@@ -733,7 +743,7 @@ impl<K: TextChrome> MineralWidget for TextField<'_, K> {
             None if self.expanded.is_some() => Role::ComboBox,
             _ if self.masked => Role::PasswordInput,
             _ if self.multiline() => Role::MultilineTextInput,
-            _ if self.search => Role::SearchInput,
+            _ if self.purpose == TextPurpose::Search => Role::SearchInput,
             _ => Role::TextInput,
         };
         let shown = self.shown(buffer);

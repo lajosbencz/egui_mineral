@@ -722,3 +722,24 @@ fn date_field_reports_an_out_of_range_entry_without_a_layout_shift() {
     assert!(h.node("d-date").state.invalid);
     assert_eq!(h.rect("d-date"), rest);
 }
+
+#[test]
+fn date_field_paints_its_trailing_decoration_and_aligns_segments() {
+    use egui_mineral::layout::Edge;
+    let icon: egui_mineral::icon::Icon = egui_mineral_material::icons::ICON_EDIT.into();
+    let x = |align: Edge| {
+        let p = render(|ui| {
+            ui.mineral(
+                DateField::new("d", "Date", &mut Some(Date::constant(2025, 6, 10)))
+                    .trailing_decoration(egui_mineral_material::icons::ICON_EDIT)
+                    .text_align(align),
+            );
+        });
+        p.text(&icon.regular().ch().to_string());
+        p.text("2025").left()
+    };
+    assert!(
+        x(Edge::End) > x(Edge::Start),
+        "end-aligned segments move to the far edge"
+    );
+}

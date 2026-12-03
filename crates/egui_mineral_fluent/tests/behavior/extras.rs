@@ -601,3 +601,57 @@ fn date_field_reports_an_out_of_range_entry_without_a_layout_shift() {
     p.text("mm");
     p.text("yyyy");
 }
+
+#[test]
+fn date_field_paints_its_trailing_decoration_and_aligns_segments() {
+    use egui_mineral::layout::Edge;
+    let icon: egui_mineral::icon::Icon = egui_mineral_fluent::icons::ICON_DISMISS.into();
+    let x = |align: Edge| {
+        let p = crate::support::render(|ui| {
+            ui.mineral(
+                egui_mineral_fluent::extras::DateField::new(
+                    "d",
+                    "Date",
+                    &mut Some(egui_mineral::date::Date::constant(2025, 6, 10)),
+                )
+                .trailing_decoration(egui_mineral_fluent::icons::ICON_DISMISS)
+                .text_align(align),
+            );
+        });
+        p.text(&icon.regular().ch().to_string());
+        p.text("2025").left()
+    };
+    assert!(
+        x(Edge::End) > x(Edge::Start),
+        "end-aligned segments move to the far edge"
+    );
+}
+
+#[test]
+fn text_inputs_take_the_field_validation() {
+    use egui_mineral_fluent::inputs::{TextField, TextFieldExt as _, Validation};
+    let mut h = harness(Some(Validation::Error), |ui, v| {
+        let mut text = String::new();
+        let (mut n, mut d) = (0.0, None);
+        ui.mineral(TextField::new("t", "Name", &mut text).validation(*v));
+        ui.mineral(
+            egui_mineral_fluent::inputs::SpinButton::new(
+                "s",
+                "Qty",
+                egui_mineral::range::RangeModel::new(0.0, 9.0),
+                &mut n,
+            )
+            .validation(*v),
+        );
+        ui.mineral(egui_mineral_fluent::extras::DateField::new("d", "Date", &mut d).validation(*v));
+    });
+    h.run();
+    for key in ["t-field", "s-field", "d-date"] {
+        assert!(h.node(key).state.invalid, "{key} invalid on error");
+    }
+    h.state_mut().value = Some(Validation::Warning);
+    h.run();
+    for key in ["t-field", "s-field", "d-date"] {
+        assert!(!h.node(key).state.invalid, "{key} valid on warning");
+    }
+}

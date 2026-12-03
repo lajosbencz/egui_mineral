@@ -511,7 +511,7 @@ fn picked<V: FieldInput, Kd: FieldKind<V>>(
 ) -> egui::Response {
     wrapped(ui, f, labeled, blank, |ui, salt, value, cx| {
         let r = control(ui, salt, value, cx);
-        let edit = Interaction::committed(&r);
+        let edit = Interaction::pick(&r);
         (r, edit)
     })
 }

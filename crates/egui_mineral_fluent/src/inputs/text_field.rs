@@ -10,10 +10,11 @@ use egui_mineral::{
     icon::Icon,
     layout::Elide,
     semantic::{self, Role, SemanticNode},
-    text::{TextChrome, TextLive, TextLook, TextMetrics, TextPaint, TextPart, TextSupport},
+    text::{TextChrome, TextLive, TextLook, TextMetrics, TextPaint, TextPart, TextPurpose, TextSupport},
     widget::MineralUi,
 };
 
+use super::field::Validation;
 use super::label::FieldLabel;
 use super::textbox::{Chrome, InputAppearance, Live, Slots, pads, paint_frame};
 use crate::spec::ColorToken::{
@@ -51,24 +52,41 @@ pub trait TextFieldExt: Sized {
     /// Default [`Size::Medium`].
     #[must_use]
     fn size(self, size: Size) -> Self;
+
+    /// Validation state, as [`FieldContext::validation`](super::FieldContext::validation) hands it over: only
+    /// [`Validation::Error`] marks the field invalid, the `Field` shows every message.
+    #[must_use]
+    fn validation(self, validation: Option<Validation>) -> Self;
 }
 
-impl TextFieldExt for TextField<'_> {
-    fn appearance(mut self, appearance: InputAppearance) -> Self {
-        self.style_mut().appearance = appearance;
-        self
-    }
+// `TextFieldExt` for a core field aliased with the `Fluent` kit.
+macro_rules! text_field_ext {
+    ($ty:ty $(, $g:ident: $b:path)?) => {
+        impl$(<$g: $b>)? $crate::inputs::TextFieldExt for $ty {
+            fn appearance(mut self, appearance: $crate::inputs::InputAppearance) -> Self {
+                self.style_mut().appearance = appearance;
+                self
+            }
 
-    fn size(mut self, size: Size) -> Self {
-        self.style_mut().size = size;
-        self
-    }
+            fn size(mut self, size: $crate::Size) -> Self {
+                self.style_mut().size = size;
+                self
+            }
+
+            fn validation(self, validation: Option<$crate::inputs::Validation>) -> Self {
+                self.invalid(validation == Some($crate::inputs::Validation::Error))
+            }
+        }
+    };
 }
+pub(crate) use text_field_ext;
+
+text_field_ext!(TextField<'_>);
 
 fn chrome(look: &TextLook<'_, Fluent>) -> Chrome {
     Chrome {
         appearance: look.style.appearance,
-        size: if look.steps {
+        size: if look.purpose == TextPurpose::Steps {
             spin_size(look.style.size)
         } else {
             look.style.size
@@ -82,7 +100,7 @@ fn chrome(look: &TextLook<'_, Fluent>) -> Chrome {
 // useInputStyles) and no gap after its icon.
 fn metrics(look: &TextLook<'_, Fluent>) -> super::textbox::Metrics {
     let mut m = chrome(look).metrics();
-    if look.search {
+    if look.purpose == TextPurpose::Search {
         m.root = match look.style.size {
             Size::Small => g::SPACING_HORIZONTAL_S_NUDGE,
             Size::Medium => g::SPACING_HORIZONTAL_S,
@@ -96,7 +114,7 @@ fn metrics(look: &TextLook<'_, Fluent>) -> super::textbox::Metrics {
 
 // Trailing button icon: a search box's dismiss icon (useDismissStyles), else the content icon.
 fn button_icon(look: &TextLook<'_, Fluent>) -> f32 {
-    if look.search {
+    if look.purpose == TextPurpose::Search {
         match look.style.size {
             Size::Small => sb::DISMISS_ICON_SMALL,
             Size::Medium => sb::DISMISS_ICON,
@@ -278,10 +296,10 @@ impl TextChrome for Fluent {
             };
             out.v_align = egui::Align::Center;
             out.trailing = stroke + m.root + m.icon / 2.0;
-            if look.steps {
+            if look.purpose == TextPurpose::Steps {
                 spin_insets(&mut out, look, &m);
             }
-            if look.search {
+            if look.purpose == TextPurpose::Search {
                 let icon = button_icon(look);
                 let dismiss = if look.trailing {
                     g::SPACING_HORIZONTAL_M + icon
@@ -368,7 +386,7 @@ impl TextChrome for Fluent {
         let slot = Rect::from_center_size(center, vec2(size, size));
         let sense = if look.disabled { Sense::hover() } else { Sense::click() };
         let r = ui.interact(slot.expand(g::SPACING_HORIZONTAL_XS), id, sense);
-        if r.hovered() && !look.search {
+        if r.hovered() && look.purpose != TextPurpose::Search {
             ui.painter()
                 .rect_filled(r.rect, g::BORDER_RADIUS_MEDIUM, t.color(ColorSubtleBackgroundHover));
         }

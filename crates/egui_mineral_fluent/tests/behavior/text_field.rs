@@ -1,7 +1,7 @@
 //! The core text field (`egui_mineral::text::TextField`) through this kit's `TextChrome`.
 
 use egui::{Event, Key};
-use egui_mineral::{form::Form, range::RangeModel, select::Check, semantic::Role};
+use egui_mineral::{form::Form, select::Check, semantic::Role};
 use egui_mineral_fluent::{icons::ICON_DISMISS, prelude::*};
 
 use crate::support::*;
@@ -115,16 +115,13 @@ fn the_support_row_shows_the_error_over_the_help_and_counts_characters() {
 }
 
 #[test]
-fn spin_and_combo_semantics_take_the_role() {
+fn search_and_combo_semantics_take_the_role() {
     let mut h = harness((String::new(), String::new()), |ui, (a, b)| {
-        let range = RangeModel::new(0.0, 10.0).numeric(0.0);
-        ui.mineral(TextField::new("s", "Count", a).spin(Some(range)));
+        ui.mineral(TextField::new("s", "Find", a).search(true));
         ui.mineral(TextField::new("c", "City", b).expanded(Some(true)));
     });
     h.run();
-    let spin = h.node("s-field");
-    assert_eq!(spin.role, Role::SpinButton);
-    assert!(spin.state.range.is_some());
+    assert_eq!(h.node("s-field").role, Role::SearchInput);
     let combo = h.node("c-field");
     assert_eq!((combo.role, combo.state.expanded), (Role::ComboBox, Some(true)));
 }

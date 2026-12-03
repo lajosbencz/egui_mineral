@@ -272,7 +272,7 @@ impl FieldWidget<kind::Check, bool> for Material {
                         let t = rt.tokens();
                         parts::type_label(ui, h, m::SUPPORTING_FONT, t.role(m::SUPPORTING_COLOR), 0);
                     }
-                    (r.response().clone(), Interaction::committed(r.response()))
+                    (r.response().clone(), Interaction::pick(r.response()))
                 })
                 .inner
             },
@@ -294,7 +294,7 @@ impl FieldWidget<kind::Switch, bool> for Material {
                 || false,
                 |on| {
                     let r = ui.mineral(Switch::new(salt, label, on).label_visible(visible).disabled(disabled));
-                    (r.response().clone(), Interaction::committed(r.response()))
+                    (r.response().clone(), Interaction::pick(r.response()))
                 },
             )
         })
@@ -323,7 +323,7 @@ impl<K: ItemKey + FieldInput> FieldWidget<kind::Pick, K> for Material {
                     select = select.supporting(h);
                 }
                 let r = ui.mineral(select);
-                (r.response().clone(), Interaction::committed(r.response()))
+                (r.response().clone(), Interaction::pick(r.response()))
             },
         )
     }
@@ -357,7 +357,7 @@ where
                     select = select.supporting(h);
                 }
                 let r = ui.mineral(select);
-                (r.response().clone(), Interaction::committed(r.response()))
+                (r.response().clone(), Interaction::pick(r.response()))
             },
         )
     }
@@ -386,7 +386,7 @@ impl<K: ItemKey> FieldWidget<kind::MultiPick, Selection<K>> for Material {
                 select = select.supporting(h);
             }
             let r = ui.mineral(select);
-            (r.response().clone(), Interaction::committed(r.response()))
+            (r.response().clone(), Interaction::pick(r.response()))
         })
     }
 }

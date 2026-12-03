@@ -23,7 +23,7 @@ mod spin_button;
 mod swatch_picker;
 mod switch;
 mod tag_picker;
-mod text_field;
+pub(crate) mod text_field;
 mod textbox;
 mod time_picker;
 mod value;

@@ -5,7 +5,8 @@
 //! Code generic over the kit names `TextField<'_, K>` with `K: TextChrome`; kits export it under their own
 //! name with their [`TextChrome::TextStyle`] setters in an extension trait.
 
-// Decoration and kit style setters over `self.style` and `self.dress`, shared by the fields built on `TextField`.
+// Setters over `self.style` and `self.dress` shared by the fields built on `TextField`: `()` the chrome, `(value)` the
+// value text.
 macro_rules! dress_setters {
     () => {
         /// Kit look options; default `K::TextStyle::default()`.
@@ -22,12 +23,6 @@ macro_rules! dress_setters {
         /// Replaces the decoration set so far; the kit style stays.
         pub fn dress(mut self, dress: $crate::text::TextDress) -> Self {
             self.dress = dress;
-            self
-        }
-
-        /// Hint shown while empty.
-        pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-            self.dress.placeholder = Some(placeholder.into());
             self
         }
 
@@ -92,6 +87,19 @@ macro_rules! dress_setters {
             self
         }
 
+        /// Hover text.
+        pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+            self.dress.tooltip = Some(text.into());
+            self
+        }
+    };
+    (value) => {
+        /// Hint shown while empty.
+        pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+            self.dress.placeholder = Some(placeholder.into());
+            self
+        }
+
         /// Reading-order edge the value aligns to, edited and displayed; default [`Edge::Start`](crate::layout::Edge::Start).
         pub fn text_align(mut self, text_align: $crate::layout::Edge) -> Self {
             self.dress.text_align = Some(text_align);
@@ -101,12 +109,6 @@ macro_rules! dress_setters {
         /// Digits of the unfocused single-line value keep one width; default `false`.
         pub fn tabular_figures(mut self, tabular_figures: bool) -> Self {
             self.dress.tabular_figures = tabular_figures;
-            self
-        }
-
-        /// Hover text.
-        pub fn tooltip(mut self, text: impl Into<String>) -> Self {
-            self.dress.tooltip = Some(text.into());
             self
         }
 
@@ -212,13 +214,24 @@ pub struct TextLook<'s, K: TextChrome> {
     pub invalid: bool,
     /// Disabled state.
     pub disabled: bool,
+    /// Special geometry the kit may give the field.
+    pub purpose: TextPurpose,
+}
+
+/// What a [`TextField`] is for, when a kit lays it out differently ([`TextLook::purpose`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TextPurpose {
+    /// Plain text entry.
+    #[default]
+    Plain,
+    /// Search input ([`TextField::search`]), e.g. a search box's paddings and dismiss icon.
+    Search,
     /// Number field with step buttons inside the container's end, per [`StepLayout::Inside`]; the kit keeps
     /// their room out of [`TextMetrics::text`].
     ///
     /// [`StepLayout::Inside`]: crate::number::StepLayout::Inside
-    pub steps: bool,
-    /// Search input ([`TextField::search`]), for a kit's search box geometry.
-    pub search: bool,
+    Steps,
 }
 
 /// Pointer and content state of a field in [`TextChrome::text_frame`].

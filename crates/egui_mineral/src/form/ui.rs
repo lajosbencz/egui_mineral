@@ -180,7 +180,7 @@ impl Interaction {
     }
 
     /// For a pick or toggle input from its `response`: [`Self::commit`], touching the field on focus loss.
-    pub fn committed(response: &egui::Response) -> Self {
+    pub fn pick(response: &egui::Response) -> Self {
         Self::commit().blur(response.lost_focus())
     }
 

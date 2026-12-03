@@ -104,7 +104,7 @@ impl<'a> Dress<'a> {
             visible: f.label_slot() != LabelSlot::External,
             required: f.required(),
             disabled: f.disabled(),
-            commit: spec.commits_on_submit() || K::COMMIT_ON_SUBMIT,
+            commit: spec.commits_on_submit() || K::NUMBERS_COMMIT_ON_SUBMIT,
             error: f.visible_error().map(|e| e.message(i18n)),
             supporting: f.supporting(),
             placeholder: f.mixed_hint(i18n),
@@ -137,7 +137,7 @@ impl<'a> Dress<'a> {
             nf = nf.scrub(rate);
         }
         let r = ui.mineral(nf);
-        let edit = Interaction::committed(r.response()).pending(r.output().pending);
+        let edit = Interaction::pick(r.response()).pending(r.output().pending);
         (r.into_response(), edit)
     }
 }

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use egui::{
     Color32, CursorIcon, Event, IMEPurpose, ImeEvent, Key, Rangef, Rect, Ui,
     accesskit::{Action as AkAction, ActionData},
@@ -10,7 +12,7 @@ use crate::{
     edit::EditBuffer,
     i18n::{DateFields, DateLength, DatePart, Direction, DirectionExt as _, I18n, LocaleFormat, msg},
     kit,
-    layout::{Constraints, Measure},
+    layout::{Constraints, Edge, Measure},
     semantic::{AgentKey, KeyedSalt, Role, SemanticNode},
     text::{Shell, TextChrome, TextDress, TextField, TextLive, TextPart, line, line_top, with_color},
     widget::{Availability, MineralUi, MineralWidget, WidgetFrame, WidgetResponse},
@@ -87,6 +89,12 @@ impl<'a, K: TextChrome> DateField<'a, K> {
 
     crate::text::dress_setters!();
 
+    /// Reading-order edge the segments align to; default [`Edge::Start`].
+    pub fn text_align(mut self, text_align: Edge) -> Self {
+        self.dress.text_align = Some(text_align);
+        self
+    }
+
     /// Allowed range; out-of-range entries show an error. Default unbounded.
     pub fn bounds(mut self, bounds: DateBounds) -> Self {
         self.bounds = bounds;
@@ -108,7 +116,7 @@ impl<'a, K: TextChrome> DateField<'a, K> {
     // The text field whose chrome this one borrows; the segments replace its editor and placeholder.
     fn field<'t>(&self, scratch: &'t mut String, error: Option<String>) -> TextField<'t, K> {
         let mut dress = self.dress.clone();
-        dress.placeholder = None;
+        (dress.placeholder, dress.max_chars, dress.elide) = (None, None, None);
         if error.is_some() {
             dress.error = error;
         }
@@ -206,7 +214,8 @@ impl<K: TextChrome> MineralWidget for DateField<'_, K> {
             pressed: hovered && ctx.input(|i| i.pointer.primary_down()),
         };
         let shell = tf.shell(ui, field, live);
-        let seg_rects = paint_segments(ui, &shell, &seg, focused.then_some(st.active), fmt.as_ref());
+        let align = self.dress.text_align.unwrap_or(Edge::Start);
+        let seg_rects = paint_segments(ui, &shell, &seg, (focused.then_some(st.active), align), fmt.as_ref());
         if r.hovered() && !self.disabled {
             ctx.set_cursor_icon(CursorIcon::Text);
         }
@@ -339,7 +348,7 @@ fn paint_segments<K: TextChrome>(
     ui: &mut MineralUi<'_, K>,
     shell: &Shell,
     seg: &DateSegments,
-    active: Option<usize>,
+    (active, align): (Option<usize>, Edge),
     fmt: &dyn LocaleFormat,
 ) -> [Rect; 3] {
     let mut rects = [Rect::NOTHING; 3];
@@ -352,11 +361,36 @@ fn paint_segments<K: TextChrome>(
     let i18n = ui.i18n();
     let dir = i18n.direction();
     let format = with_color(&m.format, Color32::PLACEHOLDER);
-    let sep = separator(fmt);
+    let sep = line(ui, &separator(fmt), &format, text.width());
+    // Galley, color, fill and segment index of each run in reading order.
+    let mut runs = Vec::new();
+    for (i, f) in fmt.date_order().iter().enumerate() {
+        if i > 0 {
+            runs.push((Arc::clone(&sep), paint.input, None, None));
+        }
+        // Digits keep one width; the active segment shows as selected text.
+        let fill = (active == Some(i)).then_some(paint.selection);
+        let run = match seg.text(i) {
+            Some(s) => {
+                let job = crate::kit::paint::tabular_figures(ui.ctx(), &fmt.native_digits(&s), &format);
+                (ui.fonts_mut(|f| f.layout_job(job)), paint.input, fill, Some(i))
+            }
+            None => (
+                line(ui, &segment_hint(i18n, *f), &format, text.width()),
+                paint.placeholder,
+                fill,
+                Some(i),
+            ),
+        };
+        runs.push(run);
+    }
+    let total: f32 = runs.iter().map(|r| r.0.size().x).sum();
+    let mut offset = match align {
+        Edge::Start => 0.0,
+        Edge::End => (text.width() - total).max(0.0),
+    };
     let mut parts = Vec::new();
-    let mut offset = 0.0;
-    let mut place = |s: &str, color: Color32, fill: Option<Color32>| {
-        let g = line(ui, s, &format, text.width());
+    for (g, color, fill, index) in runs {
         let size = g.size();
         let x = dir.span_x(text.x_range(), Rangef::new(offset, offset + size.x));
         let rect = Rect::from_min_size(pos2(x, line_top(text, size.y, m.v_align)), size);
@@ -364,19 +398,7 @@ fn paint_segments<K: TextChrome>(
         part.fill = fill;
         parts.push(part);
         offset += size.x;
-        rect
-    };
-    for (i, f) in fmt.date_order().iter().enumerate() {
-        if i > 0 {
-            place(&sep, paint.input, None);
-        }
-        // The active segment shows as selected text.
-        let fill = (active == Some(i)).then_some(paint.selection);
-        let rect = match seg.text(i) {
-            Some(s) => place(&fmt.native_digits(&s), paint.input, fill),
-            None => place(&segment_hint(i18n, *f), paint.placeholder, fill),
-        };
-        if let Some(r) = rects.get_mut(i) {
+        if let Some(r) = index.and_then(|i| rects.get_mut(i)) {
             *r = rect;
         }
     }

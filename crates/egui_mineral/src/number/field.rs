@@ -16,7 +16,7 @@ use crate::{
 /// Step buttons of a stylekit's [`NumberField`].
 pub trait NumberChrome: TextChrome {
     /// Default of [`NumberField::commit_on_submit`].
-    const COMMIT_ON_SUBMIT: bool = false;
+    const NUMBERS_COMMIT_ON_SUBMIT: bool = false;
 
     /// Where the step buttons go for a field in `style`.
     fn step_layout(ui: &MineralUi<'_, Self>, style: &Self::TextStyle) -> StepLayout;
@@ -37,7 +37,7 @@ pub enum StepLayout {
         gap: f32,
     },
     /// Increment above decrement in a column at the container's end, each `height` tall at its edge; the
-    /// field reserves the room ([`TextLook::steps`](crate::text::TextLook::steps)).
+    /// field reserves the room ([`TextPurpose::Steps`](crate::text::TextPurpose::Steps)).
     Inside {
         /// Column width.
         width: f32,
@@ -152,7 +152,7 @@ impl<'a, K: NumberChrome, N: Numeric> NumberField<'a, K, N> {
             style: K::TextStyle::default(),
             dress: TextDress::default(),
             disabled: false,
-            commit_on_submit: K::COMMIT_ON_SUBMIT,
+            commit_on_submit: K::NUMBERS_COMMIT_ON_SUBMIT,
             scrub: None,
             step_buttons: true,
             snap_typed: true,
@@ -161,6 +161,7 @@ impl<'a, K: NumberChrome, N: Numeric> NumberField<'a, K, N> {
     }
 
     crate::text::dress_setters!();
+    crate::text::dress_setters!(value);
 
     /// `false` keeps typed values off the step grid, only clamped, and shows the value's own digits: `0.123`
     /// with step 0.01 stays 0.123. Steps and scrubs still land on the grid. Default `true`.
@@ -185,7 +186,7 @@ impl<'a, K: NumberChrome, N: Numeric> NumberField<'a, K, N> {
     /// Typed text reaches the bound value on Enter, focus loss or
     /// [`edit::commit_pending`](crate::edit::commit_pending) instead of live; steps (buttons, keys, wheel,
     /// AccessKit) apply at once either way. Escape restores the value from before the edit in both modes.
-    /// Default [`NumberChrome::COMMIT_ON_SUBMIT`].
+    /// Default [`NumberChrome::NUMBERS_COMMIT_ON_SUBMIT`].
     pub fn commit_on_submit(mut self, commit_on_submit: bool) -> Self {
         self.commit_on_submit = commit_on_submit;
         self
