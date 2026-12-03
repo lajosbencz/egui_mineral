@@ -12,6 +12,8 @@ pub struct ListState {
     pub filtering: bool,
 }
 
+impl egui_mineral::kit::state::TempState for ListState {}
+
 pub(crate) fn selected_text<K: ItemKey>(entries: &[Entry<K>], value: &Choice<'_, K>) -> String {
     let flat = Flat::new(entries, &|_, _| true);
     flat.options

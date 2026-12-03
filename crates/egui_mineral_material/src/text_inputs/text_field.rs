@@ -397,9 +397,6 @@ pub(crate) struct DecorOut {
     pub span: egui::Rangef,
     /// Top of the first input line box.
     pub text_top: f32,
-    /// Label progress (0 expanded, 1 minimized).
-    #[cfg(feature = "extras")]
-    pub k: f32,
     pub colors: FieldColors,
 }
 
@@ -491,8 +488,6 @@ impl Decor<'_> {
         DecorOut {
             span: egui::Rangef::new(start, end),
             text_top,
-            #[cfg(feature = "extras")]
-            k,
             colors,
         }
     }

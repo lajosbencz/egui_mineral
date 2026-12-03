@@ -5,10 +5,12 @@ use egui::{Key, Modifiers};
 use jiff::ToSpan;
 pub use jiff::civil::{Date, Time, Weekday};
 
+pub use self::field::{DateEntryError, DateField, DateFieldState, segment_hint};
 pub use self::segments::DateSegments;
 use crate::i18n::DirectionExt as _;
 use crate::i18n::{DayPeriod, Direction};
 
+mod field;
 mod segments;
 
 /// Six-week (42 day) grid covering a month.

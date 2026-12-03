@@ -686,3 +686,39 @@ fn core_label_grid_places_form_fields_beside_their_labels() {
     assert_eq!(name.name, "Name", "the field keeps its name");
     assert!(name.state.required);
 }
+
+fn bounded_date(ui: &mut egui_mineral_material::MaterialUi<'_>, value: &mut Option<Date>) {
+    let bounds =
+        egui_mineral::date::DateBounds::new(Some(Date::constant(2020, 1, 1)), Some(Date::constant(2030, 12, 31)));
+    ui.mineral(DateField::new("d", "Date", value).bounds(bounds));
+}
+
+#[test]
+fn date_field_steps_the_active_segment_in_locale_order() {
+    let mut h = harness(SCREEN, Some(Date::constant(2025, 6, 10)), bounded_date);
+    h.run();
+    h.press(Key::Tab);
+    assert!(h.focused("d-date"));
+    h.press(Key::ArrowUp);
+    assert_eq!(
+        h.state().value,
+        Some(Date::constant(2025, 7, 10)),
+        "en-US starts at the month"
+    );
+    h.press(Key::ArrowRight);
+    h.press(Key::ArrowDown);
+    assert_eq!(h.state().value, Some(Date::constant(2025, 7, 9)));
+}
+
+#[test]
+fn date_field_reports_an_out_of_range_entry_without_a_layout_shift() {
+    let mut h = harness(SCREEN, None, bounded_date);
+    h.run();
+    let rest = h.rect("d-date");
+    h.press(Key::Tab);
+    h.event(Event::Text("12312040".into()));
+    h.run();
+    assert_eq!(h.state().value, None, "out of range binds nothing");
+    assert!(h.node("d-date").state.invalid);
+    assert_eq!(h.rect("d-date"), rest);
+}

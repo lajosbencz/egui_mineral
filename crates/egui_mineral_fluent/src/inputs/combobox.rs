@@ -1,28 +1,22 @@
-use egui_mineral::i18n::DirectionExt as _;
 use egui_mineral::select::ItemKey;
 use std::collections::HashSet;
 
-use egui::{Pos2, Rangef, Rect, Sense, vec2};
+use egui::{Rect, vec2};
 use egui_mineral::{
     combobox::{ComboItem, ComboKind, ComboList, combo_items},
-    i18n::I18n,
-    kit,
-    layout::{Constraints, Measure, MinTarget},
+    kit::{self, state::TempState},
+    layout::Constraints,
     select::Selection,
-    semantic::{AgentKey, KeyedSalt, Role, SemanticNode},
-    widget::{Availability, MineralUi, MineralWidget, WidgetFrame, WidgetResponse},
+    semantic::{AgentKey, KeyedSalt},
+    widget::{Composite, MineralUi, SizeExt as _, WidgetResponse},
 };
 
 use super::field::Validation;
 use super::listbox::{self, Entry, Flat, View};
-use super::textbox::{self, Chrome, Content, FieldOutput, Fill, InputAppearance};
+use super::text_field::{TextField, TextFieldStyle};
+use super::textbox::{FieldOutput, InputAppearance};
 use super::value::{self, ListState, selected_text};
-use crate::spec::ColorToken::{ColorNeutralForegroundDisabled, ColorNeutralStrokeAccessible};
-use crate::{
-    Fluent, FluentExt, Size,
-    spec::{defaults::combobox as cb, tokens::geometry as g},
-    widget::paint,
-};
+use crate::{Fluent, FluentExt as _, Size, msg, spec::defaults::combobox as cb};
 use egui_mineral::kit::choice::Choice;
 
 /// Fluent `Combobox`: an editable field opening a listbox that filters by the typed text. [`Self::multi`] over a
@@ -36,8 +30,7 @@ pub struct Combobox<'a, K> {
     entries: Vec<Entry<K>>,
     value: Choice<'a, K>,
     text: &'a mut String,
-    appearance: InputAppearance,
-    size: Size,
+    style: TextFieldStyle,
     placeholder: Option<String>,
     before: Option<egui_mineral::icon::Icon>,
     freeform: bool,
@@ -92,8 +85,7 @@ impl<'a, K: ItemKey> Combobox<'a, K> {
             entries: Vec::new(),
             value,
             text,
-            appearance: InputAppearance::Outline,
-            size: Size::Medium,
+            style: TextFieldStyle::default(),
             placeholder: None,
             before: None,
             freeform: false,
@@ -108,13 +100,13 @@ impl<'a, K: ItemKey> Combobox<'a, K> {
 impl<K: ItemKey> Combobox<'_, K> {
     /// Default [`InputAppearance::Outline`].
     pub fn appearance(mut self, appearance: InputAppearance) -> Self {
-        self.appearance = appearance;
+        self.style.appearance = appearance;
         self
     }
 
     /// Default [`Size::Medium`].
     pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
+        self.style.size = size;
         self
     }
 
@@ -164,15 +156,6 @@ impl<K: ItemKey> Combobox<'_, K> {
         agent_key(key)
     }
 
-    fn chrome(&self) -> Chrome {
-        Chrome {
-            appearance: self.appearance,
-            size: self.size,
-            invalid: self.invalid,
-            disabled: self.disabled,
-        }
-    }
-
     // Options matching the typed text, as the `combobox` model ranks them.
     fn visible(&self, filtering: bool) -> HashSet<usize> {
         let all = Flat::new(&self.entries, &|_, _| true);
@@ -189,41 +172,6 @@ impl<K: ItemKey> Combobox<'_, K> {
 }
 
 impl<K: ItemKey> Combobox<'_, K> {
-    fn chevron(&self, ui: &mut MineralUi<'_, Fluent>, base: egui::Id, visual: Rect) -> egui::Response {
-        let t = ui.tokens();
-        let dir = ui.i18n().direction();
-        let m = self.chrome().metrics();
-        let inner = visual.shrink(g::STROKE_WIDTH_THIN);
-        let icon_x = dir.start_x(
-            inner,
-            Rangef::new(inner.width() - m.root - m.icon, inner.width() - m.root),
-        );
-        let icon_rect =
-            Rect::from_center_size(Pos2::new(icon_x + m.icon / 2.0, inner.center().y), vec2(m.icon, m.icon));
-        let chevron = ui.interact(
-            icon_rect.expand2(vec2(m.root / 2.0, 0.0)),
-            base.with("chevron"),
-            if self.disabled {
-                Sense::hover()
-            } else {
-                Sense::click() - Sense::FOCUSABLE
-            },
-        );
-        paint::icon(
-            ui.painter(),
-            icon_rect.center(),
-            ui.icons().chevron_down,
-            false,
-            m.icon,
-            t.color(if self.disabled {
-                ColorNeutralForegroundDisabled
-            } else {
-                ColorNeutralStrokeAccessible
-            }),
-        );
-        chevron
-    }
-
     fn popup(
         &self,
         ui: &mut MineralUi<'_, Fluent>,
@@ -335,36 +283,20 @@ fn commit<K: ItemKey>(
     changed
 }
 
-impl<K: ItemKey> MineralWidget for Combobox<'_, K> {
+impl<K: ItemKey> Composite for Combobox<'_, K> {
     type Kit = Fluent;
-    type State = ListState;
     type Output = FieldOutput;
 
-    kit::widget_meta!(salt, enabled, frame_sense);
+    kit::widget_meta!(salt);
 
-    fn min_target(&self, _: &MineralUi<'_, Self::Kit>) -> MinTarget {
-        MinTarget::None
-    }
-
-    fn layout(&self, _: &MineralUi<'_, Fluent>, c: Constraints, _: &ListState) -> Measure {
-        let width = if c.max.x.is_finite() { c.max.x } else { cb::MIN_WIDTH };
-        c.constrain(vec2(width, self.chrome().metrics().height)).into()
-    }
-
-    fn update(
-        &mut self,
-        ui: &mut MineralUi<'_, Fluent>,
-        frame: &WidgetFrame<'_>,
-        st: &mut ListState,
-    ) -> WidgetResponse<FieldOutput> {
-        let rt = ui.rt();
-        let ctx = rt.ctx();
+    fn compose(&mut self, ui: &mut MineralUi<'_, Fluent>, constraints: Constraints) -> WidgetResponse<FieldOutput> {
+        let ctx = ui.ctx().clone();
         let base = ui.make_persistent_id(self.salt.id_salt());
-        let edit_id = base.with("edit");
+        let state_id = base.with("list");
+        let mut st = ListState::load(&ctx, state_id);
+        let field_salt = self.salt.child("field");
+        let edit_id = ui.make_persistent_id(field_salt.id_salt()).with("edit");
         let focused = ctx.memory(|m| m.has_focus(edit_id));
-        let visual = frame.zones.visual;
-        let chrome = self.chrome();
-        let m = chrome.metrics();
 
         let keep = if self.filter {
             Some(self.visible(st.filtering))
@@ -379,42 +311,44 @@ impl<K: ItemKey> MineralWidget for Combobox<'_, K> {
         let list = ComboList::new(ComboKind::Editable, flat.len(), &enabled).selected(selected_index);
         let (mut chosen, mut moved) = (None, false);
         if focused && !self.disabled {
-            (chosen, moved) = value::drive(ctx, &mut st.combo, list);
+            (chosen, moved) = value::drive(&ctx, &mut st.combo, list);
         }
 
-        let reserve = m.root + m.icon + m.gap - m.combined;
-        let shown = textbox::show(
-            ui,
-            self.text,
-            &frame.response,
-            &Fill {
-                base,
-                frame: visual,
-                chrome,
-                content: Content {
-                    before: self.before,
-                    after: None,
-                },
-                placeholder: self.placeholder.as_deref(),
-                mask: false,
-                rows: None,
-                reserve_end: reserve,
-                text_rect: None,
-                metrics: None,
-                session: None,
-            },
-        );
-        let chevron = self.chevron(ui, base, visual);
-        let edited = shown.response.changed();
+        let open = st.combo.is_open();
+        let mut field = TextField::new(field_salt, self.label.clone(), &mut *self.text)
+            .style(self.style)
+            .label_visible(false)
+            .trailing_icon(ui.icons().chevron_down, crate::tr(ui.i18n(), msg::COMBOBOX_TOGGLE))
+            .invalid(self.invalid)
+            .disabled(self.disabled)
+            .agent_key(self.key.id(&self.salt))
+            .expanded(Some(open))
+            .active_descendant(st.active_id.filter(|_| open));
+        if let Some(p) = &self.placeholder {
+            field = field.placeholder(p.clone());
+        }
+        if let Some(i) = self.before {
+            field = field.icon(i);
+        }
+        // Unconstrained, the field takes the combobox minimum width.
+        let bound = if constraints.max.x.is_finite() {
+            constraints
+        } else {
+            constraints.intersect(Constraints::loose(vec2(cb::MIN_WIDTH, f32::INFINITY)))
+        };
+        let out = ui.mineral(field.constrain(bound));
+        let visual: Rect = out.zones().visual;
+        let o = *out.output();
+        let edited = out.changed();
         if !self.disabled {
             let click = Click {
                 edited,
-                chevron: chevron.clicked(),
-                field: frame.response.clicked() || shown.response.clicked(),
+                chevron: o.trailing_clicked,
+                field: out.response().clicked(),
                 focused,
-                pointer_down: value::pointer_busy(ctx),
+                pointer_down: value::pointer_busy(&ctx),
             };
-            if toggle(st, flat.len(), selected_index, &click) {
+            if toggle(&mut st, flat.len(), selected_index, &click) {
                 moved = true;
             }
             if click.chevron {
@@ -424,7 +358,7 @@ impl<K: ItemKey> MineralWidget for Combobox<'_, K> {
         st.combo.retain_active(flat.len());
 
         if st.combo.is_open() && !self.disabled {
-            let (clicked, closed) = self.popup(ui, &frame.response, visual, &flat, st, moved);
+            let (clicked, closed) = self.popup(ui, out.response(), visual, &flat, &mut st, moved);
             if let Some(i) = clicked {
                 chosen = Some(i);
                 ctx.memory_mut(|m| m.request_focus(edit_id));
@@ -440,31 +374,21 @@ impl<K: ItemKey> MineralWidget for Combobox<'_, K> {
             &mut self.value,
             self.text,
             &self.entries,
-            st,
+            &mut st,
             &flat,
             &Commit {
                 chosen,
-                restore: shown.response.lost_focus() && !self.freeform && !value::pointer_busy(ctx),
+                restore: o.blurred && !self.freeform && !value::pointer_busy(&ctx),
                 edited,
             },
         );
-
-        let out = FieldOutput {
-            submitted: textbox::submitted(&shown.response),
-            blurred: shown.response.lost_focus(),
+        st.store(&ctx, state_id);
+        let output = FieldOutput {
+            submitted: o.submitted,
+            blurred: o.blurred,
             edit: None,
             pending: false,
         };
-        WidgetResponse::new(shown.response, out).with_changed(changed)
-    }
-
-    fn semantics(&self, _: &I18n, _: &WidgetResponse<FieldOutput>, st: &ListState) -> Option<SemanticNode> {
-        let mut n = SemanticNode::new(self.key.id(&self.salt), Role::ComboBox, &self.label)
-            .value(self.text.clone())
-            .editable(Availability::disabled_if(self.disabled));
-        n.state.expanded = Some(st.combo.is_open());
-        n.state.invalid = self.invalid;
-        n.active_descendant = st.active_id.filter(|_| st.combo.is_open());
-        Some(n)
+        WidgetResponse::new(out.into_response(), output).with_changed(changed)
     }
 }

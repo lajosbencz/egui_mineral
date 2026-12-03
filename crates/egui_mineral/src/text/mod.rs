@@ -128,6 +128,7 @@ use egui::{Align, Color32, Id, Pos2, Rect, Response, TextFormat, Vec2, epaint::M
 
 use crate::{icon::Icon, layout::Elide, runtime::Stylekit, widget::MineralUi};
 
+pub(crate) use field::{Shell, line, line_top, with_color};
 pub use field::{TextDress, TextField, TextFieldOutput};
 pub use form::TextProps;
 
@@ -171,8 +172,8 @@ pub trait TextChrome: Stylekit + Sized {
     /// Support row ([`TextLook::support`], `Some`) in the bottom [`TextMetrics::margin`] of `field`.
     fn text_support(ui: &mut MineralUi<'_, Self>, field: Rect, look: &TextLook<'_, Self>, paint: &TextPaint);
 
-    /// Paints the field's text `parts` besides the editor: affixes, placeholder and the elided or tabular copy of
-    /// an unfocused value, each `galley` at `pos` in `color`.
+    /// Paints the field's text `parts` besides the editor: affixes, placeholder, the elided or tabular copy of
+    /// an unfocused value and date segments, each `galley` at `pos` in `color` over its `fill`.
     fn text_parts(ui: &mut MineralUi<'_, Self>, parts: &[TextPart]);
 
     /// Tooltip of [`TextField::tooltip`] over `response`; default egui's hover text.
@@ -216,6 +217,8 @@ pub struct TextLook<'s, K: TextChrome> {
     ///
     /// [`StepLayout::Inside`]: crate::number::StepLayout::Inside
     pub steps: bool,
+    /// Search input ([`TextField::search`]), for a kit's search box geometry.
+    pub search: bool,
 }
 
 /// Pointer and content state of a field in [`TextChrome::text_frame`].
@@ -325,11 +328,18 @@ pub struct TextPart {
     pub galley: std::sync::Arc<egui::Galley>,
     /// Color of its placeholder-colored sections.
     pub color: Color32,
+    /// Background behind the galley, e.g. [`TextPaint::selection`] under a selected date segment.
+    pub fill: Option<Color32>,
 }
 
 impl TextPart {
     pub(crate) const fn new(pos: Pos2, galley: std::sync::Arc<egui::Galley>, color: Color32) -> Self {
-        Self { pos, galley, color }
+        Self {
+            pos,
+            galley,
+            color,
+            fill: None,
+        }
     }
 }
 

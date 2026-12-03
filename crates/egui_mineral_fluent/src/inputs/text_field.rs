@@ -22,7 +22,7 @@ use crate::spec::ColorToken::{
 use crate::{
     Fluent, FluentExt as _, Size,
     spec::{
-        defaults::{field as fd, input as inp, spin_button as sp, textarea as ta},
+        defaults::{field as fd, input as inp, search_box as sb, spin_button as sp, textarea as ta},
         tokens::{geometry as g, typography as ty},
     },
     widget::paint,
@@ -75,6 +75,35 @@ fn chrome(look: &TextLook<'_, Fluent>) -> Chrome {
         },
         invalid: look.invalid,
         disabled: look.disabled,
+    }
+}
+
+// Metrics of `look`; a search box has its own paddings (react-search useSearchBoxStyles.styles.ts useRootStyles,
+// useInputStyles) and no gap after its icon.
+fn metrics(look: &TextLook<'_, Fluent>) -> super::textbox::Metrics {
+    let mut m = chrome(look).metrics();
+    if look.search {
+        m.root = match look.style.size {
+            Size::Small => g::SPACING_HORIZONTAL_S_NUDGE,
+            Size::Medium => g::SPACING_HORIZONTAL_S,
+            Size::Large => g::SPACING_HORIZONTAL_M_NUDGE,
+        };
+        m.input = g::SPACING_HORIZONTAL_S_NUDGE;
+        m.gap = 0.0;
+    }
+    m
+}
+
+// Trailing button icon: a search box's dismiss icon (useDismissStyles), else the content icon.
+fn button_icon(look: &TextLook<'_, Fluent>) -> f32 {
+    if look.search {
+        match look.style.size {
+            Size::Small => sb::DISMISS_ICON_SMALL,
+            Size::Medium => sb::DISMISS_ICON,
+            Size::Large => sb::DISMISS_ICON_LARGE,
+        }
+    } else {
+        metrics(look).icon
     }
 }
 
@@ -212,7 +241,7 @@ impl TextChrome for Fluent {
 
     fn text_metrics(ui: &MineralUi<'_, Self>, look: &TextLook<'_, Self>) -> TextMetrics {
         let c = chrome(look);
-        let m = c.metrics();
+        let m = metrics(look);
         let format = c.text_format(ui.ctx(), &ui.tokens());
         let stroke = g::STROKE_WIDTH_THIN;
         let mut out = if look.multiline {
@@ -252,6 +281,16 @@ impl TextChrome for Fluent {
             if look.steps {
                 spin_insets(&mut out, look, &m);
             }
+            if look.search {
+                let icon = button_icon(look);
+                let dismiss = if look.trailing {
+                    g::SPACING_HORIZONTAL_M + icon
+                } else {
+                    0.0
+                };
+                out.text.right = stroke + m.root + dismiss;
+                out.trailing = stroke + m.root + icon / 2.0;
+            }
             out
         };
         out.fill_width = true;
@@ -269,7 +308,7 @@ impl TextChrome for Fluent {
     fn text_frame(ui: &mut MineralUi<'_, Self>, field: Rect, look: &TextLook<'_, Self>, live: TextLive) -> TextPaint {
         let t = ui.tokens();
         let c = chrome(look);
-        let m = c.metrics();
+        let m = metrics(look);
         paint_frame(
             ui,
             look.id,
@@ -325,11 +364,11 @@ impl TextChrome for Fluent {
         paint: &TextPaint,
     ) -> Response {
         let t = ui.tokens();
-        let size = chrome(look).metrics().icon;
+        let size = button_icon(look);
         let slot = Rect::from_center_size(center, vec2(size, size));
         let sense = if look.disabled { Sense::hover() } else { Sense::click() };
         let r = ui.interact(slot.expand(g::SPACING_HORIZONTAL_XS), id, sense);
-        if r.hovered() {
+        if r.hovered() && !look.search {
             ui.painter()
                 .rect_filled(r.rect, g::BORDER_RADIUS_MEDIUM, t.color(ColorSubtleBackgroundHover));
         }
@@ -338,7 +377,7 @@ impl TextChrome for Fluent {
     }
 
     fn text_icon(ui: &mut MineralUi<'_, Self>, center: Pos2, icon: Icon, look: &TextLook<'_, Self>, paint: &TextPaint) {
-        let size = chrome(look).metrics().icon;
+        let size = metrics(look).icon;
         paint::icon(ui.painter(), center, icon, false, size, paint.trailing);
     }
 
@@ -348,6 +387,10 @@ impl TextChrome for Fluent {
 
     fn text_parts(ui: &mut MineralUi<'_, Self>, parts: &[TextPart]) {
         for part in parts {
+            if let Some(fill) = part.fill {
+                ui.painter()
+                    .rect_filled(Rect::from_min_size(part.pos, part.galley.size()), 0, fill);
+            }
             ui.painter().galley(part.pos, Arc::clone(&part.galley), part.color);
         }
     }

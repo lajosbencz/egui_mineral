@@ -101,6 +101,8 @@ pub struct TextField<'a, K: TextChrome> {
     event_filter: Option<EventFilter>,
     spin: Option<NumericRange>,
     steps: bool,
+    search: bool,
+    support_row: bool,
     expanded: Option<bool>,
     active_descendant: Option<Id>,
 }
@@ -142,6 +144,8 @@ impl<'a, K: TextChrome> TextField<'a, K> {
             event_filter: None,
             spin: None,
             steps: false,
+            search: false,
+            support_row: false,
             expanded: None,
             active_descendant: None,
         }
@@ -226,6 +230,12 @@ impl<'a, K: TextChrome> TextField<'a, K> {
         self
     }
 
+    /// Search input semantics; default `false`.
+    pub fn search(mut self, search: bool) -> Self {
+        self.search = search;
+        self
+    }
+
     /// Combo box semantics with this expanded state, e.g. an editable dropdown.
     pub fn expanded(mut self, expanded: Option<bool>) -> Self {
         self.expanded = expanded;
@@ -270,7 +280,7 @@ impl<'a, K: TextChrome> TextField<'a, K> {
     fn support<'s>(&'s self, counter: Option<&'s str>) -> Option<TextSupport<'s>> {
         let error = self.dress.error.as_deref().filter(|e| !e.is_empty());
         let text = error.or(self.dress.supporting.as_deref());
-        (text.is_some() || counter.is_some()).then_some(TextSupport {
+        (text.is_some() || counter.is_some() || self.support_row).then_some(TextSupport {
             text,
             error: error.is_some(),
             counter,
@@ -302,6 +312,7 @@ impl<'a, K: TextChrome> TextField<'a, K> {
             invalid: self.is_invalid(),
             disabled: self.disabled,
             steps: self.steps,
+            search: self.search,
         }
     }
 
@@ -309,6 +320,35 @@ impl<'a, K: TextChrome> TextField<'a, K> {
     pub(crate) const fn steps(mut self, steps: bool) -> Self {
         self.steps = steps;
         self
+    }
+
+    // Keeps the support row while it is empty, e.g. so a parse error appears without a layout shift.
+    pub(crate) const fn support_row(mut self, support_row: bool) -> Self {
+        self.support_row = support_row;
+        self
+    }
+
+    // Container, label, leading icon, affixes and placeholder of a single-line field whose value the caller
+    // paints; `live.filled` stands for that value.
+    pub(crate) fn shell(&self, ui: &mut MineralUi<'_, K>, field: Rect, live: TextLive) -> Shell {
+        let base = self.base_id(ui);
+        let look = self.look(base, 1, field.width(), None);
+        let metrics = K::text_metrics(ui, &look);
+        let paint = K::text_frame(ui, field, &look, live);
+        let content = content_rect(ui.i18n().direction(), field, &metrics);
+        let text = self.paint_affixes(ui, content, &metrics, &paint, !live.filled);
+        Shell { metrics, paint, text }
+    }
+
+    // Support row and tooltip after a `shell`.
+    pub(crate) fn finish(&self, ui: &mut MineralUi<'_, K>, field: Rect, paint: &TextPaint, response: &Response) {
+        let look = self.look(self.base_id(ui), 1, field.width(), None);
+        if look.support.is_some() {
+            K::text_support(ui, field, &look, paint);
+        }
+        if let Some(tip) = &self.dress.tooltip {
+            K::text_tooltip(ui, response, tip);
+        }
     }
 
     // Single-line metrics at `width`, without a counter.
@@ -347,13 +387,13 @@ impl<'a, K: TextChrome> TextField<'a, K> {
     }
 }
 
-fn line(ui: &MineralUi<'_, impl Sized>, text: &str, format: &TextFormat, max_width: f32) -> Arc<Galley> {
+pub(crate) fn line(ui: &MineralUi<'_, impl Sized>, text: &str, format: &TextFormat, max_width: f32) -> Arc<Galley> {
     let mut job = LayoutJob::single_section(text.to_owned(), format.clone());
     job.wrap = TextWrapping::truncate_at_width(max_width.max(0.0));
     ui.fonts_mut(|f| f.layout_job(job))
 }
 
-fn with_color(format: &TextFormat, color: Color32) -> TextFormat {
+pub(crate) fn with_color(format: &TextFormat, color: Color32) -> TextFormat {
     TextFormat {
         color,
         ..format.clone()
@@ -361,7 +401,26 @@ fn with_color(format: &TextFormat, color: Color32) -> TextFormat {
 }
 
 // Top of a `height` tall line in `rect` at `align`.
-fn line_top(rect: Rect, height: f32, align: egui::Align) -> f32 {
+pub(crate) struct Shell {
+    pub(crate) metrics: TextMetrics,
+    pub(crate) paint: TextPaint,
+    // Left for the value after the insets and affixes.
+    pub(crate) text: Rect,
+}
+
+// `field` inset by the metrics' text insets in reading order.
+fn content_rect(dir: crate::i18n::Direction, field: Rect, m: &TextMetrics) -> Rect {
+    let Sides { left, right } = dir.sides(m.text.left, m.text.right);
+    Rect::from_min_max(
+        pos2(field.left() + left, field.top() + m.text.top),
+        pos2(
+            (field.right() - right).max(field.left() + left),
+            (field.bottom() - m.text.bottom).max(field.top() + m.text.top),
+        ),
+    )
+}
+
+pub(crate) fn line_top(rect: Rect, height: f32, align: egui::Align) -> f32 {
     match align {
         egui::Align::Min => rect.top(),
         egui::Align::Center => rect.center().y - height / 2.0,
@@ -623,14 +682,7 @@ impl<K: TextChrome> MineralWidget for TextField<'_, K> {
             &self.look(base, lines, field.width(), counter.as_deref()),
             live,
         );
-        let Sides { left, right } = ui.i18n().direction().sides(m.text.left, m.text.right);
-        let content = Rect::from_min_max(
-            pos2(field.left() + left, field.top() + m.text.top),
-            pos2(
-                (field.right() - right).max(field.left() + left),
-                (field.bottom() - m.text.bottom).max(field.top() + m.text.top),
-            ),
-        );
+        let content = content_rect(ui.i18n().direction(), field, &m);
         let text_rect = self.paint_affixes(ui, content, &m, &paint, empty);
         let mut te = self.show_editor(
             ui,
@@ -681,6 +733,7 @@ impl<K: TextChrome> MineralWidget for TextField<'_, K> {
             None if self.expanded.is_some() => Role::ComboBox,
             _ if self.masked => Role::PasswordInput,
             _ if self.multiline() => Role::MultilineTextInput,
+            _ if self.search => Role::SearchInput,
             _ => Role::TextInput,
         };
         let shown = self.shown(buffer);

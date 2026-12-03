@@ -741,6 +741,10 @@ mod extras {
     other!(MenuBar<'a>, "Desktop menu bar");
     other!(CommandPalette<'a>, "Command palette: modal fuzzy-filtered command list");
     other!(Pagination<'a>, "Page selector with siblings, boundaries and gaps");
+    other!(
+        DateField<'a>,
+        "Segmented date entry: day, month and year segments in locale order"
+    );
 }
 
 /// Every public component with its category and origin.
@@ -861,4 +865,6 @@ pub const CATALOG: &[ComponentMeta] = &[
     <CommandPalette<'static>>::META,
     #[cfg(feature = "extras")]
     <Pagination<'static>>::META,
+    #[cfg(feature = "extras")]
+    <DateField<'static>>::META,
 ];

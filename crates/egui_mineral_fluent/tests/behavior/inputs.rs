@@ -273,11 +273,23 @@ fn search_box_clears_by_escape_and_by_its_dismiss_button() {
         ui.mineral(SearchBox::new("s", "Search", text));
     });
     h.run();
-    assert!(h.tree().find_key("s-clear-button").is_none(), "hidden until focused");
+    assert!(
+        h.tree().find_key("s-search-box-trailing").is_none(),
+        "hidden until focused"
+    );
     h.click("s-search-box");
     h.run();
-    assert_eq!(h.node("s-clear-button").name, "Clear text");
-    h.click("s-clear-button");
+    assert_eq!(h.node("s-search-box-trailing").name, "Clear text");
+    h.click("s-search-box-trailing");
+    assert_eq!(h.state().value, "");
+    assert!(h.focused("s-search-box"), "focus stays in the text");
+    assert_eq!(
+        h.node("s-search-box").role,
+        egui_mineral_fluent::egui_mineral::semantic::Role::SearchInput
+    );
+    h.event(Event::Text("x".to_owned()));
+    h.run();
+    h.press(Key::Escape);
     assert_eq!(h.state().value, "");
 }
 
@@ -404,6 +416,25 @@ fn combobox_hides_options_that_miss_the_typed_text() {
         .filter(|n| n.role == egui_mineral_fluent::egui_mineral::semantic::Role::ListBoxOption)
         .count();
     assert_eq!(options, 1);
+}
+
+#[test]
+fn combobox_chevron_toggles_the_list() {
+    let mut h = harness((Selection::<&str>::single(), String::new()), |ui, (sel, text)| {
+        ui.mineral(Combobox::multi("c", "Pet", sel, text).items(animals()));
+    });
+    h.run();
+    assert_eq!(h.node("c-combobox-trailing").name, "Show options");
+    h.click("c-combobox-trailing");
+    h.run();
+    assert_eq!(h.node("c-combobox").state.expanded, Some(true));
+    h.click("c-combobox-trailing");
+    h.run();
+    assert_eq!(h.node("c-combobox").state.expanded, Some(false));
+    h.click("c-combobox-trailing");
+    h.press(Key::Escape);
+    h.run();
+    assert_eq!(h.node("c-combobox").state.expanded, Some(false), "Escape closes");
 }
 
 #[test]
