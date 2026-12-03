@@ -22,7 +22,7 @@ use crate::spec::ColorToken::{
 use crate::{
     Fluent, FluentExt as _, Size,
     spec::{
-        defaults::{field as fd, input as inp, textarea as ta},
+        defaults::{field as fd, input as inp, spin_button as sp, textarea as ta},
         tokens::{geometry as g, typography as ty},
     },
     widget::paint,
@@ -68,10 +68,38 @@ impl TextFieldExt for TextField<'_> {
 fn chrome(look: &TextLook<'_, Fluent>) -> Chrome {
     Chrome {
         appearance: look.style.appearance,
-        size: look.style.size,
+        size: if look.steps {
+            spin_size(look.style.size)
+        } else {
+            look.style.size
+        },
         invalid: look.invalid,
         disabled: look.disabled,
     }
+}
+
+// react-spinbutton has no large size: large is medium.
+pub(super) const fn spin_size(size: Size) -> Size {
+    match size {
+        Size::Small => Size::Small,
+        Size::Medium | Size::Large => Size::Medium,
+    }
+}
+
+// react-spinbutton useSpinButtonStyles.styles.ts: root padding start, the 24 wide button column at the end and
+// `spacingHorizontalXS` before it.
+fn spin_insets(out: &mut TextMetrics, look: &TextLook<'_, Fluent>, m: &super::textbox::Metrics) {
+    let stroke = g::STROKE_WIDTH_THIN;
+    let pad = match look.style.size {
+        Size::Small => g::SPACING_HORIZONTAL_S,
+        Size::Medium | Size::Large => g::SPACING_HORIZONTAL_M_NUDGE,
+    };
+    if look.leading.is_none() {
+        out.text.left = stroke + pad;
+    }
+    let column = sp::BUTTON_WIDTH + g::SPACING_HORIZONTAL_XS;
+    out.text.right = column + if look.trailing { m.icon + m.gap } else { 0.0 };
+    out.trailing = column + m.icon / 2.0;
 }
 
 // react-textarea useTextareaStyles.styles.ts small, medium, large: min and max height, padding (v, h).
@@ -221,6 +249,9 @@ impl TextChrome for Fluent {
             };
             out.v_align = egui::Align::Center;
             out.trailing = stroke + m.root + m.icon / 2.0;
+            if look.steps {
+                spin_insets(&mut out, look, &m);
+            }
             out
         };
         out.fill_width = true;

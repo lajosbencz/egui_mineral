@@ -118,15 +118,16 @@ fn slider_cross_extent_follows_the_size() {
 }
 
 #[test]
-fn spin_button_height_follows_the_field_heights() {
+fn spin_button_height_follows_the_input_heights_without_large() {
     for (size, height) in [
-        (Size::Small, spin_button::HEIGHT_SMALL),
-        (Size::Medium, spin_button::HEIGHT_MEDIUM),
+        (Size::Small, input::HEIGHT_SMALL),
+        (Size::Medium, input::HEIGHT_MEDIUM),
+        (Size::Large, input::HEIGHT_MEDIUM),
     ] {
         let h = harness(1.0, move |ui, v| {
             ui.mineral(SpinButton::new("s", "Qty", RangeModel::new(0.0, 9.0), v).size(size));
         });
-        assert_eq!(h.rect("s-spin-button").height(), height, "{size:?}");
+        assert_eq!(h.rect("s-field").height(), height, "{size:?}");
     }
 }
 
@@ -313,16 +314,18 @@ fn date_picker_field_is_an_input_and_the_calendar_stays_closed() {
 }
 
 #[test]
-fn spin_button_paints_its_unit_after_the_value() {
+fn spin_button_paints_its_unit_at_the_end_before_the_step_buttons() {
+    let mut field = egui::Rect::NOTHING;
     let p = render(|ui| {
         let mut v = 12.0;
-        ui.mineral(SpinButton::new("s", "X", RangeModel::new(0.0, 99.0).step(1.0), &mut v).suffix("mm"));
+        let r = ui.mineral(SpinButton::new("s", "X", RangeModel::new(0.0, 99.0).step(1.0), &mut v).suffix("mm"));
+        field = r.zones().visual;
     });
     let (unit, value) = (p.text("mm"), p.text("12"));
     assert!(unit.left() >= value.right(), "{unit:?} {value:?}");
     assert!(
-        unit.left() - value.right() < 8.0,
-        "unit hugs the value: {unit:?} {value:?}"
+        unit.right() <= field.right() - spin_button::BUTTON_WIDTH,
+        "{unit:?} {field:?}"
     );
 }
 

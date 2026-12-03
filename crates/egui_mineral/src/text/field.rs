@@ -100,6 +100,7 @@ pub struct TextField<'a, K: TextChrome> {
     commit_on_submit: bool,
     event_filter: Option<EventFilter>,
     spin: Option<NumericRange>,
+    steps: bool,
     expanded: Option<bool>,
     active_descendant: Option<Id>,
 }
@@ -140,124 +141,17 @@ impl<'a, K: TextChrome> TextField<'a, K> {
             commit_on_submit: false,
             event_filter: None,
             spin: None,
+            steps: false,
             expanded: None,
             active_descendant: None,
         }
     }
 
-    /// Kit look options; default `K::TextStyle::default()`.
-    pub fn style(mut self, style: K::TextStyle) -> Self {
-        self.style = style;
-        self
-    }
-
-    /// Kit look options, for the kit's setters.
-    pub fn style_mut(&mut self) -> &mut K::TextStyle {
-        &mut self.style
-    }
-
-    /// Replaces the decoration set so far; the kit style stays.
-    pub fn dress(mut self, dress: TextDress) -> Self {
-        self.dress = dress;
-        self
-    }
-
-    /// Hint shown while empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.dress.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Help text below the field; replaced by an error message.
-    pub fn supporting(mut self, supporting: impl Into<String>) -> Self {
-        self.dress.supporting = Some(supporting.into());
-        self
-    }
-
-    /// Error state; a non-empty `message` replaces the supporting text.
-    pub fn error(mut self, message: impl Into<String>) -> Self {
-        self.dress.error = Some(message.into());
-        self
-    }
-
-    /// [`Self::error`] when `Some`.
-    pub fn maybe_error(mut self, message: Option<String>) -> Self {
-        self.dress.error = message;
-        self
-    }
-
-    /// Error state without a message, e.g. one a surrounding field shows; default `false`.
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.dress.invalid = invalid;
-        self
-    }
-
-    /// Leading icon.
-    pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
-        self.dress.icon = Some(icon.into());
-        self
-    }
-
-    /// Non-interactive trailing icon, e.g. a unit or status glyph; a trailing button or the reveal toggle takes
-    /// the slot instead.
-    pub fn trailing_decoration(mut self, icon: impl Into<Icon>) -> Self {
-        self.dress.trailing_decoration = Some(icon.into());
-        self
-    }
-
-    /// Text before the value, e.g. a currency sign.
-    pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
-        self.dress.prefix = Some(prefix.into());
-        self
-    }
-
-    /// Text after the value, e.g. a unit.
-    pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
-        self.dress.suffix = Some(suffix.into());
-        self
-    }
+    super::dress_setters!();
 
     /// Character limit, with a counter below the field.
     pub fn max_chars(mut self, max_chars: usize) -> Self {
         self.dress.max_chars = Some(max_chars);
-        self
-    }
-
-    /// `false` hides the label but keeps it as the accessible name; default `true`.
-    pub fn label_visible(mut self, label_visible: bool) -> Self {
-        self.dress.label_visible = label_visible;
-        self
-    }
-
-    /// Marks the label as required; default `false`.
-    pub fn required(mut self, required: bool) -> Self {
-        self.dress.required = required;
-        self
-    }
-
-    /// Reading-order edge the value aligns to, edited and displayed; default [`Edge::Start`].
-    pub fn text_align(mut self, text_align: Edge) -> Self {
-        self.dress.text_align = Some(text_align);
-        self
-    }
-
-    /// Digits of the unfocused single-line value keep one width; default `false`.
-    pub fn tabular_figures(mut self, tabular_figures: bool) -> Self {
-        self.dress.tabular_figures = tabular_figures;
-        self
-    }
-
-    /// Hover text.
-    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
-        self.dress.tooltip = Some(text.into());
-        self
-    }
-
-    /// Overflowing text keeps this part visible: a single-line value while unfocused, and the supporting text.
-    /// [`Elide::Start`] shows a path's file name. Default: the value scrolls to its start and the supporting
-    /// text follows the kit: Material elides its end, Fluent wraps.
-    pub fn elide(mut self, elide: Elide) -> Self {
-        self.dress.elide = Some(elide);
         self
     }
 
@@ -407,7 +301,19 @@ impl<'a, K: TextChrome> TextField<'a, K> {
             support: self.support(counter),
             invalid: self.is_invalid(),
             disabled: self.disabled,
+            steps: self.steps,
         }
+    }
+
+    // Number field step buttons inside the container ([`StepLayout::Inside`](crate::number::StepLayout)).
+    pub(crate) const fn steps(mut self, steps: bool) -> Self {
+        self.steps = steps;
+        self
+    }
+
+    // Single-line metrics at `width`, without a counter.
+    pub(crate) fn metrics(&self, ui: &MineralUi<'_, K>, width: f32) -> TextMetrics {
+        K::text_metrics(ui, &self.look(self.base_id(ui), 1, width, None))
     }
 
     // Width the prefix and suffix take of a `span` wide editor area.

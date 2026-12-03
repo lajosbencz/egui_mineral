@@ -12,3 +12,5 @@ mineral-list-drag = Drag to reorder
 mineral-text-counter = { $count }/{ $max }
 mineral-password-show = Show password
 mineral-password-hide = Hide password
+mineral-number-decrement = Decrease
+mineral-number-increment = Increase

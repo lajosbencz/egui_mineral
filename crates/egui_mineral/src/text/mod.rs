@@ -5,6 +5,122 @@
 //! Code generic over the kit names `TextField<'_, K>` with `K: TextChrome`; kits export it under their own
 //! name with their [`TextChrome::TextStyle`] setters in an extension trait.
 
+// Decoration and kit style setters over `self.style` and `self.dress`, shared by the fields built on `TextField`.
+macro_rules! dress_setters {
+    () => {
+        /// Kit look options; default `K::TextStyle::default()`.
+        pub fn style(mut self, style: K::TextStyle) -> Self {
+            self.style = style;
+            self
+        }
+
+        /// Kit look options, for the kit's setters.
+        pub fn style_mut(&mut self) -> &mut K::TextStyle {
+            &mut self.style
+        }
+
+        /// Replaces the decoration set so far; the kit style stays.
+        pub fn dress(mut self, dress: $crate::text::TextDress) -> Self {
+            self.dress = dress;
+            self
+        }
+
+        /// Hint shown while empty.
+        pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+            self.dress.placeholder = Some(placeholder.into());
+            self
+        }
+
+        /// Help text below the field; replaced by an error message.
+        pub fn supporting(mut self, supporting: impl Into<String>) -> Self {
+            self.dress.supporting = Some(supporting.into());
+            self
+        }
+
+        /// Error state; a non-empty `message` replaces the supporting text.
+        pub fn error(mut self, message: impl Into<String>) -> Self {
+            self.dress.error = Some(message.into());
+            self
+        }
+
+        /// [`Self::error`] when `Some`.
+        pub fn maybe_error(mut self, message: Option<String>) -> Self {
+            self.dress.error = message;
+            self
+        }
+
+        /// Error state without a message, e.g. one a surrounding field shows; default `false`.
+        pub fn invalid(mut self, invalid: bool) -> Self {
+            self.dress.invalid = invalid;
+            self
+        }
+
+        /// Leading icon.
+        pub fn icon(mut self, icon: impl Into<$crate::icon::Icon>) -> Self {
+            self.dress.icon = Some(icon.into());
+            self
+        }
+
+        /// Non-interactive trailing icon, e.g. a unit or status glyph; a trailing button or the reveal toggle takes
+        /// the slot instead.
+        pub fn trailing_decoration(mut self, icon: impl Into<$crate::icon::Icon>) -> Self {
+            self.dress.trailing_decoration = Some(icon.into());
+            self
+        }
+
+        /// Text before the value, e.g. a currency sign.
+        pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
+            self.dress.prefix = Some(prefix.into());
+            self
+        }
+
+        /// Text after the value, e.g. a unit.
+        pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
+            self.dress.suffix = Some(suffix.into());
+            self
+        }
+
+        /// `false` hides the label but keeps it as the accessible name; default `true`.
+        pub fn label_visible(mut self, label_visible: bool) -> Self {
+            self.dress.label_visible = label_visible;
+            self
+        }
+
+        /// Marks the label as required; default `false`.
+        pub fn required(mut self, required: bool) -> Self {
+            self.dress.required = required;
+            self
+        }
+
+        /// Reading-order edge the value aligns to, edited and displayed; default [`Edge::Start`](crate::layout::Edge::Start).
+        pub fn text_align(mut self, text_align: $crate::layout::Edge) -> Self {
+            self.dress.text_align = Some(text_align);
+            self
+        }
+
+        /// Digits of the unfocused single-line value keep one width; default `false`.
+        pub fn tabular_figures(mut self, tabular_figures: bool) -> Self {
+            self.dress.tabular_figures = tabular_figures;
+            self
+        }
+
+        /// Hover text.
+        pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+            self.dress.tooltip = Some(text.into());
+            self
+        }
+
+        /// Overflowing text keeps this part visible: a single-line value while unfocused, and the supporting text.
+        /// [`Elide::Start`](crate::layout::Elide::Start) shows a path's file name. Default: the value scrolls to its start and the supporting
+        /// text follows the kit: Material elides its end, Fluent wraps.
+        pub fn elide(mut self, elide: $crate::layout::Elide) -> Self {
+            self.dress.elide = Some(elide);
+            self
+        }
+    };
+}
+pub(crate) use dress_setters;
+
 mod field;
 mod form;
 
@@ -95,6 +211,11 @@ pub struct TextLook<'s, K: TextChrome> {
     pub invalid: bool,
     /// Disabled state.
     pub disabled: bool,
+    /// Number field with step buttons inside the container's end, per [`StepLayout::Inside`]; the kit keeps
+    /// their room out of [`TextMetrics::text`].
+    ///
+    /// [`StepLayout::Inside`]: crate::number::StepLayout::Inside
+    pub steps: bool,
 }
 
 /// Pointer and content state of a field in [`TextChrome::text_frame`].

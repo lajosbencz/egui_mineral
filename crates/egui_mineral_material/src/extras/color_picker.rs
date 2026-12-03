@@ -328,7 +328,7 @@ impl ColorPicker<'_> {
                                 RangeModel::new(0.0, 255.0).step(1.0),
                                 v,
                             )
-                            .with_field_chrome(self.chrome.label_only())
+                            .chrome(self.chrome.label_only())
                             .step_buttons(false)
                             .scrub(egui_mineral::number::ScrubRate::Extent)
                             .disabled(self.disabled)

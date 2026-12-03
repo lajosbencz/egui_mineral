@@ -4,7 +4,7 @@ use egui_mineral::form::{
     Interaction, Label, LabelSlot, ListAction, ListControl, SubmitControl, kind,
 };
 use egui_mineral::i18n::DirectionExt as _;
-use egui_mineral::range::{Numeric, ScrubRate};
+use egui_mineral::range::Numeric;
 use egui_mineral::select::{ItemKey, Selection};
 use egui_mineral::semantic::{self, KeyedSalt, Role, SemanticNode, StableId};
 use egui_mineral::widget::MineralUi;
@@ -12,7 +12,7 @@ use egui_mineral::widget::MineralUi;
 use crate::Fluent;
 use crate::actions::{ButtonAppearance, PushButton};
 use crate::feedback::{MessageBar, MessageBarIntent};
-use crate::inputs::{Checkbox, DatePicker, Dropdown, Field, FieldContext, Slider, SpinButton, Switch, Validation};
+use crate::inputs::{Checkbox, DatePicker, Dropdown, Field, FieldContext, Slider, Switch, Validation};
 use crate::msg;
 
 mod sealed {
@@ -450,110 +450,6 @@ impl FieldWidget<kind::Date, Date> for Fluent {
     }
 }
 
-// A step or committed text commits the field; mixed shows blank. Spin buttons always buffer typed text, so
-// `commit_on_submit` is moot.
-fn number<N: Numeric + FieldInput>(
-    ui: &mut MineralUi<'_, Fluent>,
-    f: &mut FieldCtx<'_, N, kind::Number>,
-) -> egui::Response {
-    let label = f.label();
-    let o = f.spec().options();
-    let range = o.range_for::<N>();
-    let suffix = o.suffix.as_ref().map(|s| s.text(ui.i18n()));
-    let scrub = o.scrub;
-    let placeholder = placeholder(ui, f, None);
-    let (current, mixed) = (*f.value(), f.mixed());
-    wrapped(
-        ui,
-        f,
-        true,
-        || current,
-        |ui, salt, n, cx| {
-            let (pending, r) = if mixed {
-                let mut blank = None;
-                let spin = SpinButton::optional(salt, label, range, &mut blank);
-                let r = ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub));
-                if let Some(v) = blank {
-                    *n = v;
-                }
-                (r.output().pending, r.into_response())
-            } else {
-                let spin = SpinButton::new(salt, label, range, n);
-                let r = ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub));
-                (r.output().pending, r.into_response())
-            };
-            stepped(pending, r)
-        },
-    )
-}
-
-macro_rules! number_widgets {
-    ($($t:ty),*) => {$(
-        impl FieldWidget<kind::Number, $t> for Fluent {
-            type Props = ();
-
-            fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, $t, kind::Number>, (): &()) -> egui::Response {
-                number(ui, f)
-            }
-        }
-
-        impl FieldWidget<kind::Number, Option<$t>> for Fluent {
-            type Props = ();
-
-            fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, Option<$t>, kind::Number>, (): &()) -> egui::Response {
-                optional_number(ui, f)
-            }
-        }
-    )*};
-}
-
-// `SpinButton` per number type, `SpinButton::optional` for `Option`s (clearing binds `None`); generic impls over
-// `N` and `Option<N>` would overlap.
-number_widgets!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
-
-fn optional_number<N: Numeric + FieldInput<Kind = kind::Number>>(
-    ui: &mut MineralUi<'_, Fluent>,
-    f: &mut FieldCtx<'_, Option<N>, kind::Number>,
-) -> egui::Response {
-    let label = f.label();
-    let o = f.spec().options();
-    let range = o.range_for::<N>();
-    let suffix = o.suffix.as_ref().map(|s| s.text(ui.i18n()));
-    let scrub = o.scrub;
-    let placeholder = placeholder(ui, f, None);
-    wrapped(
-        ui,
-        f,
-        true,
-        || None,
-        |ui, salt, n, cx| {
-            let spin = SpinButton::optional(salt, label, range, n);
-            let r = ui.mineral(spin_dress(spin, cx, suffix, placeholder, scrub));
-            stepped(r.output().pending, r.into_response())
-        },
-    )
-}
-
-fn spin_dress<N: Numeric>(
-    spin: SpinButton<'_, N>,
-    cx: FieldContext,
-    suffix: Option<String>,
-    placeholder: Option<String>,
-    scrub: Option<ScrubRate>,
-) -> SpinButton<'_, N> {
-    let mut spin = spin.disabled(cx.disabled).validation(cx.validation);
-    if let Some(rate) = scrub {
-        spin = spin.scrub(rate);
-    }
-    if let Some(s) = suffix {
-        spin = spin.suffix(s);
-    }
-    if let Some(p) = placeholder {
-        spin = spin.placeholder(p);
-    }
-    spin
-}
-
 // No mixed state: mixed shows the bound value.
 impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Fluent {
     type Props = ();
@@ -576,15 +472,6 @@ impl<N: Numeric + FieldInput> FieldWidget<kind::Slider, N> for Fluent {
             },
         )
     }
-}
-
-// The "Mixed" hint while mixed, else the field's own.
-fn placeholder<V: FieldInput, Kd: FieldKind<V>>(
-    ui: &MineralUi<'_, Fluent>,
-    f: &FieldCtx<'_, V, Kd>,
-    own: Option<&Label>,
-) -> Option<String> {
-    f.mixed_hint(ui.i18n()).or_else(|| own.map(|p| p.text(ui.i18n())))
 }
 
 fn choices<K: Clone>(ui: &MineralUi<'_, Fluent>, items: &[(K, Label)]) -> Vec<(K, String)> {

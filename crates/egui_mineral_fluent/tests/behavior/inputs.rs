@@ -165,7 +165,7 @@ fn optional_spin_button_clears_to_none_and_reports_clamps() {
     h.event(Event::Text("9".into()));
     h.press(Key::Enter);
     assert_eq!(h.state().value, (Some(5.0), true), "09 is past the bound");
-    h.click("s-spin-button");
+    h.click("s-field");
     h.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
     h.press(Key::Backspace);
     h.press(Key::Enter);
@@ -179,7 +179,7 @@ fn spin_button_scrubs_doublings_on_a_log_range() {
         ui.mineral(SpinButton::new("s", "Freq", range, v).scrub(ScrubRate::Pixels(20.0)));
     });
     h.run();
-    let from = h.rect("s-spin-button").left_center() + egui::vec2(12.0, 0.0);
+    let from = h.rect("s-field").left_center() + egui::vec2(12.0, 0.0);
     h.hover_at(from);
     h.drag_at(from);
     for dx in [8.0, 20.0, 40.0] {
@@ -202,7 +202,7 @@ fn spin_button_scrubs_and_selects_after_a_step() {
         );
     });
     h.run();
-    let from = h.rect("s-spin-button").left_center() + egui::vec2(12.0, 0.0);
+    let from = h.rect("s-field").left_center() + egui::vec2(12.0, 0.0);
     h.hover_at(from);
     h.drag_at(from);
     for dx in [8.0, 20.0, 40.0] {
@@ -775,7 +775,7 @@ fn form_renders_every_core_kind() {
         "k-role-dropdown",
         "k-roles-dropdown",
         "k-start-date-picker",
-        "k-years-spin-button",
+        "k-years-field",
         "k-level-slider",
     ] {
         assert!(h.rect(key).width() > 0.0, "{key} shown");
@@ -862,7 +862,7 @@ fn form_number_field_binds_integers_and_validates_them() {
             *submitted |= Form::new("f", value).state(state).show_all(ui).submitted;
         },
     );
-    h.click("f-years-spin-button");
+    h.click("f-years-field");
     h.press(Key::ArrowUp);
     h.press(Key::ArrowUp);
     h.click("f-submit-button");
@@ -920,7 +920,7 @@ fn dynamic_form_renders_every_kind_and_submits() {
         "p-roles-dropdown",
         "p-start-date-picker",
         "p-level-slider",
-        "p-count-spin-button",
+        "p-count-field",
     ] {
         assert!(h.rect(key).width() > 0.0, "{key} shown");
     }
@@ -1057,7 +1057,7 @@ fn form_number_options_reach_the_spin_button() {
     let mut h = harness((FormState::default(), Probe::default()), |ui, (state, value)| {
         Form::new("f", value).state(state).show_all(ui);
     });
-    h.click("f-size-spin-button");
+    h.click("f-size-field");
     h.press(Key::ArrowUp);
     assert_eq!(h.state().value.1.size, Some(0.0), "a step from blank lands nearest 0");
     h.press(Key::ArrowUp);
@@ -1082,7 +1082,7 @@ fn form_number_increment_and_scrub_reach_the_spin_button() {
         Form::new("f", value).state(state).show_all(ui);
     });
     h.run();
-    let from = h.rect("f-count-spin-button").left_center() + egui::vec2(12.0, 0.0);
+    let from = h.rect("f-count-field").left_center() + egui::vec2(12.0, 0.0);
     h.hover_at(from);
     h.drag_at(from);
     for dx in [10.0, 20.0, 40.0] {
@@ -1091,7 +1091,7 @@ fn form_number_increment_and_scrub_reach_the_spin_button() {
     h.drop_at(from + egui::vec2(40.0, 0.0));
     h.run();
     assert_eq!(h.state().value.1.count, 20.0, "40 points at 10 per increment of 5");
-    h.click("f-count-spin-button");
+    h.click("f-count-field");
     h.press(Key::ArrowUp);
     assert_eq!(h.state().value.1.count, 25.0, "an arrow moves one increment");
 }

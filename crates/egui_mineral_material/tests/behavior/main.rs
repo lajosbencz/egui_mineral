@@ -17,6 +17,7 @@ mod fields;
 mod i18n;
 mod inputs;
 mod navigation;
+mod number_field;
 mod overlays;
 mod pan;
 mod prelude_glob;

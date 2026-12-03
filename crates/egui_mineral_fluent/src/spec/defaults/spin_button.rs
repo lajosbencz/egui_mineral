@@ -1,9 +1,5 @@
 //! `react-spinbutton/library/src/components/SpinButton/useSpinButtonStyles.styles.ts`.
 
-/// `fieldHeights.small`.
-pub const HEIGHT_SMALL: f32 = 24.0;
-/// `fieldHeights.medium`.
-pub const HEIGHT_MEDIUM: f32 = 32.0;
 /// `useRootClassName` `gridTemplateColumns` button column.
 pub const BUTTON_WIDTH: f32 = 24.0;
 /// `useBaseButtonClassName` `height`.

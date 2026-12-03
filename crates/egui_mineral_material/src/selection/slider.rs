@@ -13,6 +13,7 @@ use egui_mineral::{
     focus,
     input::PanMode,
     layout::{Axis, Constraints, Measure, MinTarget},
+    number::fraction_digits,
     range::{RangeModel, Track, nearest_thumb},
     semantic::{self, Role, SemanticNode, StableId},
     widget::{Availability, MineralWidget, PanGate, WidgetFrame, WidgetResponse},
@@ -23,9 +24,9 @@ use crate::adaptive::Density;
 #[cfg(feature = "extras")]
 use crate::extras::NumberField;
 #[cfg(feature = "extras")]
-use crate::text_inputs::TextFieldVariant;
-#[cfg(feature = "extras")]
 use crate::text_inputs::text_field::field_h;
+#[cfg(feature = "extras")]
+use crate::text_inputs::{TextFieldExt as _, TextFieldVariant};
 use crate::widget::parts;
 use crate::{
     Icon,
@@ -164,24 +165,6 @@ struct EndIcons {
 }
 
 egui_mineral::kit::opaque_debug!(ValueSlider<'_, N>);
-
-// The range's fraction digits, else the step's (then the increment's) decimals; the value's own
-// (`None`) on a significant-digit grid; else 2.
-pub(crate) fn fraction_digits(range: &RangeModel) -> Option<i16> {
-    let decimals = |s: f64| {
-        s.to_string()
-            .split_once('.')
-            .map_or(0, |(_, f)| i16::try_from(f.len()).map_or(6, |n| n.min(6)))
-    };
-    if let Some(d) = range.fraction_digit_count() {
-        return Some(i16::from(d));
-    }
-    match range.step_size().or(range.increment_size()) {
-        Some(s) => Some(decimals(s)),
-        None if range.significant_digits().is_some() => None,
-        None => Some(2),
-    }
-}
 
 impl<'a, N: Numeric> ValueSlider<'a, N> {
     /// One thumb bound to `value`; `range` sets the bounds and step, whole for integer `N`. Agent key

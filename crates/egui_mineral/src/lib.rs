@@ -218,7 +218,6 @@ pub mod mask;
 pub mod motion;
 /// Typed route stack.
 pub mod nav;
-/// Numeric field editing model.
 pub mod number;
 pub mod overlay;
 /// Paging and page-item windows.
