@@ -16,7 +16,8 @@ pub use edit::ListEdit;
 /// (`T::KEYS.start_date`, keyed `start-date`), of a generated `<Type>FormKeys` struct, and the [`FormModel`],
 /// [`FormKeys`] and [`VisitFields`] impls. [`FormModel::Edit`] is a generated `<Type>Edit` enum, one variant per
 /// field named as the field in Pascal case: a leaf carries its new value (an [`Action`] field is a unit), `nested`
-/// the nested value's edit, `list` a [`ListEdit`] of the items, which are `Clone + Debug + PartialEq`.
+/// the nested value's edit, `list` a [`ListEdit`] of the items, which are `Clone + Debug + PartialEq`. The generated
+/// [`FormModel::apply`] applies one and returns its inverse.
 ///
 /// On an enum of unit variants and variants holding one form value (`Card(Card)`), one [`VariantKey`] per payload
 /// variant (`T::KEYS.bank_transfer`, keyed `bank-transfer`): only the active variant is checked and shown, its
@@ -37,6 +38,8 @@ pub use edit::ListEdit;
 /// - `context = Type`: [`FormModel::Context`]; conditions and field option expressions read it as `context`.
 ///   Nested values and list items take the context their parent's [`Provide`]s: `()`, the same type
 ///   (`#[derive(FormContext)]`), or a part the app projects with an `impl Provide<Part> for Type`.
+/// - `edit(attr, ..)`: attributes of the generated `<Type>Edit`, e.g. `edit(derive(serde::Serialize,
+///   serde::Deserialize))` to store edits; it always derives `Clone`, `Debug` and `PartialEq`.
 /// - `crate = path`: path of `egui_mineral_model` (or `egui_mineral`, which re-exports it).
 ///
 /// On a field:

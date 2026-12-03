@@ -398,6 +398,15 @@ impl FormModel for DynForm<'_> {
     type Context = ();
     type Edit = DynEdit;
 
+    fn apply(&mut self, edit: DynEdit) -> Option<DynEdit> {
+        let slot = self.values.0.get_mut(&edit.key)?;
+        let old = std::mem::replace(slot, edit.value);
+        Some(DynEdit {
+            key: edit.key,
+            value: old,
+        })
+    }
+
     fn validate(&self, v: &mut Validation<'_, Self>) {
         for f in &self.schema.fields {
             let Some(value) = self.values.0.get(&f.key) else {

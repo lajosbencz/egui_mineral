@@ -821,6 +821,10 @@ impl FormModel for Manual {
     type Context = ();
     type Edit = ManualEdit;
 
+    fn apply(&mut self, ManualEdit::Name(name): ManualEdit) -> Option<ManualEdit> {
+        Some(ManualEdit::Name(std::mem::replace(&mut self.name, name)))
+    }
+
     fn validate(&self, v: &mut Validation<'_, Self>) {
         v.field(Self::NAME).required();
     }

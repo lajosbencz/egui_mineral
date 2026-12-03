@@ -2,8 +2,8 @@
 
 use egui_mineral_model::{
     form::{
-        FieldKey, FieldKind, FieldValue, Form, FormContext, FormModel, KeyName, Label, ListKey, NestedKey, VariantKey,
-        VisitField, VisitFields, VisitList, VisitNested, VisitSection, VisitVariant,
+        FieldKey, FieldKind, FieldValue, Form, FormContext, FormModel, KeyName, Label, ListEdit, ListKey, NestedKey,
+        VariantKey, VisitField, VisitFields, VisitList, VisitNested, VisitSection, VisitVariant,
     },
     i18n::{Args, AsciiFormat, I18n, Locale, Localizer, locale},
 };
@@ -344,4 +344,63 @@ fn a_type_without_form_impls_is_a_pick_and_its_option_can_be_required() {
     assert_eq!(Layout::KEYS.align.spec(&layout, &()).options().items().len(), 2);
     layout.anchor = Some(foreign::Align::End);
     assert!(layout.report(&AsciiFormat::default()).is_valid());
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize, Form)]
+#[form(edit(derive(serde::Serialize, serde::Deserialize)))]
+struct Leg {
+    name: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Form)]
+#[form(edit(derive(serde::Serialize, serde::Deserialize)))]
+struct Route {
+    title: String,
+    #[form(nested)]
+    first: Leg,
+    #[form(list)]
+    legs: Vec<Leg>,
+}
+
+#[test]
+fn edits_apply_and_their_inverses_undo_them() {
+    let leg = |n: &str| Leg { name: n.to_owned() };
+    let before = Route {
+        title: "a".into(),
+        first: leg("x"),
+        legs: vec![leg("p"), leg("q")],
+    };
+    let edits = [
+        RouteEdit::Title("b".into()),
+        RouteEdit::First(LegEdit::Name("y".into())),
+        RouteEdit::Legs(ListEdit::Item {
+            index: 1,
+            edit: LegEdit::Name("r".into()),
+        }),
+        RouteEdit::Legs(ListEdit::Removed { index: 0 }),
+        RouteEdit::Legs(ListEdit::Inserted {
+            index: 1,
+            item: leg("s"),
+        }),
+        RouteEdit::Legs(ListEdit::Moved { from: 1, to: 0 }),
+    ];
+    let mut route = before.clone();
+    let inverses: Vec<_> = edits.iter().cloned().filter_map(|e| route.apply(e)).collect();
+    assert_eq!(inverses.len(), edits.len());
+    assert_eq!(
+        route,
+        Route {
+            title: "b".into(),
+            first: leg("y"),
+            legs: vec![leg("s"), leg("r")],
+        }
+    );
+    for inverse in inverses.into_iter().rev() {
+        route.apply(inverse);
+    }
+    assert_eq!(route, before, "the removed item comes back");
+    assert_eq!(route.apply(RouteEdit::Legs(ListEdit::Removed { index: 9 })), None);
+    let json = serde_json::to_string(&edits).unwrap_or_default();
+    let back: Vec<RouteEdit> = serde_json::from_str(&json).unwrap_or_default();
+    assert_eq!(back, edits);
 }

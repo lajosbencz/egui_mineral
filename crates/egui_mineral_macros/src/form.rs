@@ -15,6 +15,8 @@ struct TypeAttrs {
     ids: Option<IdPattern>,
     help_ids: Option<IdPattern>,
     context: Option<Type>,
+    // `edit(..)`: attributes of the generated `<Type>Edit`.
+    edit: Vec<syn::Meta>,
 }
 
 // Message id template of `ids`/`help_ids`: literal text and placeholders.
@@ -154,10 +156,15 @@ fn type_attrs(attrs: &[syn::Attribute]) -> syn::Result<TypeAttrs> {
                 out.help_ids = Some(IdPattern::parse(&meta.value()?.parse()?)?);
             } else if meta.path.is_ident("context") {
                 out.context = Some(meta.value()?.parse()?);
+            } else if meta.path.is_ident("edit") {
+                let content;
+                syn::parenthesized!(content in meta.input);
+                out.edit
+                    .extend(content.parse_terminated(<syn::Meta as syn::parse::Parse>::parse, syn::Token![,])?);
             } else {
                 return Err(meta.error(
                     "expected `crate = path`, `check = path`, `messages = path`, `prefix = \"..\"`, `ids = \"..\"`, \
-                     `help_ids = \"..\"` or `context = Type`",
+                     `help_ids = \"..\"`, `context = Type` or `edit(attr, ..)`",
                 ));
             }
             Ok(())
@@ -322,11 +329,12 @@ struct Out {
     edits: Vec<EditArm>,
 }
 
-// Variant of the generated `<Type>Edit`.
+// Variant of the generated `<Type>Edit` and its `FormModel::apply` match arm.
 struct EditArm {
     doc: String,
     variant: Ident,
     payload: Option<TokenStream2>,
+    apply: TokenStream2,
 }
 
 struct Ctx<'a> {
@@ -493,13 +501,22 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
     *index = index.saturating_add(1);
     let (edit, variant) = (&cx.edit, edit_variant(ident));
     let wrap = quote!(|#s| #edit::#variant(#s));
+    let e = Ident::new("e", Span::mixed_site());
     match a.shape {
         Shape::Leaf => {
             let action = leaf(out, cx, field, ident, &a, &key, i);
+            let apply = if action {
+                quote!(#edit::#variant => ::core::option::Option::None)
+            } else {
+                quote!(#edit::#variant(#e) => ::core::option::Option::Some(
+                    #edit::#variant(::core::mem::replace(&mut self.#ident, #e))
+                ))
+            };
             out.edits.push(EditArm {
                 doc: format!("Field `{key}` changed to the value, or clicked."),
-                variant,
                 payload: (!action).then(|| quote!(#fty)),
+                variant,
+                apply,
             });
         }
         Shape::Nested => {
@@ -512,6 +529,8 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
             out.checks.push(quote!(#v.nested(Self::KEYS.#ident);));
             out.edits.push(EditArm {
                 doc: format!("Edit inside `{key}`."),
+                apply: quote!(#edit::#variant(#e) =>
+                    #form::FormModel::apply(&mut self.#ident, #e).map(#edit::#variant)),
                 variant,
                 payload: Some(quote!(<#fty as #form::FormModel>::Edit)),
             });
@@ -534,6 +553,7 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
             out.checks.push(quote!(#v.each(Self::KEYS.#ident);));
             out.edits.push(EditArm {
                 doc: format!("Change of list `{key}` or of one of its items."),
+                apply: quote!(#edit::#variant(#e) => #e.apply(&mut self.#ident).map(#edit::#variant)),
                 variant,
                 payload: Some(quote!(#form::ListEdit<#item>)),
             });
@@ -734,16 +754,20 @@ impl Shared<'_> {
         let marker = (!generics.params.is_empty()).then(|| {
             quote!(#[doc(hidden)] __Marker(::core::convert::Infallible, ::core::marker::PhantomData<fn() -> #ty #ty_generics>),)
         });
+        let marker_arm = (!generics.params.is_empty()).then(|| quote!(#edit_ty::__Marker(never, _) => match never {},));
+        let applies = edits.iter().map(|e| &e.apply);
         let context = self.attrs.context.as_ref().map_or_else(|| quote!(()), |t| quote!(#t));
         let type_checks = self
             .attrs
             .checks
             .iter()
             .map(|c| quote_spanned!(c.span()=> (#c)(self, #v);));
+        let edit_attrs = &self.attrs.edit;
         quote! {
             #[automatically_derived]
             #[doc = #edit_doc]
             #[derive(Clone, Debug, PartialEq)]
+            #(#[#edit_attrs])*
             #vis enum #edit_ty #generics #where_clause {
                 #(#variants,)*
                 #marker
@@ -757,6 +781,13 @@ impl Shared<'_> {
                 fn validate(&self, #v: &mut #form::Validation<'_, Self>) {
                     #checks
                     #(#type_checks)*
+                }
+
+                fn apply(&mut self, edit: Self::Edit) -> ::core::option::Option<Self::Edit> {
+                    match edit {
+                        #(#applies,)*
+                        #marker_arm
+                    }
                 }
 
             }
@@ -847,9 +878,15 @@ fn expand_enum(
             init: quote!(#form::VariantKey::<#ty #ty_generics, #payload>::new(#key, #i, #pick, #pick).with_edit(|#s| #edit_ty::#var(#s))),
         });
         checks.push(quote!(#v.variant(Self::KEYS.#ident);));
+        let e = Ident::new("e", Span::mixed_site());
         edits.push(EditArm {
             doc: format!("Edit inside variant `{key}`."),
             variant: var.clone(),
+            apply: quote!(#edit_ty::#var(#e) => match self {
+                Self::#var(#s) => #form::FormModel::apply(#s, #e).map(#edit_ty::#var),
+                #[allow(unreachable_patterns)]
+                _ => ::core::option::Option::None,
+            }),
             payload: Some(quote!(<#payload as #form::FormModel>::Edit)),
         });
         bodies.push(quote!(#form::VisitVariant::visit_variant(#f, Self::KEYS.#ident);));

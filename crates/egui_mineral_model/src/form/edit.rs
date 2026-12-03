@@ -5,6 +5,11 @@ use std::fmt;
 use super::{FieldPath, FormEdit, FormModel};
 
 /// Change of a list field of items `U`. Indices are as of the change, so a sequence of them replays in order.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "U: serde::Serialize, U::Edit: serde::Serialize",
+    deserialize = "U: serde::Deserialize<'de>, U::Edit: serde::Deserialize<'de>"
+))]
 pub enum ListEdit<U: FormModel> {
     /// `item` inserted at `index`.
     Inserted {
@@ -34,6 +39,30 @@ pub enum ListEdit<U: FormModel> {
         /// Edit inside the item ([`FormModel::Edit`] of the item type).
         edit: U::Edit,
     },
+}
+
+impl<U: FormModel> ListEdit<U> {
+    /// Applies the change to `items`; returns the change that undoes it, `None` when an index is out of range or the
+    /// item's own [`FormModel::apply`] declines.
+    pub fn apply(self, items: &mut Vec<U>) -> Option<Self> {
+        match self {
+            Self::Inserted { index, item } => (index <= items.len()).then(|| {
+                items.insert(index, item);
+                Self::Removed { index }
+            }),
+            Self::Removed { index } => (index < items.len()).then(|| Self::Inserted {
+                index,
+                item: items.remove(index),
+            }),
+            Self::Moved { from, to } => (from < items.len() && to < items.len()).then(|| {
+                let item = items.remove(from);
+                items.insert(to, item);
+                Self::Moved { from: to, to: from }
+            }),
+            Self::Replaced(new) => Some(Self::Replaced(std::mem::replace(items, new))),
+            Self::Item { index, edit } => items.get_mut(index)?.apply(edit).map(|edit| Self::Item { index, edit }),
+        }
+    }
 }
 
 impl<U: FormModel + Clone> Clone for ListEdit<U> {

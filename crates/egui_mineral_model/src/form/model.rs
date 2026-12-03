@@ -620,6 +620,11 @@ pub trait FormModel: Sized {
     /// Checks fields through `v`; the first error of a field wins.
     fn validate(&self, v: &mut Validation<'_, Self>);
 
+    /// Applies `edit` to this value; returns the edit that undoes it, `None` for an edit that changes nothing (an
+    /// `Action` click, an inactive enum variant, a list index out of range). `#[derive(Form)]` generates it, so an
+    /// app replays the form's typed edits of a draft on its own model and keeps the inverses for undo.
+    fn apply(&mut self, edit: Self::Edit) -> Option<Self::Edit>;
+
     /// [`Self::validate`] outside a form: on load, in tests, server side.
     fn report(&self, locale: &dyn LocaleFormat) -> Report
     where
@@ -642,6 +647,10 @@ impl FormModel for () {
     type Edit = ();
 
     fn validate(&self, _: &mut Validation<'_, Self>) {}
+
+    fn apply(&mut self, (): ()) -> Option<()> {
+        None
+    }
 }
 
 /// Collects the checks of a [`FormModel`] `T` into a [`Report`]; keys read their values from `T`.
