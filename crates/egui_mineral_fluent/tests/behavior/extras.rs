@@ -655,3 +655,22 @@ fn text_inputs_take_the_field_validation() {
         assert!(!h.node(key).state.invalid, "{key} valid on warning");
     }
 }
+
+#[test]
+fn date_field_reports_enter_and_blur() {
+    let mut h = harness(
+        (Some(egui_mineral::date::Date::constant(2025, 6, 10)), false, false),
+        |ui, (v, submitted, blurred)| {
+            let r = ui.mineral(egui_mineral_fluent::extras::DateField::new("d", "Date", v));
+            *submitted |= r.output().submitted;
+            *blurred |= r.output().blurred;
+        },
+    );
+    h.run();
+    h.press(Key::Tab);
+    h.press(Key::Enter);
+    assert!(h.state().value.1, "Enter submits");
+    assert!(!h.state().value.2);
+    h.press(Key::Tab);
+    assert!(h.state().value.2, "Tab away blurs");
+}

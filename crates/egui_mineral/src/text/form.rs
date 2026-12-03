@@ -5,14 +5,15 @@ use crate::{
     widget::MineralUi,
 };
 
-/// Placement options of a form text field, set with [`FormUi::show_with`](crate::form::FormUi::show_with).
+/// Placement options of a form text or number field ([`kind::Text`], [`kind::Number`]), set with
+/// [`FormUi::show_with`](crate::form::FormUi::show_with).
 #[derive(Clone, Debug, Default)]
 #[must_use]
 pub struct TextProps {
-    icon: Option<Icon>,
-    trailing_decoration: Option<Icon>,
-    prefix: Option<String>,
-    suffix: Option<String>,
+    pub(crate) icon: Option<Icon>,
+    pub(crate) trailing_decoration: Option<Icon>,
+    pub(crate) prefix: Option<String>,
+    pub(crate) suffix: Option<String>,
 }
 
 impl TextProps {
@@ -34,7 +35,7 @@ impl TextProps {
         self
     }
 
-    /// Text after the value ([`TextField::suffix`]).
+    /// Text after the value ([`TextField::suffix`]); on a number field it replaces the spec's unit suffix.
     pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
         self.suffix = Some(suffix.into());
         self

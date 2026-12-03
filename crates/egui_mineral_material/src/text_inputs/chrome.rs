@@ -11,7 +11,7 @@ use super::text_field::{
 };
 use crate::{Material, MaterialExt as _, MaterialUiExt as _, motion, spec::defaults::text_field as tf};
 
-/// MD3 text field: Compose `TextField` or `OutlinedTextField` by [`TextFieldStyle::variant`].
+/// MD3 text field: Compose `TextField` or `OutlinedTextField` by [`TextFieldStyle::variant`]. Kit look setters (`variant`, `text_style`) come from [`TextFieldExt`](crate::text_inputs::TextFieldExt).
 pub type TextField<'a> = egui_mineral::text::TextField<'a, Material>;
 
 /// Material setters of [`TextField`].
@@ -145,14 +145,7 @@ impl TextChrome for Material {
     }
 
     fn text_parts(ui: &mut MineralUi<'_, Self>, parts: &[TextPart]) {
-        for part in parts {
-            if let Some(fill) = part.fill {
-                ui.painter()
-                    .rect_filled(Rect::from_min_size(part.pos, part.galley.size()), 0, fill);
-            }
-            ui.painter()
-                .galley(part.pos, std::sync::Arc::clone(&part.galley), part.color);
-        }
+        ui.painter().extend(egui_mineral::kit::paint::text_parts(parts));
     }
 
     fn text_support(ui: &mut MineralUi<'_, Self>, field: Rect, look: &TextLook<'_, Self>, paint: &TextPaint) {

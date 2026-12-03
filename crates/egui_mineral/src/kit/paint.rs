@@ -252,6 +252,19 @@ pub fn tabular_figures(ctx: &Context, text: &str, format: &TextFormat) -> Layout
     job
 }
 
+/// Shapes of [`TextChrome::text_parts`](crate::text::TextChrome::text_parts): each part's galley at its position
+/// in its color, over its fill.
+pub fn text_parts(parts: &[crate::text::TextPart]) -> Vec<egui::Shape> {
+    let mut shapes = Vec::with_capacity(parts.len());
+    for part in parts {
+        if let Some(fill) = part.fill {
+            shapes.push(RectShape::filled(Rect::from_min_size(part.pos, part.galley.size()), 0, fill).into());
+        }
+        shapes.push(TextShape::new(part.pos, Arc::clone(&part.galley), part.color).into());
+    }
+    shapes
+}
+
 /// One line of `text` in `format` at most `max_width` wide; `elide` picks the part an ellipsis replaces.
 pub fn elided(ctx: &Context, text: &str, format: &TextFormat, max_width: f32, elide: Elide) -> Arc<Galley> {
     const ELLIPSIS: char = '\u{2026}';

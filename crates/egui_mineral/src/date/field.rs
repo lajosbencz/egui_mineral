@@ -14,7 +14,7 @@ use crate::{
     kit,
     layout::{Constraints, Edge, Measure},
     semantic::{AgentKey, KeyedSalt, Role, SemanticNode},
-    text::{Shell, TextChrome, TextDress, TextField, TextLive, TextPart, line, line_top, with_color},
+    text::{Shell, TextChrome, TextDress, TextField, TextFieldOutput, TextLive, TextPart, line, line_top, with_color},
     widget::{Availability, MineralUi, MineralWidget, WidgetFrame, WidgetResponse},
 };
 
@@ -145,7 +145,7 @@ impl<'a, K: TextChrome> DateField<'a, K> {
 impl<K: TextChrome> MineralWidget for DateField<'_, K> {
     type Kit = K;
     type State = DateFieldState;
-    type Output = ();
+    type Output = TextFieldOutput;
 
     crate::kit::widget_meta!(salt, enabled, no_target);
 
@@ -159,7 +159,7 @@ impl<K: TextChrome> MineralWidget for DateField<'_, K> {
         ui: &mut MineralUi<'_, K>,
         frame: &WidgetFrame<'_>,
         st: &mut DateFieldState,
-    ) -> WidgetResponse {
+    ) -> WidgetResponse<TextFieldOutput> {
         let ctx = ui.ctx().clone();
         let i18n = ui.i18n();
         let fmt = i18n.format();
@@ -178,6 +178,10 @@ impl<K: TextChrome> MineralWidget for DateField<'_, K> {
         };
         let mut edited = false;
         let focused = r.has_focus();
+        let submitted = focused && !self.disabled && ctx.input(|i| i.key_pressed(Key::Enter));
+        if submitted {
+            seg.commit();
+        }
         if focused && !self.disabled {
             kit::interact::lock_arrows(&ctx, r.id, kit::interact::Arrows::Both);
             let events = ctx.input(|i| i.events.clone());
@@ -232,10 +236,12 @@ impl<K: TextChrome> MineralWidget for DateField<'_, K> {
 
         st.segments = Some(seg);
         st.last = *self.value;
-        WidgetResponse::new(r, ()).with_changed(*self.value != before)
+        let mut out = TextFieldOutput::default();
+        (out.submitted, out.blurred) = (submitted, r.lost_focus());
+        WidgetResponse::new(r, out).with_changed(*self.value != before)
     }
 
-    fn semantics(&self, i18n: &I18n, _: &WidgetResponse, st: &DateFieldState) -> Option<SemanticNode> {
+    fn semantics(&self, i18n: &I18n, _: &WidgetResponse<TextFieldOutput>, st: &DateFieldState) -> Option<SemanticNode> {
         let value = self.value.map_or_else(String::new, |d| {
             i18n.format().date(d, DateFields::YearMonthDay, DateLength::Numeric)
         });

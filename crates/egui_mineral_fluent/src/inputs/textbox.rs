@@ -1,5 +1,5 @@
 use egui::{Align, Color32, CornerRadius, Id, Pos2, Rect, Stroke, StrokeKind, TextFormat, vec2};
-use egui_mineral::{edit::EditEvent, kit::text::BareEdit, widget::MineralUi};
+use egui_mineral::{kit::text::BareEdit, widget::MineralUi};
 
 use crate::spec::ColorToken::{
     ColorCompoundBrandStroke, ColorCompoundBrandStrokePressed, ColorNeutralBackground1, ColorNeutralBackground3,
@@ -41,21 +41,6 @@ impl InputAppearance {
     const fn filled(self) -> bool {
         matches!(self, Self::FilledDarker | Self::FilledLighter)
     }
-}
-
-/// Events of the text fields, read from [`WidgetResponse::output`](egui_mineral::widget::WidgetResponse::output).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct FieldOutput {
-    /// Enter pressed as a single-line field lost focus.
-    pub submitted: bool,
-    /// Focus left the field.
-    pub blurred: bool,
-    /// End or flush of a buffered edit with
-    /// `commit_on_submit`; `None` otherwise.
-    pub edit: Option<EditEvent>,
-    /// With `commit_on_submit`: typed text not yet written to the value.
-    pub pending: bool,
 }
 
 #[derive(Clone, Copy, Debug)]

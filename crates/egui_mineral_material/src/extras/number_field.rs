@@ -10,7 +10,7 @@ use crate::text_inputs::{TextFieldExt, TextFieldStyle, text_field::FieldChrome, 
 use crate::{Material, MaterialExt as _, MaterialUiExt as _};
 
 /// Numeric field with stepper, range and locale formatting over any [`Numeric`]; non-MD3. Decrement and
-/// increment icon buttons sit beside the field.
+/// increment icon buttons sit beside the field. Kit look setters (`variant`, `text_style`) come from [`TextFieldExt`](crate::text_inputs::TextFieldExt).
 pub type NumberField<'a, N = f64> = egui_mineral::number::NumberField<'a, Material, N>;
 
 pub use egui_mineral::number::NumberFieldOutput;

@@ -2,6 +2,7 @@ use super::{NumberChrome, NumberField};
 use crate::{
     form::{FieldCtx, FieldInput, Interaction, LabelSlot, kind},
     range::Numeric,
+    text::TextProps,
     widget::MineralUi,
 };
 
@@ -10,8 +11,9 @@ use crate::{
 fn number<K: NumberChrome, N: Numeric + FieldInput>(
     ui: &mut MineralUi<'_, K>,
     f: &mut FieldCtx<'_, N, kind::Number>,
+    props: &TextProps,
 ) -> egui::Response {
-    let d = Dress::of::<K, N, N>(ui, f);
+    let d = Dress::of::<K, N, N>(ui, f, props);
     let (mixed, current) = (f.mixed(), *f.value());
     f.edit(
         move || current,
@@ -36,8 +38,9 @@ fn number<K: NumberChrome, N: Numeric + FieldInput>(
 fn optional_number<K: NumberChrome, N: Numeric + FieldInput<Kind = kind::Number>>(
     ui: &mut MineralUi<'_, K>,
     f: &mut FieldCtx<'_, Option<N>, kind::Number>,
+    props: &TextProps,
 ) -> egui::Response {
-    let d = Dress::of::<K, N, Option<N>>(ui, f);
+    let d = Dress::of::<K, N, Option<N>>(ui, f, props);
     f.edit(
         || None,
         |n| d.show(ui, |salt, label, range| NumberField::optional(salt, label, range, n)),
@@ -47,22 +50,22 @@ fn optional_number<K: NumberChrome, N: Numeric + FieldInput<Kind = kind::Number>
 macro_rules! number_widgets {
     ($($t:ty),*) => {$(
         impl<K: NumberChrome> crate::form::FieldWidget<kind::Number, $t> for K {
-            type Props = ();
+            type Props = TextProps;
 
-            fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, $t, kind::Number>, (): &()) -> egui::Response {
-                number(ui, f)
+            fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, $t, kind::Number>, props: &TextProps) -> egui::Response {
+                number(ui, f, props)
             }
         }
 
         impl<K: NumberChrome> crate::form::FieldWidget<kind::Number, Option<$t>> for K {
-            type Props = ();
+            type Props = TextProps;
 
             fn show(
                 ui: &mut MineralUi<'_, Self>,
                 f: &mut FieldCtx<'_, Option<$t>, kind::Number>,
-                (): &(),
+                props: &TextProps,
             ) -> egui::Response {
-                optional_number(ui, f)
+                optional_number(ui, f, props)
             }
         }
     )*};
@@ -84,6 +87,9 @@ struct Dress<'a> {
     supporting: Option<&'a str>,
     placeholder: Option<String>,
     suffix: Option<String>,
+    prefix: Option<String>,
+    icon: Option<crate::icon::Icon>,
+    trailing_decoration: Option<crate::icon::Icon>,
     scrub: Option<crate::range::ScrubRate>,
 }
 
@@ -91,6 +97,7 @@ impl<'a> Dress<'a> {
     fn of<K: NumberChrome, N: Numeric + FieldInput, V: FieldInput>(
         ui: &MineralUi<'_, K>,
         f: &FieldCtx<'a, V, kind::Number>,
+        props: &TextProps,
     ) -> Self
     where
         kind::Number: crate::form::FieldKind<V, Options = crate::form::NumberOptions>,
@@ -108,7 +115,10 @@ impl<'a> Dress<'a> {
             error: f.visible_error().map(|e| e.message(i18n)),
             supporting: f.supporting(),
             placeholder: f.mixed_hint(i18n),
-            suffix: o.suffix.as_ref().map(|s| s.text(i18n)),
+            suffix: props.suffix.clone().or_else(|| o.suffix.as_ref().map(|s| s.text(i18n))),
+            prefix: props.prefix.clone(),
+            icon: props.icon,
+            trailing_decoration: props.trailing_decoration,
             scrub: o.scrub,
         }
     }
@@ -132,6 +142,15 @@ impl<'a> Dress<'a> {
         }
         if let Some(s) = self.suffix {
             nf = nf.suffix(s);
+        }
+        if let Some(p) = self.prefix {
+            nf = nf.prefix(p);
+        }
+        if let Some(i) = self.icon {
+            nf = nf.icon(i);
+        }
+        if let Some(i) = self.trailing_decoration {
+            nf = nf.trailing_decoration(i);
         }
         if let Some(rate) = self.scrub {
             nf = nf.scrub(rate);

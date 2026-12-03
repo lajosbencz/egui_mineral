@@ -27,7 +27,7 @@ use crate::{
 /// Fluent `SpinButton`: a number field over any [`Numeric`] with the step buttons stacked in its end, the `Field`
 /// label above it and its hint or error below. Typed text commits on Enter or blur by default
 /// ([`commit_on_submit`](egui_mineral::number::NumberField::commit_on_submit)); keys, buttons and the wheel over
-/// the focused field step. [`Size::Large`](crate::Size::Large) is medium, as in React.
+/// the focused field step. [`Size::Large`](crate::Size::Large) is medium, as in React. Kit look setters (`appearance`, `size`, `validation`) come from [`TextFieldExt`](crate::inputs::TextFieldExt).
 pub type SpinButton<'a, N = f64> = egui_mineral::number::NumberField<'a, Fluent, N>;
 
 impl NumberChrome for Fluent {

@@ -269,8 +269,11 @@ fn buffered_input_commits_on_enter_and_reverts_on_escape() {
 
 #[test]
 fn search_box_clears_by_escape_and_by_its_dismiss_button() {
-    let mut h = harness(String::from("abc"), |ui, text| {
-        ui.mineral(SearchBox::new("s", "Search", text));
+    let mut h = harness((String::from("abc"), false), |ui, (text, cleared)| {
+        *cleared |= ui
+            .mineral(SearchBox::new("s", "Search", text))
+            .output()
+            .trailing_clicked;
     });
     h.run();
     assert!(
@@ -281,7 +284,11 @@ fn search_box_clears_by_escape_and_by_its_dismiss_button() {
     h.run();
     assert_eq!(h.node("s-search-box-trailing").name, "Clear text");
     h.click("s-search-box-trailing");
-    assert_eq!(h.state().value, "");
+    assert_eq!(
+        h.state().value,
+        (String::new(), true),
+        "the dismiss click is the trailing click"
+    );
     assert!(h.focused("s-search-box"), "focus stays in the text");
     assert_eq!(
         h.node("s-search-box").role,
@@ -290,7 +297,7 @@ fn search_box_clears_by_escape_and_by_its_dismiss_button() {
     h.event(Event::Text("x".to_owned()));
     h.run();
     h.press(Key::Escape);
-    assert_eq!(h.state().value, "");
+    assert_eq!(h.state().value.0, "");
 }
 
 #[test]

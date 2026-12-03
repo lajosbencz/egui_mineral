@@ -175,7 +175,8 @@ pub trait TextChrome: Stylekit + Sized {
     fn text_support(ui: &mut MineralUi<'_, Self>, field: Rect, look: &TextLook<'_, Self>, paint: &TextPaint);
 
     /// Paints the field's text `parts` besides the editor: affixes, placeholder, the elided or tabular copy of
-    /// an unfocused value and date segments, each `galley` at `pos` in `color` over its `fill`.
+    /// an unfocused value and date segments, each `galley` at `pos` in `color` over its `fill`; usually
+    /// [`kit::paint::text_parts`](crate::kit::paint::text_parts) on the kit's painter.
     fn text_parts(ui: &mut MineralUi<'_, Self>, parts: &[TextPart]);
 
     /// Tooltip of [`TextField::tooltip`] over `response`; default egui's hover text.

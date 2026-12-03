@@ -15,13 +15,14 @@ use egui_mineral::{
 use super::calendar::Calendar;
 use super::field::Validation;
 use super::text_field::{TextField, TextFieldExt as _};
-use super::textbox::{FieldOutput, InputAppearance};
+use super::textbox::InputAppearance;
 use crate::spec::ColorToken::{ColorNeutralBackground1, ColorTransparentStroke};
 use crate::{
     Fluent, FluentExt, Size,
     spec::{defaults::date_picker as dp, tokens::geometry as g},
     theme::Elevation,
 };
+use egui_mineral::text::TextFieldOutput;
 
 #[derive(Clone, Debug, Default)]
 struct DateText {
@@ -133,7 +134,7 @@ impl<'a> DatePicker<'a> {
     }
 
     /// `contentBefore`: icon leading the text.
-    pub fn icon_before(mut self, icon: impl Into<egui_mineral::icon::Icon>) -> Self {
+    pub fn icon(mut self, icon: impl Into<egui_mineral::icon::Icon>) -> Self {
         self.before = Some(icon.into());
         self
     }
@@ -180,11 +181,11 @@ fn format(fmt: &dyn LocaleFormat, d: Option<Date>) -> String {
 
 impl Composite for DatePicker<'_> {
     type Kit = Fluent;
-    type Output = FieldOutput;
+    type Output = TextFieldOutput;
 
     kit::widget_meta!(salt);
 
-    fn compose(&mut self, ui: &mut MineralUi<'_, Fluent>, constraints: Constraints) -> WidgetResponse<FieldOutput> {
+    fn compose(&mut self, ui: &mut MineralUi<'_, Fluent>, constraints: Constraints) -> WidgetResponse<TextFieldOutput> {
         let rt = ui.rt();
         let ctx = rt.ctx();
         let fmt = rt.i18n().format();
@@ -269,12 +270,6 @@ impl Composite for DatePicker<'_> {
             }
         }
         st.store(ctx, state_id);
-        let output = FieldOutput {
-            submitted: output.submitted,
-            blurred: output.blurred,
-            edit: output.edit,
-            pending: output.pending,
-        };
         WidgetResponse::new(response, output).with_changed(changed)
     }
 }

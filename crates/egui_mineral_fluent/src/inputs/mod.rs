@@ -51,5 +51,5 @@ pub use swatch_picker::{Swatch, SwatchLayout, SwatchPicker, SwatchShape, SwatchS
 pub use switch::{Switch, SwitchLabelPosition};
 pub use tag_picker::{TagPicker, TagPickerControl, TagPickerSize};
 pub use text_field::{TextField, TextFieldExt, TextFieldStyle};
-pub use textbox::{FieldOutput, InputAppearance};
+pub use textbox::InputAppearance;
 pub use time_picker::TimePicker;

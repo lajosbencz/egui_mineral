@@ -44,3 +44,23 @@ fn a_form_number_writes_typed_text_live() {
     h.run();
     assert_eq!(h.state().value.1.count, 7);
 }
+
+#[test]
+fn a_form_number_takes_placement_props() {
+    use egui_mineral_material::egui_mineral::form::Form;
+
+    #[derive(Default, Form)]
+    struct Price {
+        #[form(range = 1.0..=99.0)]
+        amount: u8,
+    }
+
+    let p = crate::support::render(|ui| {
+        let mut v = Price { amount: 5 };
+        Form::new("f", &mut v).show_with(ui, |f| {
+            f.show_with(Price::KEYS.amount, |p| p.prefix("$").suffix("EUR"));
+        });
+    });
+    p.text("$");
+    p.text("EUR");
+}

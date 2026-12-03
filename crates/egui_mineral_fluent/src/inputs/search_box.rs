@@ -7,8 +7,9 @@ use egui_mineral::{
 };
 
 use super::text_field::{TextField, TextFieldStyle};
-use super::textbox::{FieldOutput, InputAppearance};
+use super::textbox::InputAppearance;
 use crate::{Fluent, FluentExt as _, Size, msg, spec::defaults::search_box as sb};
+use egui_mineral::text::TextFieldOutput;
 
 // Field rect of the last pass, to keep the dismiss button through the press that takes focus off the text.
 #[derive(Clone, Copy)]
@@ -82,11 +83,11 @@ impl<'a> SearchBox<'a> {
 
 impl Composite for SearchBox<'_> {
     type Kit = Fluent;
-    type Output = FieldOutput;
+    type Output = TextFieldOutput;
 
     kit::widget_meta!(salt);
 
-    fn compose(&mut self, ui: &mut MineralUi<'_, Fluent>, constraints: Constraints) -> WidgetResponse<FieldOutput> {
+    fn compose(&mut self, ui: &mut MineralUi<'_, Fluent>, constraints: Constraints) -> WidgetResponse<TextFieldOutput> {
         let ctx = ui.ctx().clone();
         let base = ui.make_persistent_id(self.salt.id_salt());
         let field_salt = self.salt.child("field");
@@ -125,12 +126,7 @@ impl Composite for SearchBox<'_> {
             changed = true;
             ctx.memory_mut(|m| m.request_focus(edit_id));
         }
-        let output = FieldOutput {
-            submitted: o.submitted,
-            blurred: o.blurred,
-            edit: None,
-            pending: false,
-        };
+        let output = o;
         let mut response = out.into_response();
         if changed && !response.changed() {
             response.mark_changed();

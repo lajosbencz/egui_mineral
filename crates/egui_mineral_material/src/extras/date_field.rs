@@ -1,7 +1,7 @@
 use crate::Material;
 use crate::text_inputs::{TextFieldExt, TextFieldVariant};
 
-/// Locale-ordered segmented date entry; non-MD3.
+/// Locale-ordered segmented date entry; non-MD3. Kit look setters (`variant`, `text_style`) come from [`TextFieldExt`](crate::text_inputs::TextFieldExt).
 pub type DateField<'a> = egui_mineral::date::DateField<'a, Material>;
 
 pub use egui_mineral::date::DateFieldState;

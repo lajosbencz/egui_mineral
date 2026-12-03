@@ -14,10 +14,11 @@ use egui_mineral::{
 use super::field::Validation;
 use super::listbox::{self, Entry, Flat, View};
 use super::text_field::{TextField, TextFieldStyle};
-use super::textbox::{FieldOutput, InputAppearance};
+use super::textbox::InputAppearance;
 use super::value::{self, ListState, selected_text};
 use crate::{Fluent, FluentExt as _, Size, msg, spec::defaults::combobox as cb};
 use egui_mineral::kit::choice::Choice;
+use egui_mineral::text::TextFieldOutput;
 
 /// Fluent `Combobox`: an editable field opening a listbox that filters by the typed text. [`Self::multi`] over a
 /// [`Selection::multiple`] makes it a multiselect.
@@ -116,8 +117,8 @@ impl<K: ItemKey> Combobox<'_, K> {
         self
     }
 
-    /// `contentBefore`: icon leading the text.
-    pub fn icon_before(mut self, icon: impl Into<egui_mineral::icon::Icon>) -> Self {
+    /// `contentBefore`: icon leading the text, as [`TextField::icon`](super::TextField).
+    pub fn icon(mut self, icon: impl Into<egui_mineral::icon::Icon>) -> Self {
         self.before = Some(icon.into());
         self
     }
@@ -285,11 +286,11 @@ fn commit<K: ItemKey>(
 
 impl<K: ItemKey> Composite for Combobox<'_, K> {
     type Kit = Fluent;
-    type Output = FieldOutput;
+    type Output = TextFieldOutput;
 
     kit::widget_meta!(salt);
 
-    fn compose(&mut self, ui: &mut MineralUi<'_, Fluent>, constraints: Constraints) -> WidgetResponse<FieldOutput> {
+    fn compose(&mut self, ui: &mut MineralUi<'_, Fluent>, constraints: Constraints) -> WidgetResponse<TextFieldOutput> {
         let ctx = ui.ctx().clone();
         let base = ui.make_persistent_id(self.salt.id_salt());
         let state_id = base.with("list");
@@ -383,12 +384,6 @@ impl<K: ItemKey> Composite for Combobox<'_, K> {
             },
         );
         st.store(&ctx, state_id);
-        let output = FieldOutput {
-            submitted: o.submitted,
-            blurred: o.blurred,
-            edit: None,
-            pending: false,
-        };
-        WidgetResponse::new(out.into_response(), output).with_changed(changed)
+        WidgetResponse::new(out.into_response(), o).with_changed(changed)
     }
 }

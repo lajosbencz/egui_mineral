@@ -743,3 +743,23 @@ fn date_field_paints_its_trailing_decoration_and_aligns_segments() {
         "end-aligned segments move to the far edge"
     );
 }
+
+#[test]
+fn date_field_reports_enter_and_blur() {
+    let mut h = harness(
+        SCREEN,
+        (Some(egui_mineral::date::Date::constant(2025, 6, 10)), false, false),
+        |ui, (v, submitted, blurred)| {
+            let r = ui.mineral(DateField::new("d", "Date", v));
+            *submitted |= r.output().submitted;
+            *blurred |= r.output().blurred;
+        },
+    );
+    h.run();
+    h.press(Key::Tab);
+    h.press(Key::Enter);
+    assert!(h.state().value.1, "Enter submits");
+    assert!(!h.state().value.2);
+    h.press(Key::Tab);
+    assert!(h.state().value.2, "Tab away blurs");
+}
