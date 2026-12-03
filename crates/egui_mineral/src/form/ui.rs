@@ -2,9 +2,9 @@ use std::fmt;
 
 use super::{
     Cell, Column, Container, EditGesture, FieldId, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState,
-    FieldValue, FormEdit, FormKeys, FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListKey,
-    NestedKey, Placement, Report, Row, ValidateOn, ValidationError, VariantKey, VisitField, VisitFields, VisitList,
-    VisitNested, VisitSection, VisitVariant,
+    FieldValue, FormEdit, FormKeys, FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListEdit,
+    ListKey, NestedKey, Placement, Report, Row, ValidateOn, ValidationError, VariantKey, VisitField, VisitFields,
+    VisitList, VisitNested, VisitSection, VisitVariant,
 };
 use crate::{
     i18n::DirectionExt as _,
@@ -532,6 +532,7 @@ pub fn layout<K, R>(
         context: &(),
         prefix: None,
         placed: Vec::new(),
+        edits: &mut Vec::new(),
     })
 }
 
@@ -843,7 +844,7 @@ impl<T: FormModel, V: FieldValue, Kd: FieldKind<V>> SetKey<T> for FieldKey<T, V,
     }
 }
 
-impl<T: FormModel, U: FormModel> SetKey<T> for ListKey<T, U> {
+impl<T: FormModel, U: FormModel + Clone> SetKey<T> for ListKey<T, U> {
     type Value = Vec<U>;
 
     fn set_on<K>(self, f: &mut FormUi<'_, '_, K, T>, value: Vec<U>) {
@@ -1150,13 +1151,13 @@ impl<'a, K> Pass<'a, K> {
         value: &mut V,
         inline: bool,
         render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
-    ) -> egui::Response {
+    ) -> (egui::Response, bool) {
         let inline = inline || std::mem::take(&mut self.inline_next);
         let i18n = ui.i18n();
         let label = spec.label().text(i18n);
         if self.filter.as_mut().is_some_and(|keep| !keep(&label)) {
             self.fields.filter(path);
-            return self.hidden(ui, path);
+            return (self.hidden(ui, path), false);
         }
         self.fields.show(path);
         // A field placed again this pass gets its own widget salt; state and rules stay shared.
@@ -1232,7 +1233,7 @@ impl<'a, K> Pass<'a, K> {
             self.pending = Some(path.clone());
         }
         self.note(&response);
-        response
+        (response, changed || activated)
     }
 }
 
@@ -1245,6 +1246,8 @@ pub struct FormUi<'f, 'a, K, T: FormModel> {
     pub(super) context: &'f T::Context,
     pub(super) prefix: Option<FieldPath>,
     pub(super) placed: Vec<usize>,
+    // Typed edits of this value this pass; `nested`, `variant` and `list` wrap their children's.
+    pub(super) edits: &'f mut Vec<T::Edit>,
 }
 
 impl<K, T: FormModel> fmt::Debug for FormUi<'_, '_, K, T> {
@@ -1364,6 +1367,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     pub fn set<V: FieldValue, Kd: FieldKind<V>>(&mut self, key: FieldKey<T, V, Kd>, value: V) {
         let path = self.path(key);
         let on_change = key.spec(self.value, self.context).validates_on() == ValidateOn::Change;
+        self.edits.extend(key.edit(value.clone()));
         *key.get_mut(self.value) = value;
         self.pass.state.field_mut(&path).edited();
         if on_change {
@@ -1375,7 +1379,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     /// `add` on a [`FormUi`] over no value, in the same pass and container, e.g. a layout of buttons and text that
     /// binds no field.
     pub fn unbound<R>(&mut self, add: impl FnOnce(&mut FormUi<'_, '_, K, ()>) -> R) -> R {
-        let mut unit = ();
+        let (mut unit, mut edits) = ((), Vec::new());
         let mut f = FormUi {
             ui: self.ui.reborrow(),
             pass: &mut *self.pass,
@@ -1383,6 +1387,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             context: &(),
             prefix: None,
             placed: Vec::new(),
+            edits: &mut edits,
         };
         add(&mut f)
     }
@@ -1409,8 +1414,12 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         }
         let spec = key.spec(self.value, self.context);
         let inline = inline(&spec);
-        self.pass
-            .field(&mut self.ui, &path, &spec, key.get_mut(self.value), inline, render)
+        let value = key.get_mut(self.value);
+        let (response, edited) = self.pass.field(&mut self.ui, &path, &spec, value, inline, render);
+        if edited {
+            self.edits.extend(key.edit(value.clone()));
+        }
+        response
     }
 
     /// Field at the absolute `path` bound to `value` outside the declared fields, e.g. an enum variant's data or app
@@ -1423,7 +1432,9 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         value: &mut V,
         render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
     ) -> egui::Response {
-        self.pass.field(&mut self.ui, &path.into(), spec, value, false, render)
+        self.pass
+            .field(&mut self.ui, &path.into(), spec, value, false, render)
+            .0
     }
 
     /// Fields of the nested value of `key`; `None` while hidden ([`NestedKey::show_if`]).
@@ -1437,14 +1448,18 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             return None;
         }
         let prefix = Some(self.path(key));
-        Some(add(&mut FormUi {
+        let mut edits = Vec::new();
+        let r = add(&mut FormUi {
             ui: self.ui.reborrow(),
             pass: &mut *self.pass,
             context: key.context(self.context),
             value: key.get_mut(self.value),
             prefix,
             placed: Vec::new(),
-        }))
+            edits: &mut edits,
+        });
+        self.edits.extend(edits.into_iter().filter_map(|e| key.edit(e)));
+        Some(r)
     }
 
     /// Fields of the value of variant `key` of this enum value; `None` while another variant is active or it is
@@ -1461,14 +1476,18 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         let prefix = Some(self.path(key));
         let context = key.context(self.context);
         let value = key.get_mut(self.value)?;
-        Some(add(&mut FormUi {
+        let mut edits = Vec::new();
+        let r = add(&mut FormUi {
             ui: self.ui.reborrow(),
             pass: &mut *self.pass,
             context,
             value,
             prefix,
             placed: Vec::new(),
-        }))
+            edits: &mut edits,
+        });
+        self.edits.extend(edits.into_iter().filter_map(|e| key.edit(e)));
+        Some(r)
     }
 
     /// Fields of each item of list `key`; `item` removes or moves it after the loop, reported as
@@ -1506,6 +1525,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
                 dropped: false,
             };
             let outer = self.pass.placed_rect.take();
+            let mut edits = Vec::new();
             add(
                 &mut FormUi {
                     ui: self.ui.reborrow(),
@@ -1514,8 +1534,14 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
                     context,
                     prefix,
                     placed: Vec::new(),
+                    edits: &mut edits,
                 },
                 &mut item,
+            );
+            self.edits.extend(
+                edits
+                    .into_iter()
+                    .filter_map(|edit| key.edit(ListEdit::Item { index, edit })),
             );
             if let Some(p) = self.pass.placement.as_deref_mut() {
                 p.end_row(&mut self.ui);
@@ -1548,23 +1574,31 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             let edit = match op {
                 ListOp::Remove if index < items.len() => {
                     items.remove(index);
-                    FormEdit::Removed {
-                        list: path.clone(),
-                        index,
-                    }
+                    (
+                        FormEdit::Removed {
+                            list: path.clone(),
+                            index,
+                        },
+                        ListEdit::Removed { index },
+                    )
                 }
                 ListOp::Move(to) if index < items.len() && to < items.len() && to != index => {
                     let moved = items.remove(index);
                     items.insert(to, moved);
-                    FormEdit::Moved {
-                        list: path.clone(),
-                        from: index,
-                        to,
-                    }
+                    (
+                        FormEdit::Moved {
+                            list: path.clone(),
+                            from: index,
+                            to,
+                        },
+                        ListEdit::Moved { from: index, to },
+                    )
                 }
                 _ => continue,
             };
+            let (edit, typed) = edit;
             self.pass.list_edit(&path, edit);
+            self.edits.extend(key.edit(typed));
         }
         rows
     }
@@ -1573,7 +1607,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     /// controls follow the item's content in a [`Row`](super::Row), or as sibling children with
     /// [`ListControls::cells`]; the add button, keyed `<list>-add`, follows the items. Returns [`Self::list`]'s row
     /// rects.
-    pub fn list_with<U: FormModel>(
+    pub fn list_with<U: FormModel + Clone>(
         &mut self,
         key: ListKey<T, U>,
         controls: ListControls<'_, U, K::Glyph>,
@@ -1619,7 +1653,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
 
     /// Kit add button for list `key` anywhere in the form, keyed `<list>-add`, labeled `label`: a click appends
     /// what `make` returns ([`FormEdit::Inserted`]).
-    pub fn list_add<U: FormModel>(
+    pub fn list_add<U: FormModel + Clone>(
         &mut self,
         key: ListKey<T, U>,
         label: impl Into<Label>,
@@ -1638,18 +1672,23 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     }
 
     /// Replaces list `key` with `items` as one user edit ([`FormEdit::Replaced`]), e.g. a sort or a paste.
-    pub fn set_list<U: FormModel>(&mut self, key: ListKey<T, U>, items: Vec<U>) {
+    pub fn set_list<U: FormModel + Clone>(&mut self, key: ListKey<T, U>, items: Vec<U>) {
         let path = self.path(key);
+        self.edits.extend(key.edit(ListEdit::Replaced(items.clone())));
         *key.get_mut(self.value) = items;
         self.pass.list_edit(&path, FormEdit::Replaced(path.clone()));
     }
 
     /// Inserts `item` at `index` (clamped to the length) of list `key`, as a user edit
     /// ([`FormEdit::Inserted`]), e.g. from an add button.
-    pub fn insert<U: FormModel>(&mut self, key: ListKey<T, U>, index: usize, item: U) {
+    pub fn insert<U: FormModel + Clone>(&mut self, key: ListKey<T, U>, index: usize, item: U) {
         let path = self.path(key);
         let items = key.get_mut(self.value);
         let index = index.min(items.len());
+        self.edits.extend(key.edit(ListEdit::Inserted {
+            index,
+            item: item.clone(),
+        }));
         items.insert(index, item);
         self.pass.list_edit(
             &path,
@@ -1695,6 +1734,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
                 context,
                 prefix,
                 placed,
+                edits,
             } = f;
             container.contain(ui, |ui, placement| {
                 let mut inner = pass.reborrow(None, Some(placement));
@@ -1705,6 +1745,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
                     context: *context,
                     prefix: prefix.clone(),
                     placed: std::mem::take(&mut *placed),
+                    edits: &mut **edits,
                 };
                 add(&mut f);
                 *placed = f.placed;
@@ -1730,6 +1771,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             context: self.context,
             prefix: self.prefix.clone(),
             placed: std::mem::take(&mut self.placed),
+            edits: &mut *self.edits,
         };
         let r = add(&mut f);
         self.placed = f.placed;
@@ -1915,6 +1957,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             context,
             prefix,
             placed,
+            edits,
         } = self;
         ui.scope_builder(builder, |ui| {
             let mut f = FormUi {
@@ -1924,6 +1967,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
                 context: *context,
                 prefix: prefix.clone(),
                 placed: std::mem::take(&mut *placed),
+                edits: &mut **edits,
             };
             let r = add(&mut f);
             *placed = f.placed;
@@ -1974,6 +2018,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             context,
             prefix,
             placed,
+            edits,
         } = self;
         // Content of the child is not laid out by the outer placement.
         let render = |ui: &mut MineralUi<'_, K>, slot| {
@@ -1985,6 +2030,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
                     context: *context,
                     prefix: prefix.clone(),
                     placed: std::mem::take(&mut *placed),
+                    edits: &mut **edits,
                 };
                 let r = add(&mut f, slot);
                 *placed = f.placed;

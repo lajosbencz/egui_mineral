@@ -123,7 +123,7 @@ fn derive_declares_keys_rules_and_presentation() {
     let _: FieldKey<Signup, String, kind::Text> = Signup::KEYS.email;
 }
 
-#[derive(Default, Form)]
+#[derive(Clone, Debug, Default, PartialEq, Form)]
 struct Item {
     #[form(check = NumberRange::at_least(1.0))]
     qty: u32,
@@ -807,17 +807,19 @@ struct Manual {
 }
 
 impl Manual {
-    const NAME: FieldKey<Self, String> =
-        FieldKey::new("name", 0, |m: &Self| &m.name, |m| &mut m.name).spec_with(|_| FieldSpec::new("Name"));
+    const NAME: FieldKey<Self, String> = FieldKey::new("name", 0, |m: &Self| &m.name, |m| &mut m.name)
+        .spec_with(|_| FieldSpec::new("Name"))
+        .with_edit(ManualEdit::Name);
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum ManualEdit {
+    Name(String),
 }
 
 impl FormModel for Manual {
     type Context = ();
-    type Edit = FormEdit;
-
-    fn decode(&self, edit: &FormEdit, _: Option<&FieldPath>) -> Option<FormEdit> {
-        Some(edit.clone())
-    }
+    type Edit = ManualEdit;
 
     fn validate(&self, v: &mut Validation<'_, Self>) {
         v.field(Self::NAME).required();
@@ -901,7 +903,7 @@ struct Roster {
     members: Vec<Member>,
 }
 
-#[derive(Default, Form)]
+#[derive(Clone, Debug, Default, PartialEq, Form)]
 struct Member {
     #[form(skip)]
     id: u32,
@@ -1952,12 +1954,12 @@ fn edits_come_back_typed_through_nested_values_lists_and_actions() {
     assert_eq!(
         h.state().value.3,
         [
-            PanelEdit::Title,
+            PanelEdit::Title("x".into()),
             PanelEdit::Reset,
-            PanelEdit::Main(ItemEdit::Qty),
+            PanelEdit::Main(ItemEdit::Qty(1)),
             PanelEdit::Rows(ListEdit::Item {
                 index: 0,
-                edit: ItemEdit::Qty
+                edit: ItemEdit::Qty(2)
             }),
             PanelEdit::Rows(ListEdit::Removed { index: 1 }),
         ]

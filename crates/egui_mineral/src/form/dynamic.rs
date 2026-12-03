@@ -3,8 +3,8 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
 use super::{
-    Blank, FieldCheck, FieldCtx, FieldInput, FieldKind, FieldPath, FieldSpec, FieldValue, FormEdit, FormFields,
-    FormModel, FormUi, Validation, Validator, kind,
+    Blank, FieldCheck, FieldCtx, FieldInput, FieldKind, FieldPath, FieldSpec, FieldValue, FormFields, FormModel,
+    FormUi, Validation, Validator, kind,
 };
 use crate::{date::Date, i18n::LocaleFormat, select::Selection, widget::MineralUi};
 
@@ -410,19 +410,6 @@ impl FormModel for DynForm<'_> {
             });
         }
     }
-
-    fn decode(&self, edit: &FormEdit, at: Option<&FieldPath>) -> Option<DynEdit> {
-        let FormEdit::Field(p) = edit else { return None };
-        let f = self
-            .schema
-            .fields
-            .iter()
-            .find(|f| *p == at.map_or_else(|| FieldPath::named(&f.key), |a| a.then_named(&f.key)))?;
-        Some(DynEdit {
-            key: f.key.clone(),
-            value: self.values.0.get(&f.key)?.clone(),
-        })
-    }
 }
 
 /// Widget fn of a kind a stylekit renders: [`show_field`](super::show_field) of its [`FieldWidget`](super::FieldWidget).
@@ -546,6 +533,15 @@ impl<K: DynWidgets> FormUi<'_, '_, K, DynForm<'_>> {
                 .zip(DynSlot::slot(value))
                 .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
         };
+        let shown = shown.map(|(response, edited)| {
+            if edited && let Some(value) = self.value.values.0.get(key) {
+                self.edits.push(DynEdit {
+                    key: key.clone(),
+                    value: value.clone(),
+                });
+            }
+            response
+        });
         if shown.is_none() {
             crate::kit::sanitize::report(format_args!(
                 "dynamic form field {path:?} is of a kind the kit does not render; check DynSchema::unsupported"

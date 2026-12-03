@@ -2,7 +2,7 @@ use std::{collections::HashSet, fmt, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Blank, FieldInput, FieldKind, FieldSpec, FieldValue, FormEdit, Required, ValidationError, Validator};
+use super::{Blank, FieldInput, FieldKind, FieldSpec, FieldValue, ListEdit, Required, ValidationError, Validator};
 use crate::{
     i18n::LocaleFormat,
     semantic::{KeyedSalt, Salt},
@@ -21,6 +21,7 @@ pub struct FieldKey<T: FormModel, V: FieldValue, Kd: FieldKind<V> = <V as FieldI
     get_mut: fn(&mut T) -> &mut V,
     spec: Option<Computed<T, FieldSpec<V, Kd>>>,
     visible: Option<Computed<T, bool>>,
+    edit: Option<fn(V) -> T::Edit>,
 }
 
 // Value computed from the form value, or from it and the form context.
@@ -67,6 +68,7 @@ pub struct NestedKey<T: FormModel, U: FormModel> {
     get_mut: fn(&mut T) -> &mut U,
     provide: fn(&T::Context) -> &U::Context,
     visible: Option<Computed<T, bool>>,
+    edit: Option<fn(U::Edit) -> T::Edit>,
 }
 
 /// Variant of the enum form value `E` holding a form value `P`: `#[derive(Form)]` on an enum generates one per
@@ -78,6 +80,7 @@ pub struct VariantKey<E: FormModel, P: FormModel> {
     get_mut: fn(&mut E) -> Option<&mut P>,
     provide: fn(&E::Context) -> &P::Context,
     visible: Option<Computed<E, bool>>,
+    edit: Option<fn(P::Edit) -> E::Edit>,
 }
 
 /// Field of `T` holding a list of form values `U`. Item `i` lives under [`Self::at`]`(i)`, so the meta state of an
@@ -91,6 +94,7 @@ pub struct ListKey<T: FormModel, U: FormModel> {
     provide: fn(&T::Context) -> &U::Context,
     visible: Option<Computed<T, bool>>,
     key: Option<fn(&U) -> Salt>,
+    edit: Option<fn(ListEdit<U>) -> T::Edit>,
 }
 
 impl<T: FormModel, V: FieldValue, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
@@ -104,7 +108,21 @@ impl<T: FormModel, V: FieldValue, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
             get_mut,
             spec: None,
             visible: None,
+            edit: None,
         }
+    }
+
+    /// Typed edit of `T` carrying the field's new value, e.g. a variant of the derived `<T>Edit`; without one the
+    /// field's edits show only in the form's path edits.
+    #[must_use]
+    pub const fn with_edit(mut self, edit: fn(V) -> T::Edit) -> Self {
+        self.edit = Some(edit);
+        self
+    }
+
+    /// Typed edit of `T` for the field's new `value`; `None` without [`Self::with_edit`].
+    pub fn edit(self, value: V) -> Option<T::Edit> {
+        self.edit.map(|e| e(value))
     }
 
     /// Presentation computed from the form value, e.g. a label that depends on another field.
@@ -151,7 +169,20 @@ impl<T: FormModel, U: FormModel> NestedKey<T, U> {
             get_mut,
             provide: <T::Context as Provide<U::Context>>::provide,
             visible: None,
+            edit: None,
         }
+    }
+
+    /// Typed edit of `T` wrapping an edit inside the nested value.
+    #[must_use]
+    pub const fn with_edit(mut self, edit: fn(U::Edit) -> T::Edit) -> Self {
+        self.edit = Some(edit);
+        self
+    }
+
+    /// `edit` inside the nested value as an edit of `T`; `None` without [`Self::with_edit`].
+    pub fn edit(self, edit: U::Edit) -> Option<T::Edit> {
+        self.edit.map(|e| e(edit))
     }
 
     /// Context of the nested value in the form `context`.
@@ -194,7 +225,20 @@ impl<E: FormModel, P: FormModel> VariantKey<E, P> {
             get_mut,
             provide: <E::Context as Provide<P::Context>>::provide,
             visible: None,
+            edit: None,
         }
+    }
+
+    /// Typed edit of `E` wrapping an edit inside the variant's value.
+    #[must_use]
+    pub const fn with_edit(mut self, edit: fn(P::Edit) -> E::Edit) -> Self {
+        self.edit = Some(edit);
+        self
+    }
+
+    /// `edit` inside the variant's value as an edit of `E`; `None` without [`Self::with_edit`].
+    pub fn edit(self, edit: P::Edit) -> Option<E::Edit> {
+        self.edit.map(|e| e(edit))
     }
 
     /// Context of the variant's value in the form `context`.
@@ -237,7 +281,20 @@ impl<T: FormModel, U: FormModel> ListKey<T, U> {
             provide: <T::Context as Provide<U::Context>>::provide,
             visible: None,
             key: None,
+            edit: None,
         }
+    }
+
+    /// Typed edit of `T` wrapping a change of the list.
+    #[must_use]
+    pub const fn with_edit(mut self, edit: fn(ListEdit<U>) -> T::Edit) -> Self {
+        self.edit = Some(edit);
+        self
+    }
+
+    /// List change `edit` as an edit of `T`; `None` without [`Self::with_edit`].
+    pub fn edit(self, edit: ListEdit<U>) -> Option<T::Edit> {
+        self.edit.map(|e| e(edit))
     }
 
     /// Context of the items in the form `context`.
@@ -555,15 +612,13 @@ pub trait FormModel: Sized {
     /// with the value; `()` for none. Nested values and list items get the context this one [`Provide`]s.
     type Context;
 
-    /// Typed edit of this value, e.g. the `<Type>Edit` enum `#[derive(Form)]` generates: one variant per field,
-    /// nested and list fields wrapping their own edits.
+    /// Typed edit of this value, e.g. the `<Type>Edit` enum `#[derive(Form)]` generates: one variant per field
+    /// carrying its new value, nested and list fields wrapping their own edits. The form builds them where they happen
+    /// through the keys' `with_edit` constructors.
     type Edit: Clone + fmt::Debug + PartialEq;
 
     /// Checks fields through `v`; the first error of a field wins.
     fn validate(&self, v: &mut Validation<'_, Self>);
-
-    /// Typed edit of `edit` on this value at `at` (`None`: the form root); `None` for an edit of no declared field.
-    fn decode(&self, edit: &FormEdit, at: Option<&FieldPath>) -> Option<Self::Edit>;
 
     /// [`Self::validate`] outside a form: on load, in tests, server side.
     fn report(&self, locale: &dyn LocaleFormat) -> Report
@@ -587,10 +642,6 @@ impl FormModel for () {
     type Edit = ();
 
     fn validate(&self, _: &mut Validation<'_, Self>) {}
-
-    fn decode(&self, _: &FormEdit, _: Option<&FieldPath>) -> Option<Self::Edit> {
-        None
-    }
 }
 
 /// Collects the checks of a [`FormModel`] `T` into a [`Report`]; keys read their values from `T`.

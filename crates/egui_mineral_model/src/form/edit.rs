@@ -1,0 +1,98 @@
+//! Typed edits: [`ListEdit`] of list fields and the paths of [`FormEdit`]s.
+
+use std::fmt;
+
+use super::{FieldPath, FormEdit, FormModel};
+
+/// Change of a list field of items `U`. Indices are as of the change, so a sequence of them replays in order.
+pub enum ListEdit<U: FormModel> {
+    /// `item` inserted at `index`.
+    Inserted {
+        /// Index of the new item.
+        index: usize,
+        /// Inserted whole, so the edit replays without the form.
+        item: U,
+    },
+    /// Item at `index` removed.
+    Removed {
+        /// Index the item had.
+        index: usize,
+    },
+    /// Item at `from` moved to `to`.
+    Moved {
+        /// Index the item had.
+        from: usize,
+        /// Index it has now.
+        to: usize,
+    },
+    /// Whole list replaced, e.g. by a sort or a paste.
+    Replaced(Vec<U>),
+    /// Edit inside the item at `index`.
+    Item {
+        /// Index of the item.
+        index: usize,
+        /// Edit inside the item ([`FormModel::Edit`] of the item type).
+        edit: U::Edit,
+    },
+}
+
+impl<U: FormModel + Clone> Clone for ListEdit<U> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Inserted { index, item } => Self::Inserted {
+                index: *index,
+                item: item.clone(),
+            },
+            Self::Removed { index } => Self::Removed { index: *index },
+            Self::Moved { from, to } => Self::Moved { from: *from, to: *to },
+            Self::Replaced(items) => Self::Replaced(items.clone()),
+            Self::Item { index, edit } => Self::Item {
+                index: *index,
+                edit: edit.clone(),
+            },
+        }
+    }
+}
+
+impl<U: FormModel + fmt::Debug> fmt::Debug for ListEdit<U> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Inserted { index, item } => f
+                .debug_struct("Inserted")
+                .field("index", index)
+                .field("item", item)
+                .finish(),
+            Self::Removed { index } => f.debug_struct("Removed").field("index", index).finish(),
+            Self::Moved { from, to } => f.debug_struct("Moved").field("from", from).field("to", to).finish(),
+            Self::Replaced(items) => f.debug_tuple("Replaced").field(items).finish(),
+            Self::Item { index, edit } => f
+                .debug_struct("Item")
+                .field("index", index)
+                .field("edit", edit)
+                .finish(),
+        }
+    }
+}
+
+impl<U: FormModel + PartialEq> PartialEq for ListEdit<U> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Inserted { index: a, item: x }, Self::Inserted { index: b, item: y }) => a == b && x == y,
+            (Self::Removed { index: a }, Self::Removed { index: b }) => a == b,
+            (Self::Moved { from: a, to: x }, Self::Moved { from: b, to: y }) => a == b && x == y,
+            (Self::Replaced(a), Self::Replaced(b)) => a == b,
+            (Self::Item { index: a, edit: x }, Self::Item { index: b, edit: y }) => a == b && x == y,
+            _ => false,
+        }
+    }
+}
+
+impl FormEdit {
+    /// Path the edit is on: the field, or the list for list changes.
+    pub fn path(&self) -> &FieldPath {
+        match self {
+            Self::Field(p) | Self::Activated(p) | Self::Replaced(p) => p,
+            Self::Inserted { list, .. } | Self::Removed { list, .. } | Self::Moved { list, .. } => list,
+        }
+    }
+}

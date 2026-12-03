@@ -322,17 +322,17 @@ struct Out {
     edits: Vec<EditArm>,
 }
 
-// Variant of the generated `<Type>Edit` and its `decode` step.
+// Variant of the generated `<Type>Edit`.
 struct EditArm {
     doc: String,
     variant: Ident,
     payload: Option<TokenStream2>,
-    // `Option` of the payload, or `bool` for a unit variant.
-    decode: TokenStream2,
 }
 
 struct Ctx<'a> {
     form: TokenStream2,
+    // `<Type>Edit`.
+    edit: Ident,
     // The form type with its generics.
     ty: TokenStream2,
     // Generated bindings, unreachable from user expressions in attributes.
@@ -348,8 +348,29 @@ struct Ctx<'a> {
     help_ids: Option<&'a IdPattern>,
 }
 
-fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &FieldAttrs, key: &str, i: usize) {
+// `Action` fields, by kind or by type name: their edit variant is a unit.
+fn is_action(ty: &Type, kind: Option<&syn::Path>) -> bool {
+    let last = |p: &syn::Path| {
+        p.segments
+            .last()
+            .is_some_and(|s| s.ident == "Action" && s.arguments.is_none())
+    };
+    kind.map_or_else(
+        || matches!(ty, Type::Path(t) if t.qself.is_none() && last(&t.path)),
+        last,
+    )
+}
+
+// Returns whether the field is an `Action`.
+fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &FieldAttrs, key: &str, i: usize) -> bool {
     let (form, v, f, s) = (&cx.form, &cx.v, &cx.f, &cx.s);
+    let (edit_ty, variant) = (&cx.edit, edit_variant(ident));
+    let action = is_action(&field.ty, a.kind.as_ref());
+    let edit = if action {
+        quote!(|_| #edit_ty::#variant)
+    } else {
+        quote!(|#s| #edit_ty::#variant(#s))
+    };
     let raw = ident.to_string();
     let raw = raw.strip_prefix("r#").unwrap_or(&raw);
     let (fty, ty) = (&field.ty, &cx.ty);
@@ -425,7 +446,7 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
         doc,
         ident: ident.clone(),
         ty: quote!(#form::FieldKey<#ty, #fty, #kd>),
-        init: quote!(#form::FieldKey::<#ty, #fty, #kd>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident).#spec),
+        init: quote!(#form::FieldKey::<#ty, #fty, #kd>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident).#spec.with_edit(#edit)),
     });
     let required = a.required.then(|| quote!(.required()));
     let checks = a.checks.iter().map(|c| quote_spanned!(c.span()=> .check(#c)));
@@ -440,6 +461,7 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
     out.arms
         .push((i, quote!(#form::VisitField::visit_field(#f, Self::KEYS.#ident);)));
     out.bounds.push(quote!(__V: #form::VisitField<#ty, #fty, #kd>));
+    action
 }
 
 // `main_item` -> `MainItem`.
@@ -469,14 +491,15 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
     let doc = format!("Form field `{key}`.");
     let i = *index;
     *index = index.saturating_add(1);
+    let (edit, variant) = (&cx.edit, edit_variant(ident));
+    let wrap = quote!(|#s| #edit::#variant(#s));
     match a.shape {
         Shape::Leaf => {
-            leaf(out, cx, field, ident, &a, &key, i);
+            let action = leaf(out, cx, field, ident, &a, &key, i);
             out.edits.push(EditArm {
-                doc: format!("Field `{key}` changed or clicked."),
-                variant: edit_variant(ident),
-                payload: None,
-                decode: quote!(#form::decode_field(edit, at, Self::KEYS.#ident)),
+                doc: format!("Field `{key}` changed to the value, or clicked."),
+                variant,
+                payload: (!action).then(|| quote!(#fty)),
             });
         }
         Shape::Nested => {
@@ -484,14 +507,13 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
                 doc,
                 ident: ident.clone(),
                 ty: quote!(#form::NestedKey<#ty, #fty>),
-                init: quote!(#form::NestedKey::<#ty, #fty>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident)),
+                init: quote!(#form::NestedKey::<#ty, #fty>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident).with_edit(#wrap)),
             });
             out.checks.push(quote!(#v.nested(Self::KEYS.#ident);));
             out.edits.push(EditArm {
                 doc: format!("Edit inside `{key}`."),
-                variant: edit_variant(ident),
+                variant,
                 payload: Some(quote!(<#fty as #form::FormModel>::Edit)),
-                decode: quote!(#form::decode_nested(edit, at, Self::KEYS.#ident, self)),
             });
             out.arms
                 .push((i, quote!(#form::VisitNested::visit_nested(#f, Self::KEYS.#ident);)));
@@ -507,14 +529,13 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
                 doc,
                 ident: ident.clone(),
                 ty: quote!(#form::ListKey<#ty, #item>),
-                init: quote!(#form::ListKey::<#ty, #item>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident) #keyed),
+                init: quote!(#form::ListKey::<#ty, #item>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident) #keyed .with_edit(#wrap)),
             });
             out.checks.push(quote!(#v.each(Self::KEYS.#ident);));
             out.edits.push(EditArm {
                 doc: format!("Change of list `{key}` or of one of its items."),
-                variant: edit_variant(ident),
-                payload: Some(quote!(#form::ListEdit<<#item as #form::FormModel>::Edit>)),
-                decode: quote!(#form::decode_list(edit, at, Self::KEYS.#ident, self)),
+                variant,
+                payload: Some(quote!(#form::ListEdit<#item>)),
             });
             out.arms
                 .push((i, quote!(#form::VisitList::visit_list(#f, Self::KEYS.#ident);)));
@@ -608,6 +629,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let ty_generics = input.generics.split_for_impl().1;
     let cx = Ctx {
         form: quote!(#root::form),
+        edit: format_ident!("{}Edit", ty),
         ty: quote!(#ty #ty_generics),
         v: Ident::new("v", Span::mixed_site()),
         f: Ident::new("f", Span::mixed_site()),
@@ -712,22 +734,6 @@ impl Shared<'_> {
         let marker = (!generics.params.is_empty()).then(|| {
             quote!(#[doc(hidden)] __Marker(::core::convert::Infallible, ::core::marker::PhantomData<fn() -> #ty #ty_generics>),)
         });
-        let decodes = edits.iter().map(|e| {
-            let (var, decode) = (&e.variant, &e.decode);
-            if e.payload.is_some() {
-                quote! {
-                    if let ::core::option::Option::Some(e) = #decode {
-                        return ::core::option::Option::Some(#edit_ty::#var(e));
-                    }
-                }
-            } else {
-                quote! {
-                    if #decode {
-                        return ::core::option::Option::Some(#edit_ty::#var);
-                    }
-                }
-            }
-        });
         let context = self.attrs.context.as_ref().map_or_else(|| quote!(()), |t| quote!(#t));
         let type_checks = self
             .attrs
@@ -753,15 +759,6 @@ impl Shared<'_> {
                     #(#type_checks)*
                 }
 
-                #[allow(unused_variables)]
-                fn decode(
-                    &self,
-                    edit: &#form::FormEdit,
-                    at: ::core::option::Option<&#form::FieldPath>,
-                ) -> ::core::option::Option<Self::Edit> {
-                    #(#decodes)*
-                    ::core::option::Option::None
-                }
             }
         }
     }
@@ -818,6 +815,7 @@ fn expand_enum(
     );
     let (mut keys, mut checks, mut bodies, mut bounds) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut edits = Vec::new();
+    let edit_ty = format_ident!("{}Edit", ty);
     for variant in &data.variants {
         let rename = variant_rename(variant)?;
         let payload = match &variant.fields {
@@ -846,14 +844,13 @@ fn expand_enum(
             doc: format!("Variant `{key}`."),
             ident: ident.clone(),
             ty: quote!(#form::VariantKey<#ty #ty_generics, #payload>),
-            init: quote!(#form::VariantKey::<#ty #ty_generics, #payload>::new(#key, #i, #pick, #pick)),
+            init: quote!(#form::VariantKey::<#ty #ty_generics, #payload>::new(#key, #i, #pick, #pick).with_edit(|#s| #edit_ty::#var(#s))),
         });
         checks.push(quote!(#v.variant(Self::KEYS.#ident);));
         edits.push(EditArm {
             doc: format!("Edit inside variant `{key}`."),
             variant: var.clone(),
             payload: Some(quote!(<#payload as #form::FormModel>::Edit)),
-            decode: quote!(#form::decode_variant(edit, at, Self::KEYS.#ident, self)),
         });
         bodies.push(quote!(#form::VisitVariant::visit_variant(#f, Self::KEYS.#ident);));
         bounds.push(quote!(__V: #form::VisitVariant<#ty #ty_generics, #payload>));

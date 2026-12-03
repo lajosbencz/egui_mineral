@@ -653,7 +653,7 @@ struct Invite {
     guests: Vec<Guest>,
 }
 
-#[derive(Default, Form)]
+#[derive(PartialEq, Debug, Clone, Default, Form)]
 struct Guest {
     #[form(label = "Name", required)]
     name: String,

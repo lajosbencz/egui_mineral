@@ -3,7 +3,7 @@
 //! and the meta state a UI drives ([`FormState`]). `egui_mineral::form` renders them; [`VisitFields`] walks the
 //! declared fields for any other consumer.
 
-mod decode;
+mod edit;
 mod input;
 mod model;
 mod spec;
@@ -11,10 +11,12 @@ mod state;
 mod validators;
 mod visit;
 
-pub use decode::{ListEdit, decode_field, decode_list, decode_nested, decode_variant};
+pub use edit::ListEdit;
 /// Declares a form on a struct with named fields: the keys in `T::KEYS`, one per field named as the field
 /// (`T::KEYS.start_date`, keyed `start-date`), of a generated `<Type>FormKeys` struct, and the [`FormModel`],
-/// [`FormKeys`] and [`VisitFields`] impls.
+/// [`FormKeys`] and [`VisitFields`] impls. [`FormModel::Edit`] is a generated `<Type>Edit` enum, one variant per
+/// field named as the field in Pascal case: a leaf carries its new value (an [`Action`] field is a unit), `nested`
+/// the nested value's edit, `list` a [`ListEdit`] of the items, which are `Clone + Debug + PartialEq`.
 ///
 /// On an enum of unit variants and variants holding one form value (`Card(Card)`), one [`VariantKey`] per payload
 /// variant (`T::KEYS.bank_transfer`, keyed `bank-transfer`): only the active variant is checked and shown, its

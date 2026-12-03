@@ -478,5 +478,10 @@ fn view_nodes_map_to_form_ui_fns() {
         edits.contains(&CrewEdit::Members(ListEdit::Removed { index: 1 })),
         "{edits:?}"
     );
-    assert!(edits.contains(&CrewEdit::Members(ListEdit::Replaced)), "{edits:?}");
+    assert!(
+        edits
+            .iter()
+            .any(|e| matches!(e, CrewEdit::Members(ListEdit::Replaced(_)))),
+        "{edits:?}"
+    );
 }

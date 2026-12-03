@@ -327,6 +327,7 @@ impl<'a, T: FormModel> Form<'a, T> {
             let requested = state.take_submit_request();
             let start = self.report(locale.as_ref());
             let mut pass = ui::Pass::new(&self.salt, &mut *state, &start, self.mixed, &controls);
+            let mut typed = Vec::new();
             let inner = add(&mut FormUi {
                 ui: ui.reborrow(),
                 pass: &mut pass,
@@ -334,6 +335,7 @@ impl<'a, T: FormModel> Form<'a, T> {
                 context: self.context,
                 prefix: None,
                 placed: Vec::new(),
+                edits: &mut typed,
             });
             let ui::Pass {
                 fields,
@@ -370,7 +372,7 @@ impl<'a, T: FormModel> Form<'a, T> {
                 inner,
                 submitted,
                 first_invalid,
-                edits,
+                (edits, typed),
                 gesture,
                 widgets,
                 pending,
@@ -381,8 +383,7 @@ impl<'a, T: FormModel> Form<'a, T> {
         if app.is_none() {
             memory.store(ui.ctx(), memory_id);
         }
-        let (inner, submitted, first_invalid, paths, gesture, widgets, pending, dirty, valid) = scope.inner;
-        let edits = paths.iter().filter_map(|e| self.value.decode(e, None)).collect();
+        let (inner, submitted, first_invalid, (paths, edits), gesture, widgets, pending, dirty, valid) = scope.inner;
         FormResponse {
             response: scope.response,
             inner,

@@ -37,7 +37,7 @@ struct Trip {
     legs: Vec<Stop>,
 }
 
-#[derive(Default, Form)]
+#[derive(Clone, Debug, Default, PartialEq, Form)]
 #[form(ids = "{type}_{field}")]
 struct Stop {
     place_name: String,

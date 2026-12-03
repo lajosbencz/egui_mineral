@@ -200,7 +200,7 @@ egui_mineral::i18n::messages!(
 /// use egui_mineral::form::Form;
 /// use egui_mineral_material::prelude::*;
 ///
-/// #[derive(Default, Form)]
+/// #[derive(Clone, Debug, Default, PartialEq, Form)]
 /// struct Member {
 ///     #[form(label = "Name", required)]
 ///     name: String,

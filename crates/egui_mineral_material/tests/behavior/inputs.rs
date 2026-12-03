@@ -526,7 +526,7 @@ fn form_applies_edits_live_with_mixed_disabled_and_sections() {
     h.press(Key::Enter);
     let (_, value, _, edits) = &h.state().value;
     assert_eq!(value.name, "ab");
-    assert_eq!(edits, &[InspectorEdit::Name], "one edit per commit");
+    assert_eq!(edits, &[InspectorEdit::Name("ab".into())], "one edit per commit");
 }
 
 #[test]
@@ -557,7 +557,7 @@ fn form_reports_typed_text_pending_until_committed() {
     h.run();
     let (_, value, pending, edits, _) = &h.state().value;
     assert_eq!(value.name, "ab", "commit_pending writes the draft in the next show");
-    assert_eq!(edits, &[InspectorEdit::Name]);
+    assert_eq!(edits, &[InspectorEdit::Name("ab".into())]);
     assert_eq!(*pending, None);
 }
 
@@ -844,7 +844,7 @@ struct Stops {
     stops: Vec<Stop>,
 }
 
-#[derive(Default, egui_mineral::form::Form)]
+#[derive(PartialEq, Debug, Clone, Default, egui_mineral::form::Form)]
 struct Stop {
     #[form(skip)]
     id: u32,
@@ -949,7 +949,7 @@ fn a_required_pick_holds_its_value_and_empty_optional_text_is_none() {
     assert_eq!(h.state().value.1.role, Role::Dev);
 }
 
-#[derive(Clone, Default, egui_mineral::form::Form)]
+#[derive(PartialEq, Debug, Clone, Default, egui_mineral::form::Form)]
 struct Step {
     #[form(label = "Step")]
     name: String,
@@ -1022,12 +1022,19 @@ fn list_items_reorder_by_drag_and_lists_take_whole_and_added_items() {
         h.state()
             .value
             .2
-            .contains(&RecipeEdit::Steps(ListEdit::Inserted { index: 3 }))
+            .iter()
+            .any(|e| matches!(e, RecipeEdit::Steps(ListEdit::Inserted { index: 3, .. })))
     );
     h.state_mut().value.3 = true;
     h.run();
-    assert!(h.state().value.1.steps.is_empty());
-    assert!(h.state().value.2.contains(&RecipeEdit::Steps(ListEdit::Replaced)));
+    assert_eq!(h.state().value.1.steps, []);
+    assert!(
+        h.state()
+            .value
+            .2
+            .iter()
+            .any(|e| matches!(e, RecipeEdit::Steps(ListEdit::Replaced(steps)) if steps.is_empty()))
+    );
 }
 
 mod foreign {
