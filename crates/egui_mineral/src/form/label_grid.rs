@@ -20,7 +20,7 @@ pub struct LabelGrid {
     label_gap: Option<f32>,
     label_band: Option<f32>,
     label_width: LabelWidth,
-    min_row_height: f32,
+    min_row_height: Option<f32>,
 }
 
 impl LabelGrid {
@@ -35,7 +35,7 @@ impl LabelGrid {
             label_gap: None,
             label_band: None,
             label_width: LabelWidth::default(),
-            min_row_height: 0.0,
+            min_row_height: None,
         }
     }
 
@@ -89,9 +89,14 @@ impl LabelGrid {
         self
     }
 
-    /// Least height of a side-by-side row; shorter controls keep the top.
+    /// Least height of a side-by-side row, shorter controls keep the top; default
+    /// [`FormSpacing::min_row_height`](super::FormSpacing::min_row_height).
     pub fn min_row_height(mut self, height: f32) -> Self {
-        self.min_row_height = crate::kit::sanitize::at_least(height, 0.0.., "label grid min row height");
+        self.min_row_height = Some(crate::kit::sanitize::at_least(
+            height,
+            0.0..,
+            "label grid min row height",
+        ));
         self
     }
 
@@ -108,7 +113,7 @@ impl LabelGrid {
             label_gap: self.label_gap.unwrap_or(spacing.label_gap),
             label_band: self.label_band.unwrap_or(ui.spacing().interact_size.y),
             label_width: self.label_width,
-            min_row_height: self.min_row_height,
+            min_row_height: self.min_row_height.unwrap_or(spacing.min_row_height),
             after_section: false,
         }
     }

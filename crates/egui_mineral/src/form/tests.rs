@@ -565,7 +565,7 @@ impl FormKit for TestKit {
     fn drop_indicator(_: &mut MineralUi<'_, Self>, _: egui::Rangef, _: f32) {}
 
     fn spacing(ui: &MineralUi<'_, Self>) -> super::FormSpacing {
-        super::FormSpacing::from_style(ui.spacing())
+        super::FormSpacing::from_style(ui.spacing()).with_min_row_height(KIT_MIN_ROW.get())
     }
 
     // No fonts in the test context: 6x10 per char, one line.
@@ -2169,6 +2169,69 @@ fn a_label_grid_takes_a_least_or_fixed_label_width_and_a_least_row_height() {
         (r[0].left() - 8.0 - 5.0 - 4.0).abs() < 0.5,
         "fixed width under the label's: {r:?}"
     );
+}
+
+thread_local! {
+    static KIT_MIN_ROW: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+    static TOPS: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) };
+}
+
+fn topped(ui: &mut MineralUi<'_, TestKit>, _: &mut FieldCtx<'_, u32>) -> egui::Response {
+    let r = ui.allocate_response(egui::vec2(20.0, 10.0), egui::Sense::hover());
+    TOPS.with_borrow_mut(|t| t.push(r.rect.top()));
+    r
+}
+
+// Top-to-top distance of two fields, a row each, in `container` under a kit least row height of `kit_min`.
+fn field_pitch<C: Container<TestKit>>(kit_min: f32, container: impl Fn() -> C) -> f32 {
+    KIT_MIN_ROW.set(kit_min);
+    let mut h = harness(
+        |ui, (state, value): &mut (FormState, Order)| {
+            TOPS.with_borrow_mut(Vec::clear);
+            Form::new("o", value).state(state).show_with(ui, |f| {
+                f.within(container(), |f| {
+                    f.nested(Order::KEYS.main_item, |f| {
+                        f.custom(Item::KEYS.qty, topped);
+                        f.end_row();
+                        f.custom(Item::KEYS.qty, topped);
+                    });
+                });
+            });
+        },
+        (
+            FormState::default(),
+            Order {
+                main_item: Item { qty: 1 },
+                items: Vec::new(),
+            },
+        ),
+    );
+    h.run();
+    h.run();
+    KIT_MIN_ROW.set(0.0);
+    let tops = TOPS.with_borrow(Clone::clone);
+    tops[1] - tops[0]
+}
+
+#[test]
+fn the_kit_least_row_height_reaches_every_field_container_and_each_overrides_it() {
+    fn check<C: Container<TestKit>>(name: &str, plain: impl Fn() -> C + Copy, own: impl Fn() -> C) {
+        let (none, kit, over) = (
+            field_pitch(0.0, plain),
+            field_pitch(40.0, plain),
+            field_pitch(40.0, own),
+        );
+        assert!(none < 40.0, "{name} without a least height: {none}");
+        assert!(kit >= 40.0, "{name} takes the kit's: {kit}");
+        assert!(over < 40.0, "{name} overrides the kit's: {over}");
+    }
+    check("column", Column::new, || Column::new().min_row_height(0.0));
+    check(
+        "label grid",
+        || LabelGrid::new("g"),
+        || LabelGrid::new("g").min_row_height(0.0),
+    );
+    check("table", || Table::new("t"), || Table::new("t").min_row_height(0.0));
 }
 
 #[derive(Default, Form)]

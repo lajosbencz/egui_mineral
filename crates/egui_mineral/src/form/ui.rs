@@ -434,11 +434,14 @@ pub struct FormSpacing {
     pub heading_gap: f32,
     /// Between a label column and its controls.
     pub label_gap: f32,
+    /// Least height of a field row: [`LabelGrid`](super::LabelGrid) rows beside the label column,
+    /// [`Column`](super::Column) fields, [`Table`](super::Table) rows under the headings.
+    pub min_row_height: f32,
 }
 
 impl FormSpacing {
     /// egui's item spacing: `gap` and `label_gap` horizontal, `row_gap` and `heading_gap` vertical, `section_gap`
-    /// twice the vertical.
+    /// twice the vertical; no least row height.
     pub fn from_style(spacing: &egui::Spacing) -> Self {
         let (x, y) = (spacing.item_spacing.x, spacing.item_spacing.y);
         Self {
@@ -447,6 +450,7 @@ impl FormSpacing {
             section_gap: 2.0 * y,
             heading_gap: y,
             label_gap: x,
+            min_row_height: 0.0,
         }
     }
 
@@ -477,6 +481,12 @@ impl FormSpacing {
     /// [`Self::label_gap`]; negative or non-finite values are 0.
     pub fn with_label_gap(mut self, gap: f32) -> Self {
         self.label_gap = crate::kit::sanitize::at_least(gap, 0.0.., "form spacing label gap");
+        self
+    }
+
+    /// [`Self::min_row_height`]; negative or non-finite values are 0.
+    pub fn with_min_row_height(mut self, height: f32) -> Self {
+        self.min_row_height = crate::kit::sanitize::at_least(height, 0.0.., "form spacing min row height");
         self
     }
 }

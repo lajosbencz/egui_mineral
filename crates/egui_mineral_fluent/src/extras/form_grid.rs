@@ -1,6 +1,6 @@
 use egui::Response;
 use egui_mineral::{
-    form::{Container, FormRow, LabelGrid, Placement},
+    form::{Container, FormKit, FormRow, LabelGrid, Placement},
     layout::{FormRows, LabelWidth, StackBelow},
     semantic::{KeySalt, KeyedSalt, StableId},
     widget::MineralUi,
@@ -19,7 +19,7 @@ pub struct FormGrid {
     salt: KeyedSalt,
     stack: StackBelow,
     label_width: LabelWidth,
-    min_row_height: f32,
+    min_row_height: Option<f32>,
 }
 
 impl FormGrid {
@@ -29,7 +29,7 @@ impl FormGrid {
             salt: id_salt.into(),
             stack: StackBelow::default(),
             label_width: LabelWidth::default(),
-            min_row_height: 0.0,
+            min_row_height: None,
         }
     }
 
@@ -57,9 +57,14 @@ impl FormGrid {
         self
     }
 
-    /// Least height of a side-by-side row; shorter controls keep the top.
+    /// Least height of a side-by-side row, shorter controls keep the top; default
+    /// [`FormSpacing::min_row_height`](egui_mineral::form::FormSpacing::min_row_height).
     pub fn min_row_height(mut self, height: f32) -> Self {
-        self.min_row_height = egui_mineral::kit::sanitize::at_least(height, 0.0.., "form grid min row height");
+        self.min_row_height = Some(egui_mineral::kit::sanitize::at_least(
+            height,
+            0.0..,
+            "form grid min row height",
+        ));
         self
     }
 
@@ -68,6 +73,9 @@ impl FormGrid {
         let rt = ui.rt();
         let id = ui.make_persistent_id(self.salt.id_salt());
         let rows = FormRows::begin(rt.core(), rt.ctx(), id, ui.available_width(), self.stack);
+        let min_row_height = self
+            .min_row_height
+            .unwrap_or_else(|| <Fluent as FormKit>::spacing(ui).min_row_height);
         let (r, rows) = ui
             .push_id(self.salt.id_salt(), |ui| {
                 let mut grid = FormGridUi {
@@ -76,7 +84,7 @@ impl FormGrid {
                     place: GridPlacement {
                         rows,
                         width: self.label_width,
-                        min_row_height: self.min_row_height,
+                        min_row_height,
                     },
                 };
                 let r = add(&mut grid);
@@ -97,9 +105,11 @@ impl Container<Fluent> for FormGrid {
         ui: &mut MineralUi<'_, Fluent>,
         body: impl FnOnce(&mut MineralUi<'_, Fluent>, &mut dyn Placement<Fluent>),
     ) -> Response {
-        let grid = LabelGrid::new(self.salt.id_salt())
-            .stack_below(self.stack)
-            .min_row_height(self.min_row_height);
+        let grid = LabelGrid::new(self.salt.id_salt()).stack_below(self.stack);
+        let grid = match self.min_row_height {
+            Some(h) => grid.min_row_height(h),
+            None => grid,
+        };
         match self.label_width {
             LabelWidth::Measured { min } => grid.min_label_width(min),
             LabelWidth::Fixed(w) => grid.label_width(w),

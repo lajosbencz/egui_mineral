@@ -263,12 +263,16 @@ impl<K> Placement<K> for RowPlacement {
 #[must_use]
 pub struct Column {
     gap: Option<f32>,
+    min_row_height: Option<f32>,
 }
 
 impl Column {
     /// Style item spacing between children.
     pub const fn new() -> Self {
-        Self { gap: None }
+        Self {
+            gap: None,
+            min_row_height: None,
+        }
     }
 
     /// Space between children; default [`FormSpacing::row_gap`](super::FormSpacing::row_gap).
@@ -276,9 +280,22 @@ impl Column {
         self.gap = Some(crate::kit::sanitize::at_least(gap, 0.0.., "form container gap"));
         self
     }
+
+    /// Least height of a field child, shorter controls keep the top; default
+    /// [`FormSpacing::min_row_height`](super::FormSpacing::min_row_height).
+    pub fn min_row_height(mut self, height: f32) -> Self {
+        self.min_row_height = Some(crate::kit::sanitize::at_least(
+            height,
+            0.0..,
+            "form column min row height",
+        ));
+        self
+    }
 }
 
-struct ColumnPlacement;
+struct ColumnPlacement {
+    min_row_height: f32,
+}
 
 impl<K: FormKit> Container<K> for Column {
     fn contain(
@@ -287,10 +304,14 @@ impl<K: FormKit> Container<K> for Column {
         body: impl FnOnce(&mut MineralUi<'_, K>, &mut dyn Placement<K>),
     ) -> egui::Response {
         let layout = ui.i18n().direction().column();
-        let gap = self.gap.unwrap_or_else(|| K::spacing(ui).row_gap);
+        let spacing = K::spacing(ui);
+        let gap = self.gap.unwrap_or(spacing.row_gap);
+        let mut place = ColumnPlacement {
+            min_row_height: self.min_row_height.unwrap_or(spacing.min_row_height),
+        };
         ui.with_layout(layout, |ui| {
             ui.spacing_mut().item_spacing.y = gap;
-            body(ui, &mut ColumnPlacement);
+            body(ui, &mut place);
         })
         .response
     }
@@ -300,11 +321,16 @@ impl<K> Placement<K> for ColumnPlacement {
     fn place(
         &mut self,
         ui: &mut MineralUi<'_, K>,
-        _row: FormRow<'_>,
+        row: FormRow<'_>,
         cell: Cell,
         render: PlaceRender<'_, K>,
     ) -> egui::Response {
-        if cell.width.is_none() && cell.align.is_none() {
+        let min_h = if matches!(row, FormRow::Field { .. }) {
+            self.min_row_height
+        } else {
+            0.0
+        };
+        if cell.width.is_none() && cell.align.is_none() && min_h <= 0.0 {
             return render(ui, LabelSlot::Own);
         }
         let width = cell.width.unwrap_or_else(|| ui.available_width());
@@ -315,6 +341,7 @@ impl<K> Placement<K> for ColumnPlacement {
             if cell.width.is_some() {
                 ui.set_min_width(width);
             }
+            ui.set_min_height(min_h);
             render(&mut rt.ui(ui), LabelSlot::Own)
         })
         .inner
@@ -337,6 +364,7 @@ pub struct Table {
     gap: Option<f32>,
     row_gap: Option<f32>,
     heading_gap: Option<f32>,
+    min_row_height: Option<f32>,
 }
 
 impl Table {
@@ -349,6 +377,7 @@ impl Table {
             gap: None,
             row_gap: None,
             heading_gap: None,
+            min_row_height: None,
         }
     }
 
@@ -394,6 +423,17 @@ impl Table {
         self.heading_gap = Some(crate::kit::sanitize::at_least(gap, 0.0.., "form table heading gap"));
         self
     }
+
+    /// Least height of a row under the headings, shorter cells keep the top; default
+    /// [`FormSpacing::min_row_height`](super::FormSpacing::min_row_height).
+    pub fn min_row_height(mut self, height: f32) -> Self {
+        self.min_row_height = Some(crate::kit::sanitize::at_least(
+            height,
+            0.0..,
+            "form table min row height",
+        ));
+        self
+    }
 }
 
 // Per column of the previous pass: widest unstretched cell, largest stretch weight and the first row's field label.
@@ -417,6 +457,7 @@ struct TablePlacement {
     // Bottom of the last ended row.
     bottom: f32,
     row_gap: f32,
+    min_row_height: f32,
     // Gap after the row in progress while it is the heading row.
     heading_gap: Option<f32>,
     // Cells per row; `None` ends rows only at `end_row`.
@@ -505,7 +546,9 @@ impl TablePlacement {
         if self.column == 0 {
             return;
         }
-        self.bottom = self.top + self.height;
+        // `rows` is `None` while the heading row is in progress.
+        let least = if self.rows.is_some() { self.min_row_height } else { 0.0 };
+        self.bottom = self.top + self.height.max(least);
         self.top = self.bottom + self.heading_gap.take().unwrap_or(self.row_gap);
         self.height = 0.0;
         self.column = 0;
@@ -595,6 +638,7 @@ impl<K: FormKit> Container<K> for Table {
                 height: 0.0,
                 bottom: top,
                 row_gap,
+                min_row_height: self.min_row_height.unwrap_or(spacing.min_row_height),
                 heading_gap: None,
                 per_row,
                 rows: None,

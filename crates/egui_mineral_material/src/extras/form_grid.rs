@@ -18,7 +18,7 @@ pub struct FormGrid {
     salt: KeyedSalt,
     stack: StackBelow,
     label_width: LabelWidth,
-    min_row_height: f32,
+    min_row_height: Option<f32>,
 }
 
 impl FormGrid {
@@ -28,7 +28,7 @@ impl FormGrid {
             salt: id_salt.into(),
             stack: StackBelow::default(),
             label_width: LabelWidth::default(),
-            min_row_height: 0.0,
+            min_row_height: None,
         }
     }
 
@@ -56,9 +56,14 @@ impl FormGrid {
         self
     }
 
-    /// Least height of a side-by-side row; shorter controls keep the top.
+    /// Least height of a side-by-side row, shorter controls keep the top; default
+    /// [`FormSpacing::min_row_height`](egui_mineral::form::FormSpacing::min_row_height).
     pub fn min_row_height(mut self, height: f32) -> Self {
-        self.min_row_height = egui_mineral::kit::sanitize::at_least(height, 0.0.., "form grid min row height");
+        self.min_row_height = Some(egui_mineral::kit::sanitize::at_least(
+            height,
+            0.0..,
+            "form grid min row height",
+        ));
         self
     }
 
@@ -91,8 +96,11 @@ impl FormGrid {
             .section_gap(adaptive::grid(6))
             .heading_gap(adaptive::grid(3))
             .label_gap(adaptive::grid(4))
-            .label_band(text_field::field_h(ui.density(), TextFieldVariant::Filled, true))
-            .min_row_height(self.min_row_height);
+            .label_band(text_field::field_h(ui.density(), TextFieldVariant::Filled, true));
+        let grid = match self.min_row_height {
+            Some(h) => grid.min_row_height(h),
+            None => grid,
+        };
         match self.label_width {
             LabelWidth::Measured { min } => grid.min_label_width(min),
             LabelWidth::Fixed(w) => grid.label_width(w),
