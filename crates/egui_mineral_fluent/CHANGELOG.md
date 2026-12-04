@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_fluent-v0.24.0...egui_mineral_fluent-v0.25.0) - 2026-12-04
+
+Changed: `form`. Everything else is unchanged.
+
+### Added
+
+- *(form)* [**breaking**] typed edits carry the new value and are built where they happen, through edit constructors on the keys
+  New API: FieldKey/NestedKey/VariantKey/ListKey::{with_edit, edit}; ListEdit::Inserted { item }, ListEdit::Replaced(Vec<U>).
+  - Migration: generated <T>Edit leaf variants carry the field's new value; Action fields stay units.
+  - Migration: ListEdit<E> over the item edit is ListEdit<U> over the item; Inserted carries the item, Replaced the new list, and list items are Clone + Debug + PartialEq.
+  - Migration: FormModel::decode and form::decode_{field,nested,variant,list} are removed.
+  - Migration: FormUi::insert, set_list, list_add and list_with need Clone list items.
+- *(form)* [**breaking**] kit form picks take any Clone + PartialEq value, options keyed by their label's message id or position
+  New API: ChoiceKey, Choices::{indexed, position, value, pick_index, pick_optional_index}.
+  - Migration: form pick options no longer key by their value; a message label keys by its id, a literal label by its position.
+
+### Other
+
+- *(form)* adopter acceptance test and typed pick edits in both kits
+  Replay, undo incl. removed items, serde round-trip, declared range/commit defaults, without Fluent or ICU.
+- *(form)* [**breaking**] FieldCtx::edit renders on the bound value, edit_or_blank keeps the empty stand-in for mixed fields
+  New API: FieldCtx::edit_or_blank.
+  - Migration: FieldCtx::edit takes only the render closure.
+- *(form)* [**breaking**] the field kind reads blankness and sameness, so any Clone + PartialEq value can take a kind
+  New API: FieldValue (any Clone + PartialEq), FieldKind::is_blank, FieldKind::same, Blank::is_blank.
+  - Migration: FieldInput only names a type's default kind; is_blank and same_value moved.
+  - Migration: Validation::field_named takes the field kind.
+
 ## [0.24.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_fluent-v0.23.0...egui_mineral_fluent-v0.24.0) - 2026-12-03
 
 Changed: `date`, `form`, `number`, `text`, `view`. Everything else is unchanged.
