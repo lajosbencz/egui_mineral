@@ -19,6 +19,24 @@ pub struct LabelGrid {
     heading_gap: Option<f32>,
     label_gap: Option<f32>,
     label_band: Option<f32>,
+    label_width: LabelWidth,
+    min_row_height: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum LabelWidth {
+    Measured { min: f32 },
+    Fixed(f32),
+}
+
+impl LabelWidth {
+    fn resolve(self, rows: &FormRows, total: f32, gap: f32) -> f32 {
+        let w = match self {
+            Self::Measured { min } => rows.label_width(total, gap).max(min),
+            Self::Fixed(w) => w,
+        };
+        w.min(total - gap).max(0.0)
+    }
 }
 
 impl LabelGrid {
@@ -32,6 +50,8 @@ impl LabelGrid {
             heading_gap: None,
             label_gap: None,
             label_band: None,
+            label_width: LabelWidth::Measured { min: 0.0 },
+            min_row_height: 0.0,
         }
     }
 
@@ -72,6 +92,25 @@ impl LabelGrid {
         self
     }
 
+    /// Least label column width, beyond the widest label's.
+    pub fn min_label_width(mut self, width: f32) -> Self {
+        let min = crate::kit::sanitize::at_least(width, 0.0.., "label grid min label width");
+        self.label_width = LabelWidth::Measured { min };
+        self
+    }
+
+    /// Label column width regardless of the labels, which wrap within it.
+    pub fn label_width(mut self, width: f32) -> Self {
+        self.label_width = LabelWidth::Fixed(crate::kit::sanitize::at_least(width, 0.0.., "label grid label width"));
+        self
+    }
+
+    /// Least height of a side-by-side row; shorter controls keep the top.
+    pub fn min_row_height(mut self, height: f32) -> Self {
+        self.min_row_height = crate::kit::sanitize::at_least(height, 0.0.., "label grid min row height");
+        self
+    }
+
     /// Rows placed by hand, e.g. by a kit's own grid API; [`LabelRows::end`] after the last row.
     pub fn begin<K: FormKit>(self, ui: &MineralUi<'_, K>) -> LabelRows {
         let rt = ui.rt();
@@ -84,6 +123,8 @@ impl LabelGrid {
             heading_gap: self.heading_gap.unwrap_or(spacing.heading_gap),
             label_gap: self.label_gap.unwrap_or(spacing.label_gap),
             label_band: self.label_band.unwrap_or(ui.spacing().interact_size.y),
+            label_width: self.label_width,
+            min_row_height: self.min_row_height,
             after_section: false,
         }
     }
@@ -112,6 +153,8 @@ pub struct LabelRows {
     heading_gap: f32,
     label_gap: f32,
     label_band: f32,
+    label_width: LabelWidth,
+    min_row_height: f32,
     after_section: bool,
 }
 
@@ -172,7 +215,7 @@ impl LabelRows {
             return r;
         }
         let total = ui.available_width();
-        let label_w = self.rows.label_width(total, self.label_gap);
+        let label_w = self.label_width.resolve(&self.rows, total, self.label_gap);
         let (slot, row, r) = self.columns(ui, total, label_w, |ui| render(ui, LabelSlot::External));
         let size = K::label_size(ui, label, required, label_w);
         let band = row.height().min(self.label_band);
@@ -196,7 +239,7 @@ impl LabelRows {
             return render(ui, LabelSlot::Own);
         }
         let total = ui.available_width();
-        let label_w = self.rows.label_width(total, self.label_gap);
+        let label_w = self.label_width.resolve(&self.rows, total, self.label_gap);
         self.columns(ui, total, label_w, |ui| render(ui, LabelSlot::Own)).2
     }
 
@@ -213,6 +256,7 @@ impl LabelRows {
         let rt = ui.rt();
         let row = ui.allocate_ui_with_layout(vec2(total, 0.0), dir.row().with_cross_align(Align::Min), |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
+            ui.set_min_height(self.min_row_height);
             let (slot, _) = ui.allocate_exact_size(vec2(label_w + gap, 0.0), Sense::hover());
             let r = ui
                 .allocate_ui_with_layout(vec2(total - label_w - gap, 0.0), dir.column(), |ui| {

@@ -2111,3 +2111,53 @@ fn mixed_all_marks_every_field() {
     h.run();
     assert_eq!(h.state().value.1, [true, true]);
 }
+
+#[test]
+fn a_label_grid_takes_a_least_or_fixed_label_width_and_a_least_row_height() {
+    // (grid, control rects)
+    type Grid = (fn(LabelGrid) -> LabelGrid, Vec<egui::Rect>);
+    let mut h = harness(
+        |ui, (grid, seen): &mut Grid| {
+            seen.clear();
+            let mut rows = grid(LabelGrid::new("g").label_gap(4.0).row_gap(0.0)).begin(ui);
+            for _ in 0..2 {
+                let row = FormRow::Field {
+                    label: "ab",
+                    required: false,
+                    inline: false,
+                };
+                let r = rows.lay(ui, row, |ui, _| {
+                    ui.allocate_response(egui::vec2(50.0, 20.0), egui::Sense::click())
+                });
+                seen.push(r.rect);
+            }
+            rows.end(ui.ctx());
+        },
+        (
+            (|g: LabelGrid| g.min_label_width(100.0).min_row_height(40.0)) as fn(LabelGrid) -> LabelGrid,
+            Vec::new(),
+        ),
+    );
+    h.run();
+    h.run();
+    let r = h.state().value.1.clone();
+    // Panel margin 8.
+    assert!(
+        (r[0].left() - 8.0 - 100.0 - 4.0).abs() < 0.5,
+        "least width over the 15 wide label: {r:?}"
+    );
+    let spacing = h.ctx.global_style().spacing.item_spacing.y;
+    assert!(
+        (r[1].top() - r[0].top() - 40.0 - spacing).abs() < 0.5,
+        "least row height: {r:?}"
+    );
+
+    h.state_mut().value.0 = |g: LabelGrid| g.min_label_width(100.0).label_width(5.0);
+    h.run();
+    h.run();
+    let r = h.state().value.1.clone();
+    assert!(
+        (r[0].left() - 8.0 - 5.0 - 4.0).abs() < 0.5,
+        "fixed width under the label's: {r:?}"
+    );
+}
