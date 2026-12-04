@@ -423,3 +423,47 @@ fn type_defaults_start_every_field_and_field_options_override_them() {
     assert!(!live.commits_on_submit());
     assert_eq!(live.validates_on(), egui_mineral_model::form::ValidateOn::Change);
 }
+
+#[derive(Clone, Debug, Default, PartialEq, Form)]
+struct Lever {
+    #[form(range = 0.0..=360.0, check = egui_mineral_model::form::NumberRange::at_most(360.0))]
+    angle: f64,
+}
+
+#[derive(Default, Form)]
+struct Emitter {
+    #[form(nested)]
+    array: Option<Lever>,
+}
+
+#[test]
+fn optional_nested_values_validate_while_present_and_edits_apply_with_inverses() {
+    use egui_mineral_model::form::OptionEdit;
+    let locale = egui_mineral_model::i18n::AsciiFormat::default();
+    let mut e = Emitter::default();
+    assert!(e.report(&locale).first_invalid().is_none());
+    assert_eq!(
+        Emitter::KEYS.array.edit(OptionEdit::Set(None)),
+        Some(EmitterEdit::Array(OptionEdit::Set(None)))
+    );
+
+    let undo_set = e.apply(EmitterEdit::Array(OptionEdit::Set(Some(Lever { angle: 400.0 }))));
+    assert_eq!(
+        e.report(&locale).first_invalid(),
+        Some(&Emitter::KEYS.array.then(Lever::KEYS.angle))
+    );
+    let undo_angle = e.apply(EmitterEdit::Array(OptionEdit::Inner(LeverEdit::Angle(90.0))));
+    assert_eq!(
+        undo_angle,
+        Some(EmitterEdit::Array(OptionEdit::Inner(LeverEdit::Angle(400.0))))
+    );
+    assert_eq!(e.array, Some(Lever { angle: 90.0 }));
+
+    e.apply(EmitterEdit::Array(OptionEdit::Set(None)));
+    assert_eq!(
+        e.apply(EmitterEdit::Array(OptionEdit::Inner(LeverEdit::Angle(1.0)))),
+        None,
+        "nothing inside"
+    );
+    assert_eq!(undo_set, Some(EmitterEdit::Array(OptionEdit::Set(None))));
+}

@@ -299,9 +299,18 @@ fn outer_type(ty: &Type) -> Option<&'static str> {
 
 // `Vec<Item>` -> `Item`.
 fn list_item(ty: &Type) -> Option<&Type> {
+    generic_arg(ty, "Vec")
+}
+
+// `U` of `Option<U>`.
+fn option_inner(ty: &Type) -> Option<&Type> {
+    generic_arg(ty, "Option")
+}
+
+fn generic_arg<'t>(ty: &'t Type, outer: &str) -> Option<&'t Type> {
     let Type::Path(p) = ty else { return None };
     let last = p.path.segments.last()?;
-    if last.ident != "Vec" {
+    if last.ident != outer {
         return None;
     }
     let PathArguments::AngleBracketed(args) = &last.arguments else {
@@ -508,6 +517,24 @@ fn leaf(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, ident: &Ident, a: &Fiel
     action
 }
 
+// Key, check, edit arm and visit arm of a nested, optional or list field: `(index, Validation method, visitor
+// trait, visitor method, inner type)`.
+fn composite(
+    out: &mut Out,
+    key: Key,
+    (i, check, visitor, visit, inner): (usize, TokenStream2, TokenStream2, TokenStream2, &Type),
+    edit: EditArm,
+    cx: &Ctx<'_>,
+) {
+    let (form, v, f, ty, ident) = (&cx.form, &cx.v, &cx.f, &cx.ty, &key.ident);
+    out.checks.push(quote!(#v.#check(Self::KEYS.#ident);));
+    out.arms
+        .push((i, quote!(#form::#visitor::#visit(#f, Self::KEYS.#ident);)));
+    out.bounds.push(quote!(__V: #form::#visitor<#ty, #inner>));
+    out.keys.push(key);
+    out.edits.push(edit);
+}
+
 // `main_item` -> `MainItem`.
 fn edit_variant(ident: &Ident) -> Ident {
     let raw = ident.to_string();
@@ -520,7 +547,7 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
     if a.skip {
         return Ok(());
     }
-    let (form, v, f, s) = (&cx.form, &cx.v, &cx.f, &cx.s);
+    let (form, s) = (&cx.form, &cx.s);
     let raw = ident.to_string();
     let raw = raw.strip_prefix("r#").unwrap_or(&raw);
     let key = a.rename.as_ref().map_or_else(|| kebab(raw), LitStr::value);
@@ -541,64 +568,101 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
     match a.shape {
         Shape::Leaf => {
             let action = leaf(out, cx, field, ident, &a, &key, i);
-            let apply = if action {
-                quote!(#edit::#variant => ::core::option::Option::None)
-            } else {
-                quote!(#edit::#variant(#e) => ::core::option::Option::Some(
-                    #edit::#variant(::core::mem::replace(&mut self.#ident, #e))
-                ))
-            };
-            out.edits.push(EditArm {
-                doc: format!("Field `{key}` changed to the value, or clicked."),
-                payload: (!action).then(|| quote!(#fty)),
-                variant,
-                apply,
-            });
+            out.edits.push(leaf_edit(cx, ident, fty, &key, action));
         }
-        Shape::Nested => {
-            out.keys.push(Key {
+        Shape::Nested if let Some(inner) = option_inner(fty) => composite(
+            out,
+            Key {
+                doc,
+                ident: ident.clone(),
+                ty: quote!(#form::OptionalKey<#ty, #inner>),
+                init: quote!(#form::OptionalKey::<#ty, #inner>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident).with_edit(#wrap)),
+            },
+            (
+                i,
+                quote!(optional),
+                quote!(VisitOptional),
+                quote!(visit_optional),
+                inner,
+            ),
+            EditArm {
+                doc: format!("`{key}` set or cleared, or an edit inside it."),
+                apply: quote!(#edit::#variant(#e) => #e.apply(&mut self.#ident).map(#edit::#variant)),
+                variant,
+                payload: Some(quote!(#form::OptionEdit<#inner>)),
+            },
+            cx,
+        ),
+        Shape::Nested => composite(
+            out,
+            Key {
                 doc,
                 ident: ident.clone(),
                 ty: quote!(#form::NestedKey<#ty, #fty>),
                 init: quote!(#form::NestedKey::<#ty, #fty>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident).with_edit(#wrap)),
-            });
-            out.checks.push(quote!(#v.nested(Self::KEYS.#ident);));
-            out.edits.push(EditArm {
+            },
+            (i, quote!(nested), quote!(VisitNested), quote!(visit_nested), fty),
+            EditArm {
                 doc: format!("Edit inside `{key}`."),
                 apply: quote!(#edit::#variant(#e) =>
                     #form::FormModel::apply(&mut self.#ident, #e).map(#edit::#variant)),
                 variant,
                 payload: Some(quote!(<#fty as #form::FormModel>::Edit)),
-            });
-            out.arms
-                .push((i, quote!(#form::VisitNested::visit_nested(#f, Self::KEYS.#ident);)));
-            out.bounds.push(quote!(__V: #form::VisitNested<#ty, #fty>));
-        }
+            },
+            cx,
+        ),
         Shape::List => {
             let item = list_item(fty).ok_or_else(|| Error::new(fty.span(), "`list` fields must be `Vec<Item>`"))?;
             let keyed = a
                 .item_key
                 .as_ref()
                 .map(|k| quote_spanned!(k.span()=> .keyed(|#s| #form::item_salt((#k)(#s)))));
-            out.keys.push(Key {
-                doc,
-                ident: ident.clone(),
-                ty: quote!(#form::ListKey<#ty, #item>),
-                init: quote!(#form::ListKey::<#ty, #item>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident) #keyed .with_edit(#wrap)),
-            });
-            out.checks.push(quote!(#v.each(Self::KEYS.#ident);));
-            out.edits.push(EditArm {
-                doc: format!("Change of list `{key}` or of one of its items."),
-                apply: quote!(#edit::#variant(#e) => #e.apply(&mut self.#ident).map(#edit::#variant)),
-                variant,
-                payload: Some(quote!(#form::ListEdit<#item>)),
-            });
-            out.arms
-                .push((i, quote!(#form::VisitList::visit_list(#f, Self::KEYS.#ident);)));
-            out.bounds.push(quote!(__V: #form::VisitList<#ty, #item>));
+            composite(
+                out,
+                Key {
+                    doc,
+                    ident: ident.clone(),
+                    ty: quote!(#form::ListKey<#ty, #item>),
+                    init: quote!(#form::ListKey::<#ty, #item>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident) #keyed .with_edit(#wrap)),
+                },
+                (i, quote!(each), quote!(VisitList), quote!(visit_list), item),
+                EditArm {
+                    doc: format!("Change of list `{key}` or of one of its items."),
+                    apply: quote!(#edit::#variant(#e) => #e.apply(&mut self.#ident).map(#edit::#variant)),
+                    variant,
+                    payload: Some(quote!(#form::ListEdit<#item>)),
+                },
+                cx,
+            );
         }
     }
     guard(out, cx, &a, ident);
+    section(out, cx, &a, ident);
+    Ok(())
+}
+
+// Edit variant of a leaf field: its new value, a unit for an `Action`.
+fn leaf_edit(cx: &Ctx<'_>, ident: &Ident, fty: &Type, key: &str, action: bool) -> EditArm {
+    let (edit, variant) = (&cx.edit, edit_variant(ident));
+    let e = Ident::new("e", Span::mixed_site());
+    let apply = if action {
+        quote!(#edit::#variant => ::core::option::Option::None)
+    } else {
+        quote!(#edit::#variant(#e) => ::core::option::Option::Some(
+            #edit::#variant(::core::mem::replace(&mut self.#ident, #e))
+        ))
+    };
+    EditArm {
+        doc: format!("Field `{key}` changed to the value, or clicked."),
+        payload: (!action).then(|| quote!(#fty)),
+        variant,
+        apply,
+    }
+}
+
+// `#[form(section = ..)]`: the heading visited before the field.
+fn section(out: &mut Out, cx: &Ctx<'_>, a: &FieldAttrs, ident: &Ident) {
+    let (form, f, ty) = (&cx.form, &cx.f, &cx.ty);
     if let Some(title) = &a.section {
         if let Some((_, body)) = out.arms.last_mut() {
             *body = quote_spanned!(title.span()=>
@@ -611,7 +675,6 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
             out.bounds.push(quote!(__V: #form::VisitSection<#ty>));
         }
     }
-    Ok(())
 }
 
 // Kinds `kind = Name` resolves in the model's `kind` module; other names are app paths.

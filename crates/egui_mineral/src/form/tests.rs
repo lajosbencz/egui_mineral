@@ -2161,3 +2161,47 @@ fn a_label_grid_takes_a_least_or_fixed_label_width_and_a_least_row_height() {
         "fixed width under the label's: {r:?}"
     );
 }
+
+#[derive(Default, Form)]
+struct Source {
+    #[form(nested)]
+    array: Option<Item>,
+}
+
+#[test]
+fn an_optional_nested_value_shows_while_present_and_reports_set_and_inner_edits() {
+    // (value, set it this pass, edits, qty fields shown)
+    type App = (Source, Option<Option<Item>>, Vec<SourceEdit>, usize);
+    let mut h = harness(
+        |ui, (value, set, seen, shown): &mut App| {
+            let set = set.take();
+            let r = Form::new("s", value).show_with(ui, |f| {
+                if let Some(v) = set {
+                    f.set_optional(Source::KEYS.array, v);
+                }
+                *shown += usize::from(
+                    f.optional(Source::KEYS.array, |f| f.custom(Item::KEYS.qty, bump))
+                        .is_some(),
+                );
+            });
+            seen.extend(r.edits);
+        },
+        (Source::default(), None, Vec::new(), 0),
+    );
+    h.run();
+    assert_eq!(h.state().value.3, 0, "absent: no fields");
+    assert_eq!(h.state().value.2, []);
+
+    h.state_mut().value.1 = Some(Some(Item { qty: 4 }));
+    h.run();
+    let (value, _, seen, shown) = &h.state().value;
+    assert!(*shown >= 1, "present: its fields show");
+    assert_eq!(seen[0], SourceEdit::Array(OptionEdit::Set(Some(Item { qty: 4 }))));
+    assert!(
+        seen[1..]
+            .iter()
+            .all(|e| matches!(e, SourceEdit::Array(OptionEdit::Inner(ItemEdit::Qty(_))))),
+        "edits inside stay inside: {seen:?}"
+    );
+    assert!(value.array.as_ref().is_some_and(|a| a.qty > 4));
+}

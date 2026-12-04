@@ -11,12 +11,12 @@ mod state;
 mod validators;
 mod visit;
 
-pub use edit::ListEdit;
+pub use edit::{ListEdit, OptionEdit};
 /// Declares a form on a struct with named fields: the keys in `T::KEYS`, one per field named as the field
 /// (`T::KEYS.start_date`, keyed `start-date`), of a generated `<Type>FormKeys` struct, and the [`FormModel`],
 /// [`FormKeys`] and [`VisitFields`] impls. [`FormModel::Edit`] is a generated `<Type>Edit` enum, one variant per
 /// field named as the field in Pascal case: a leaf carries its new value (an [`Action`] field is a unit), `nested`
-/// the nested value's edit, `list` a [`ListEdit`] of the items, which are `Clone + Debug + PartialEq`. The generated
+/// the nested value's edit (an [`OptionEdit`] for an `Option`), `list` a [`ListEdit`] of the items, which are `Clone + Debug + PartialEq`. The generated
 /// [`FormModel::apply`] applies one and returns its inverse.
 ///
 /// On an enum of unit variants and variants holding one form value (`Card(Card)`), one [`VariantKey`] per payload
@@ -51,7 +51,7 @@ pub use edit::ListEdit;
 /// - `on = Change | Blur | Submit`: [`ValidateOn`].
 /// - `kind = Name`: widget kind, a [`kind`] marker by its name (`kind = Slider`) or an app's [`FieldKind`]
 ///   (`kind = Stars`, `kind = my::Stars`); default the value type's [`FieldInput::Kind`].
-/// - `nested`: a nested `Form` value; `list`: a `Vec` of `Form` values, `key = path` (`fn(&Item) -> impl Hash + Debug`)
+/// - `nested`: a nested `Form` value, or an `Option` of one ([`OptionalKey`], fields while present); `list`: a `Vec` of `Form` values, `key = path` (`fn(&Item) -> impl Hash + Debug`)
 ///   keys its items ([`ListKey::keyed`]).
 /// - `rename = "key"`, `skip`.
 /// - `show_if = expr`: `bool` expression over `self` (and `context`), e.g. `show_if = self.advanced`
@@ -102,8 +102,8 @@ pub use input::{
     TextOptions, kind,
 };
 pub use model::{
-    FieldCheck, FieldId, FieldKey, FieldPath, FormModel, KeyName, ListKey, NestedKey, Provide, Report, Validation,
-    VariantKey,
+    FieldCheck, FieldId, FieldKey, FieldPath, FormModel, KeyName, ListKey, NestedKey, OptionalKey, Provide, Report,
+    Validation, VariantKey,
 };
 pub use spec::{FieldSpec, FormKeys};
 pub use state::{
@@ -111,4 +111,4 @@ pub use state::{
     item_salt,
 };
 pub use validators::{MaxLength, MinLength, NumberRange, Required};
-pub use visit::{VisitField, VisitFields, VisitList, VisitNested, VisitSection, VisitVariant};
+pub use visit::{VisitField, VisitFields, VisitList, VisitNested, VisitOptional, VisitSection, VisitVariant};

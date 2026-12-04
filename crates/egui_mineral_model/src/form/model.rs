@@ -2,7 +2,9 @@ use std::{collections::HashSet, fmt, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Blank, FieldInput, FieldKind, FieldSpec, FieldValue, ListEdit, Required, ValidationError, Validator};
+use super::{
+    Blank, FieldInput, FieldKind, FieldSpec, FieldValue, ListEdit, OptionEdit, Required, ValidationError, Validator,
+};
 use crate::{
     i18n::LocaleFormat,
     semantic::{KeyedSalt, Salt},
@@ -69,6 +71,18 @@ pub struct NestedKey<T: FormModel, U: FormModel> {
     provide: fn(&T::Context) -> &U::Context,
     visible: Option<Computed<T, bool>>,
     edit: Option<fn(U::Edit) -> T::Edit>,
+}
+
+/// Field of `T` holding an optional nested form value `U` (`Option<U>`): while present it is validated and shown
+/// with `U`'s own fields under the key, while `None` it has none.
+pub struct OptionalKey<T: FormModel, U: FormModel> {
+    name: &'static str,
+    index: usize,
+    get: fn(&T) -> &Option<U>,
+    get_mut: fn(&mut T) -> &mut Option<U>,
+    provide: fn(&T::Context) -> &U::Context,
+    visible: Option<Computed<T, bool>>,
+    edit: Option<fn(OptionEdit<U>) -> T::Edit>,
 }
 
 /// Variant of the enum form value `E` holding a form value `P`: `#[derive(Form)]` on an enum generates one per
@@ -202,6 +216,61 @@ impl<T: FormModel, U: FormModel> NestedKey<T, U> {
 
     /// Nested value in `value`, mutably.
     pub fn get_mut(self, value: &mut T) -> &mut U {
+        (self.get_mut)(value)
+    }
+}
+
+impl<T: FormModel, U: FormModel> OptionalKey<T, U> {
+    /// `name` keys the field; `index` is its declaration order. The form's context provides the nested one.
+    pub const fn new(
+        name: &'static str,
+        index: usize,
+        get: fn(&T) -> &Option<U>,
+        get_mut: fn(&mut T) -> &mut Option<U>,
+    ) -> Self
+    where
+        T::Context: Provide<U::Context>,
+    {
+        Self {
+            name,
+            index,
+            get,
+            get_mut,
+            provide: <T::Context as Provide<U::Context>>::provide,
+            visible: None,
+            edit: None,
+        }
+    }
+
+    /// Typed edit of `T` wrapping a change of the optional value.
+    #[must_use]
+    pub const fn with_edit(mut self, edit: fn(OptionEdit<U>) -> T::Edit) -> Self {
+        self.edit = Some(edit);
+        self
+    }
+
+    /// Change `edit` as an edit of `T`; `None` without [`Self::with_edit`].
+    pub fn edit(self, edit: OptionEdit<U>) -> Option<T::Edit> {
+        self.edit.map(|e| e(edit))
+    }
+
+    /// Context of the nested value in the form `context`.
+    pub fn context(self, context: &T::Context) -> &U::Context {
+        (self.provide)(context)
+    }
+
+    /// Field `key` of the nested value.
+    pub fn then(self, key: impl KeyName<Owner = U>) -> FieldPath {
+        FieldPath::from(self).then(key)
+    }
+
+    /// Optional value in `value`.
+    pub fn get(self, value: &T) -> &Option<U> {
+        (self.get)(value)
+    }
+
+    /// Optional value in `value`, mutably.
+    pub fn get_mut(self, value: &mut T) -> &mut Option<U> {
         (self.get_mut)(value)
     }
 }
@@ -426,6 +495,7 @@ key_common!(FieldKey<T, V: FieldValue, Kd: FieldKind<V>>);
 key_common!(NestedKey<T, U: FormModel>);
 key_common!(ListKey<T, U: FormModel>);
 key_common!(VariantKey<T, U: FormModel>);
+key_common!(OptionalKey<T, U: FormModel>);
 
 /// Location of a field in the form value: field keys and list indices from the root.
 #[derive(Clone)]
@@ -773,6 +843,26 @@ impl<'a, T: FormModel> Validation<'a, T> {
         }
         let path = self.path(key);
         let value = key.get(self.value);
+        let context = key.context(self.context);
+        value.validate(&mut Validation::under(
+            value,
+            context,
+            self.locale,
+            Some(&path),
+            self.report,
+        ));
+    }
+
+    /// Validates the value of `key` with its own rules while present, under the path of `key`.
+    pub fn optional<U: FormModel>(&mut self, key: OptionalKey<T, U>) {
+        let Some(value) = key
+            .get(self.value)
+            .as_ref()
+            .filter(|_| key.is_visible(self.value, self.context))
+        else {
+            return;
+        };
+        let path = self.path(key);
         let context = key.context(self.context);
         value.validate(&mut Validation::under(
             value,

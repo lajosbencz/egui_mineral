@@ -3,8 +3,8 @@ use std::fmt;
 use super::{
     Cell, Column, Container, EditGesture, FieldId, FieldInput, FieldKey, FieldKind, FieldPath, FieldSpec, FieldState,
     FieldValue, FormEdit, FormKeys, FormModel, FormPass, FormRow, FormState, KeyName, Label, LabelSlot, ListEdit,
-    ListKey, NestedKey, Placement, Report, Row, ValidateOn, ValidationError, VariantKey, VisitField, VisitFields,
-    VisitList, VisitNested, VisitSection, VisitVariant,
+    ListKey, NestedKey, OptionEdit, OptionalKey, Placement, Report, Row, ValidateOn, ValidationError, VariantKey,
+    VisitField, VisitFields, VisitList, VisitNested, VisitOptional, VisitSection, VisitVariant,
 };
 use crate::{
     i18n::DirectionExt as _,
@@ -906,6 +906,16 @@ impl<K, T: FormModel, U: FormFields<K>> VisitNested<T, U> for FormUi<'_, '_, K, 
     }
 }
 
+impl<K, T: FormModel, U: FormFields<K>> VisitOptional<T, U> for FormUi<'_, '_, K, T> {
+    fn visit_optional(&mut self, key: OptionalKey<T, U>) {
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "the method path is not general over the `FormUi` lifetimes"
+        )]
+        self.optional(key, |f| f.rest());
+    }
+}
+
 impl<K, E: FormModel, P: FormFields<K>> VisitVariant<E, P> for FormUi<'_, '_, K, E> {
     fn visit_variant(&mut self, key: VariantKey<E, P>) {
         #[expect(
@@ -1476,6 +1486,44 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         });
         self.edits.extend(edits.into_iter().filter_map(|e| key.edit(e)));
         Some(r)
+    }
+
+    /// Fields of the optional nested value of `key`; `None` while it is `None` or hidden ([`OptionalKey::show_if`]).
+    /// Edits inside it report as [`OptionEdit::Inner`].
+    pub fn optional<U: FormModel, R>(
+        &mut self,
+        key: OptionalKey<T, U>,
+        add: impl FnOnce(&mut FormUi<'_, 'a, K, U>) -> R,
+    ) -> Option<R> {
+        self.mark(key);
+        if !key.is_visible(self.value, self.context) {
+            return None;
+        }
+        let prefix = Some(self.path(key));
+        let context = key.context(self.context);
+        let value = key.get_mut(self.value).as_mut()?;
+        let mut edits = Vec::new();
+        let r = add(&mut FormUi {
+            ui: self.ui.reborrow(),
+            pass: &mut *self.pass,
+            context,
+            value,
+            prefix,
+            placed: Vec::new(),
+            edits: &mut edits,
+        });
+        self.edits
+            .extend(edits.into_iter().filter_map(|e| key.edit(OptionEdit::Inner(e))));
+        Some(r)
+    }
+
+    /// Writes `value` (`None` clears) to `key` as one user edit, e.g. from a toggle: marks it dirty and reports
+    /// [`OptionEdit::Set`] and [`FormEdit::Replaced`].
+    pub fn set_optional<U: FormModel + Clone>(&mut self, key: OptionalKey<T, U>, value: Option<U>) {
+        let path = self.path(key);
+        self.edits.extend(key.edit(OptionEdit::Set(value.clone())));
+        *key.get_mut(self.value) = value;
+        self.pass.list_edit(&path, FormEdit::Replaced(path.clone()));
     }
 
     /// Fields of the value of variant `key` of this enum value; `None` while another variant is active or it is

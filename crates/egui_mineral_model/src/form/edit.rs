@@ -1,4 +1,5 @@
-//! Typed edits: [`ListEdit`] of list fields and the paths of [`FormEdit`]s.
+//! Typed edits: [`ListEdit`] of list fields, [`OptionEdit`] of optional nested values and the paths of
+//! [`FormEdit`]s.
 
 use std::fmt;
 
@@ -111,6 +112,58 @@ impl<U: FormModel + PartialEq> PartialEq for ListEdit<U> {
             (Self::Moved { from: a, to: x }, Self::Moved { from: b, to: y }) => a == b && x == y,
             (Self::Replaced(a), Self::Replaced(b)) => a == b,
             (Self::Item { index: a, edit: x }, Self::Item { index: b, edit: y }) => a == b && x == y,
+            _ => false,
+        }
+    }
+}
+
+/// Change of an optional nested value `U` (`#[form(nested)]` on `Option<U>`).
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "U: serde::Serialize, U::Edit: serde::Serialize",
+    deserialize = "U: serde::Deserialize<'de>, U::Edit: serde::Deserialize<'de>"
+))]
+pub enum OptionEdit<U: FormModel> {
+    /// Value set or cleared as a whole.
+    Set(Option<U>),
+    /// Edit inside the present value ([`FormModel::Edit`] of `U`).
+    Inner(U::Edit),
+}
+
+impl<U: FormModel> OptionEdit<U> {
+    /// Applies the change to `value`; returns the change that undoes it, `None` for an [`Self::Inner`] edit while
+    /// `value` is `None` or when `U`'s own [`FormModel::apply`] declines.
+    pub fn apply(self, value: &mut Option<U>) -> Option<Self> {
+        match self {
+            Self::Set(new) => Some(Self::Set(std::mem::replace(value, new))),
+            Self::Inner(edit) => value.as_mut()?.apply(edit).map(Self::Inner),
+        }
+    }
+}
+
+impl<U: FormModel + Clone> Clone for OptionEdit<U> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Set(v) => Self::Set(v.clone()),
+            Self::Inner(edit) => Self::Inner(edit.clone()),
+        }
+    }
+}
+
+impl<U: FormModel + fmt::Debug> fmt::Debug for OptionEdit<U> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Set(v) => f.debug_tuple("Set").field(v).finish(),
+            Self::Inner(edit) => f.debug_tuple("Inner").field(edit).finish(),
+        }
+    }
+}
+
+impl<U: FormModel + PartialEq> PartialEq for OptionEdit<U> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Set(a), Self::Set(b)) => a == b,
+            (Self::Inner(a), Self::Inner(b)) => a == b,
             _ => false,
         }
     }

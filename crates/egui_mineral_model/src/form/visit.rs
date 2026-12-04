@@ -1,4 +1,4 @@
-use super::{FieldKey, FieldKind, FieldValue, FormModel, KeyName, Label, ListKey, NestedKey, VariantKey};
+use super::{FieldKey, FieldKind, FieldValue, FormModel, KeyName, Label, ListKey, NestedKey, OptionalKey, VariantKey};
 
 /// Walks the declared fields of a form value by index, for a visitor `V`: a UI placing them, a headless pass
 /// listing labels. `#[derive(Form)]` implements it for every `V` that visits each field's key.
@@ -27,6 +27,12 @@ pub trait VisitField<T: FormModel, V: FieldValue, Kd: FieldKind<V>> {
 pub trait VisitNested<T: FormModel, U: FormModel> {
     /// Visits the nested value `key`.
     fn visit_nested(&mut self, key: NestedKey<T, U>);
+}
+
+/// Visitor of optional nested form values `U` of `T` (`Option<U>`).
+pub trait VisitOptional<T: FormModel, U: FormModel> {
+    /// Visits the optional value `key`, present or not.
+    fn visit_optional(&mut self, key: OptionalKey<T, U>);
 }
 
 /// Visitor of section headings of `T` (`#[form(section = ..)]`), visited right before the field that opens the
