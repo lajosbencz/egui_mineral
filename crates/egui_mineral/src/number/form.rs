@@ -76,6 +76,44 @@ macro_rules! number_widgets {
     )*};
 }
 
+// Number field over the choice's position, showing its label; typing a label picks it. Mixed shows the value.
+impl<K: NumberChrome, V: FieldValue> crate::form::FieldWidget<kind::Steps, V> for K {
+    type Props = TextProps;
+
+    fn show(ui: &mut MineralUi<'_, Self>, f: &mut FieldCtx<'_, V, kind::Steps>, props: &TextProps) -> egui::Response {
+        let choices = f.spec().options();
+        let labels: Vec<String> = choices.items().iter().map(|(_, l)| l.text(ui.i18n())).collect();
+        let last = labels.len().saturating_sub(1);
+        let range = crate::range::RangeModel::new(0.0, last as f64).step(1.0);
+        let error = f.visible_error().map(|e| e.message(ui.i18n()));
+        let (salt, label, required, disabled) = (f.salt(), f.label(), f.required(), f.disabled());
+        let (supporting, visible) = (f.supporting(), f.label_slot() != LabelSlot::External);
+        f.edit(|value| {
+            let mut index = choices.position(value).unwrap_or(0);
+            let mut nf = NumberField::new(salt, label, range, &mut index)
+                .format(|i| labels.get(i).cloned().unwrap_or_default())
+                .parse(|t| labels.iter().position(|l| l.eq_ignore_ascii_case(t.trim())))
+                .select_on_step(true)
+                .label_visible(visible)
+                .required(required)
+                .disabled(disabled)
+                .commit_on_submit(true)
+                .maybe_error(error);
+            if let Some(h) = supporting {
+                nf = nf.supporting(h);
+            }
+            if let Some(i) = props.icon {
+                nf = nf.icon(i);
+            }
+            let r = ui.mineral(nf);
+            if let Some(v) = choices.value(index) {
+                v.clone_into(value);
+            }
+            (r.response().clone(), Interaction::pick(r.response()))
+        })
+    }
+}
+
 // Generic impls over `N` and `Option<N>` would overlap.
 number_widgets!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
 

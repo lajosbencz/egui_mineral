@@ -117,6 +117,10 @@ pub mod kind {
     /// Pick any of [`Choices`](super::Choices).
     #[derive(Debug)]
     pub enum MultiPick {}
+    /// Step through [`Choices`](super::Choices) in order as - value +, e.g. line spacings; the value always holds
+    /// one. `#[form(choices = .., kind = Steps)]`.
+    #[derive(Debug)]
+    pub enum Steps {}
     /// Date input.
     #[derive(Debug)]
     pub enum Date {}
@@ -383,6 +387,10 @@ impl Blank for bool {
 }
 
 impl<T: Clone + PartialEq> FieldKind<T> for kind::Pick {
+    type Options = Choices<T>;
+}
+
+impl<T: Clone + PartialEq> FieldKind<T> for kind::Steps {
     type Options = Choices<T>;
 }
 

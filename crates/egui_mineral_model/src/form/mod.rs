@@ -50,7 +50,8 @@ pub use edit::{ListEdit, OptionEdit};
 /// - `required`: blank fails ([`Blank`] types only); `check = expr`: a [`Validator`], repeatable, run in order.
 /// - `on = Change | Blur | Submit`: [`ValidateOn`].
 /// - `kind = Name`: widget kind, a [`kind`] marker by its name (`kind = Slider`) or an app's [`FieldKind`]
-///   (`kind = Stars`, `kind = my::Stars`); default the value type's [`FieldInput::Kind`].
+///   (`kind = Stars`, `kind = my::Stars`); default the value type's [`FieldInput::Kind`]. `choices` with
+///   `kind = Steps` steps through them as - value + instead of a pick.
 /// - `nested`: a nested `Form` value, or an `Option` of one ([`OptionalKey`], fields while present); `list`: a `Vec` of `Form` values, `key = path` (`fn(&Item) -> impl Hash + Debug`)
 ///   keys its items ([`ListKey::keyed`]).
 /// - `rename = "key"`, `skip`.

@@ -244,6 +244,11 @@ impl NumberPass<'_> {
     /// Parses the buffer into the value; keeps the previous value when it is not a number. Blank text
     /// clears the value of a [`NumberRef::Optional`].
     pub fn apply_text(&mut self, locale: &dyn LocaleFormat) -> bool {
+        self.apply_text_with(|text| RangeModel::parse_raw(text, locale))
+    }
+
+    /// [`Self::apply_text`] with the number `parse` reads from the text, e.g. a label's position.
+    pub fn apply_text_with(&mut self, parse: impl FnOnce(&str) -> Option<f64>) -> bool {
         if self.edit.blank && self.edit.text.trim().is_empty() {
             self.edit.value.start(&self.bound);
             *self.edit.value.draft_mut() = None;
@@ -251,7 +256,7 @@ impl NumberPass<'_> {
             return true;
         }
         let range = self.edit.range;
-        let Some(raw) = RangeModel::parse_raw(&self.edit.text, locale) else {
+        let Some(raw) = parse(&self.edit.text) else {
             return false;
         };
         self.clamped |= raw < range.min() || raw > range.max();

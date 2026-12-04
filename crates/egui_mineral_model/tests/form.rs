@@ -253,21 +253,21 @@ fn spec_expressions_read_the_form_context() {
 }
 
 #[derive(Debug)]
-enum Steps {}
+enum Pages {}
 
 #[derive(Debug, Default, PartialEq)]
-struct StepOptions {
+struct PageOptions {
     count: u8,
 }
 
-impl FieldKind<u8> for Steps {
-    type Options = StepOptions;
+impl FieldKind<u8> for Pages {
+    type Options = PageOptions;
 }
 
 #[derive(Default, Form)]
 struct Wizard {
     #[form(message = "wizard-step", supporting_message = "wizard-step-help")]
-    #[form(kind = Steps, with_options = StepOptions { count: 4 })]
+    #[form(kind = Pages, with_options = PageOptions { count: 4 })]
     step: u8,
 }
 
@@ -276,7 +276,7 @@ fn message_labels_and_app_kind_options() {
     let spec = Wizard::KEYS.step.spec(&Wizard::default(), &());
     assert_eq!(spec.label(), &Label::Message("wizard-step"));
     assert_eq!(spec.supporting_label(), Some(&Label::Message("wizard-step-help")));
-    assert_eq!(spec.options(), &StepOptions { count: 4 });
+    assert_eq!(spec.options(), &PageOptions { count: 4 });
 }
 
 struct Shop {

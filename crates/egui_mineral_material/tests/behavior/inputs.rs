@@ -1121,3 +1121,53 @@ fn form_reports_typed_numbers_pending_as_typed_drafts() {
     let edit = h.state().value.1.clone().and_then(|p| p.edit);
     assert_eq!(edit, Some(SpacingEdit::Margin(Some(7))));
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum LineSpacing {
+    Single,
+    #[default]
+    OneHalf,
+    Double,
+}
+
+#[derive(Default, egui_mineral::form::Form)]
+struct Paragraph {
+    #[form(label = "Spacing", kind = Steps, choices = [
+        (LineSpacing::Single, "Single"),
+        (LineSpacing::OneHalf, "1.5"),
+        (LineSpacing::Double, "Double"),
+    ])]
+    spacing: LineSpacing,
+}
+
+#[test]
+fn a_steps_field_steps_through_its_choices_and_takes_a_typed_label() {
+    use egui_mineral_material::text_inputs::FormExt;
+
+    let mut h = harness(
+        SCREEN,
+        (Paragraph::default(), Vec::new()),
+        |ui, (p, edits): &mut (Paragraph, Vec<ParagraphEdit>)| {
+            edits.extend(egui_mineral::form::Form::new("f", p).show_all(ui).edits);
+        },
+    );
+    h.run();
+    assert_eq!(h.node("f-spacing-field").value.as_deref(), Some("1.5"));
+    h.click("f-spacing-increment");
+    h.run();
+    assert_eq!(h.state().value.0.spacing, LineSpacing::Double);
+    assert_eq!(h.state().value.1, [ParagraphEdit::Spacing(LineSpacing::Double)]);
+    h.click("f-spacing-increment");
+    h.run();
+    assert_eq!(h.state().value.0.spacing, LineSpacing::Double, "the last choice holds");
+
+    h.click("f-spacing-field");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
+    h.type_text("single");
+    h.press(Key::Enter);
+    assert_eq!(
+        h.state().value.0.spacing,
+        LineSpacing::Single,
+        "a typed label picks its choice"
+    );
+}

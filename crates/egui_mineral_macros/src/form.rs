@@ -678,8 +678,9 @@ fn section(out: &mut Out, cx: &Ctx<'_>, a: &FieldAttrs, ident: &Ident) {
 }
 
 // Kinds `kind = Name` resolves in the model's `kind` module; other names are app paths.
-const BUILTIN_KINDS: [&str; 10] = [
+const BUILTIN_KINDS: [&str; 11] = [
     "Action",
+    "Steps",
     "OptionalPick",
     "Text",
     "Check",

@@ -90,6 +90,8 @@ pub struct NumberFieldOutput {
     pub clamped: bool,
 }
 
+type Parse<'a, N> = Box<dyn Fn(&str) -> Option<N> + 'a>;
+
 /// Number field over any [`Numeric`]: a [`TextField`] with step buttons, range, locale formatting, step keys,
 /// the wheel over the focused field and an optional scrub; the kit places and paints the buttons
 /// ([`NumberChrome`]). Integer values step by whole numbers and round typed text.
@@ -100,6 +102,7 @@ pub struct NumberField<'a, K: NumberChrome, N: Numeric = f64> {
     value: NumberRef<'a, N>,
     range: RangeModel,
     format: Option<Box<dyn Fn(N) -> String + 'a>>,
+    parse: Option<Parse<'a, N>>,
     style: K::TextStyle,
     dress: TextDress,
     disabled: bool,
@@ -151,6 +154,7 @@ impl<'a, K: NumberChrome, N: Numeric> NumberField<'a, K, N> {
             value,
             range: range.into().for_numeric::<N>(),
             format: None,
+            parse: None,
             style: K::TextStyle::default(),
             dress: TextDress::default(),
             disabled: false,
@@ -176,6 +180,13 @@ impl<'a, K: NumberChrome, N: Numeric> NumberField<'a, K, N> {
     /// step's or increment's decimals; the value's own digits without [`Self::snap_typed`]).
     pub fn format(mut self, format: impl Fn(N) -> String + 'a) -> Self {
         self.format = Some(Box::new(format));
+        self
+    }
+
+    /// Number typed text stands for, the inverse of [`Self::format`]; default the locale number format.
+    /// `None` keeps the previous value.
+    pub fn parse(mut self, parse: impl Fn(&str) -> Option<N> + 'a) -> Self {
+        self.parse = Some(Box::new(parse));
         self
     }
 
@@ -370,7 +381,10 @@ impl<'a, K: NumberChrome, N: Numeric> NumberField<'a, K, N> {
         let ctx = ui.ctx();
         let field = p.field.response().id;
         if p.field.changed() {
-            pass.apply_text(ui.i18n().format().as_ref());
+            match &self.parse {
+                Some(parse) => pass.apply_text_with(|t| parse(t).map(N::to_f64)),
+                None => pass.apply_text(ui.i18n().format().as_ref()),
+            };
         }
         let presses = |b: &Option<Response>| b.as_ref().map_or(0, |b| i64::from(button_steps(ui.core(), b, b.id)));
         let wheel = wheel_steps(ctx, wheel_id, focused && p.field.response().contains_pointer());
