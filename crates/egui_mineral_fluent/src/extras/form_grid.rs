@@ -1,7 +1,7 @@
 use egui::Response;
 use egui_mineral::{
     form::{Container, FormRow, LabelGrid, Placement},
-    layout::{FormRows, StackBelow},
+    layout::{FormRows, LabelWidth, StackBelow},
     semantic::{KeySalt, KeyedSalt, StableId},
     widget::MineralUi,
 };
@@ -18,6 +18,8 @@ use crate::spec::tokens::geometry as g;
 pub struct FormGrid {
     salt: KeyedSalt,
     stack: StackBelow,
+    label_width: LabelWidth,
+    min_row_height: f32,
 }
 
 impl FormGrid {
@@ -26,12 +28,38 @@ impl FormGrid {
         Self {
             salt: id_salt.into(),
             stack: StackBelow::default(),
+            label_width: LabelWidth::default(),
+            min_row_height: 0.0,
         }
     }
 
     /// Width below which labels stack above their controls; default [`StackBelow::FirstBreakpoint`].
     pub fn stack_below(mut self, stack: StackBelow) -> Self {
         self.stack = stack;
+        self
+    }
+
+    /// Least label column width, beyond the widest label's.
+    pub fn min_label_width(mut self, width: f32) -> Self {
+        self.label_width = LabelWidth::Measured {
+            min: egui_mineral::kit::sanitize::at_least(width, 0.0.., "form grid min label width"),
+        };
+        self
+    }
+
+    /// Label column width regardless of the labels, which wrap within it.
+    pub fn label_width(mut self, width: f32) -> Self {
+        self.label_width = LabelWidth::Fixed(egui_mineral::kit::sanitize::at_least(
+            width,
+            0.0..,
+            "form grid label width",
+        ));
+        self
+    }
+
+    /// Least height of a side-by-side row; shorter controls keep the top.
+    pub fn min_row_height(mut self, height: f32) -> Self {
+        self.min_row_height = egui_mineral::kit::sanitize::at_least(height, 0.0.., "form grid min row height");
         self
     }
 
@@ -45,10 +73,14 @@ impl FormGrid {
                 let mut grid = FormGridUi {
                     ui: &mut rt.ui(ui),
                     salt: &self.salt,
-                    place: GridPlacement(rows),
+                    place: GridPlacement {
+                        rows,
+                        width: self.label_width,
+                        min_row_height: self.min_row_height,
+                    },
                 };
                 let r = add(&mut grid);
-                (r, grid.place.0)
+                (r, grid.place.rows)
             })
             .inner;
         rows.end(rt.ctx());
@@ -65,9 +97,14 @@ impl Container<Fluent> for FormGrid {
         ui: &mut MineralUi<'_, Fluent>,
         body: impl FnOnce(&mut MineralUi<'_, Fluent>, &mut dyn Placement<Fluent>),
     ) -> Response {
-        LabelGrid::new(self.salt.id_salt())
+        let grid = LabelGrid::new(self.salt.id_salt())
             .stack_below(self.stack)
-            .contain(ui, body)
+            .min_row_height(self.min_row_height);
+        match self.label_width {
+            LabelWidth::Measured { min } => grid.min_label_width(min),
+            LabelWidth::Fixed(w) => grid.label_width(w),
+        }
+        .contain(ui, body)
     }
 }
 
@@ -122,7 +159,11 @@ impl<'s> FormGridUi<'_, 's> {
 }
 
 #[derive(Debug)]
-struct GridPlacement(FormRows);
+struct GridPlacement {
+    rows: FormRows,
+    width: LabelWidth,
+    min_row_height: f32,
+}
 
 impl GridPlacement {
     // `render` gets the label column width, gap included, for a field beside it.
@@ -137,7 +178,7 @@ impl GridPlacement {
         } else {
             g::SPACING_VERTICAL_M
         };
-        ui.add_space(self.0.next(gap));
+        ui.add_space(self.rows.next(gap));
         let FormRow::Field {
             label,
             required,
@@ -147,13 +188,19 @@ impl GridPlacement {
             return render(ui, None);
         };
         if !inline {
-            self.0.measure(Field::natural_label_width(ui, label, required));
+            self.rows.measure(Field::natural_label_width(ui, label, required));
         }
-        if self.0.stacked() {
+        if self.rows.stacked() {
             return render(ui, None);
         }
         let gap = Field::label_gap(ui);
-        let width = self.0.label_width(ui.available_width(), gap) + gap;
-        render(ui, Some(width))
+        let width = self.width.resolve(&self.rows, ui.available_width(), gap) + gap;
+        let rt = ui.rt();
+        let min_h = self.min_row_height;
+        ui.scope(|ui| {
+            ui.set_min_height(min_h);
+            render(&mut rt.ui(ui), Some(width))
+        })
+        .inner
     }
 }

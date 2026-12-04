@@ -1,7 +1,7 @@
 use egui::Response;
 use egui_mineral::{
     form::{Container, FormRow, LabelGrid, LabelRows, Placement},
-    layout::StackBelow,
+    layout::{LabelWidth, StackBelow},
     semantic::{KeySalt, KeyedSalt, StableId},
     widget::{AsResponse, MineralUi},
 };
@@ -17,6 +17,8 @@ use crate::{Material, MaterialUiExt as _, adaptive};
 pub struct FormGrid {
     salt: KeyedSalt,
     stack: StackBelow,
+    label_width: LabelWidth,
+    min_row_height: f32,
 }
 
 impl FormGrid {
@@ -25,12 +27,38 @@ impl FormGrid {
         Self {
             salt: id_salt.into(),
             stack: StackBelow::default(),
+            label_width: LabelWidth::default(),
+            min_row_height: 0.0,
         }
     }
 
     /// Width below which labels stack above their controls; default [`StackBelow::FirstBreakpoint`].
     pub fn stack_below(mut self, stack: StackBelow) -> Self {
         self.stack = stack;
+        self
+    }
+
+    /// Least label column width, beyond the widest label's.
+    pub fn min_label_width(mut self, width: f32) -> Self {
+        self.label_width = LabelWidth::Measured {
+            min: egui_mineral::kit::sanitize::at_least(width, 0.0.., "form grid min label width"),
+        };
+        self
+    }
+
+    /// Label column width regardless of the labels, which wrap within it.
+    pub fn label_width(mut self, width: f32) -> Self {
+        self.label_width = LabelWidth::Fixed(egui_mineral::kit::sanitize::at_least(
+            width,
+            0.0..,
+            "form grid label width",
+        ));
+        self
+    }
+
+    /// Least height of a side-by-side row; shorter controls keep the top.
+    pub fn min_row_height(mut self, height: f32) -> Self {
+        self.min_row_height = egui_mineral::kit::sanitize::at_least(height, 0.0.., "form grid min row height");
         self
     }
 
@@ -57,13 +85,18 @@ impl FormGrid {
 
     // Labels in `BodyLarge` ([`FormKit::text`](egui_mineral::form::FormKit::text)), centered on a text field's height.
     fn grid(&self, ui: &MineralUi<'_, Material>) -> LabelGrid {
-        LabelGrid::new(self.salt.id_salt())
+        let grid = LabelGrid::new(self.salt.id_salt())
             .stack_below(self.stack)
             .row_gap(adaptive::grid(2))
             .section_gap(adaptive::grid(6))
             .heading_gap(adaptive::grid(3))
             .label_gap(adaptive::grid(4))
             .label_band(text_field::field_h(ui.density(), TextFieldVariant::Filled, true))
+            .min_row_height(self.min_row_height);
+        match self.label_width {
+            LabelWidth::Measured { min } => grid.min_label_width(min),
+            LabelWidth::Fixed(w) => grid.label_width(w),
+        }
     }
 }
 

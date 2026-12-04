@@ -674,3 +674,67 @@ fn date_field_reports_enter_and_blur() {
     h.press(Key::Tab);
     assert!(h.state().value.2, "Tab away blurs");
 }
+
+// Host and port control rects of a two-row grid `grid` shapes, placed by `show` and by `FormUi::within`.
+fn sized_grid(grid: fn(FormGrid) -> FormGrid) -> [[egui::Rect; 2]; 2] {
+    use egui_mineral::form::{Form, FormState};
+    use egui_mineral_fluent::inputs::{Field, FormExt, TextField};
+
+    #[derive(Default, Form)]
+    struct Conn {
+        host: String,
+        port: String,
+    }
+
+    let mut h = harness((String::new(), String::new()), |ui, (a, b)| {
+        grid(FormGrid::new("g").stack_below(StackBelow::Never)).show(ui, |g| {
+            g.field(Field::new("host").label("Host"), |ui, _| {
+                ui.mineral(TextField::new("host", "Host", a))
+            });
+            g.field(Field::new("port").label("Port"), |ui, _| {
+                ui.mineral(TextField::new("port", "Port", b))
+            });
+        });
+    });
+    h.run();
+    h.run();
+    let shown = [h.rect("host-field"), h.rect("port-field")];
+    let mut h = harness(
+        (FormState::default(), Conn::default()),
+        |ui, (state, value): &mut (FormState, Conn)| {
+            Form::new("f", value).state(state).show(ui, |f| {
+                f.within(
+                    grid(FormGrid::new("g").stack_below(StackBelow::Never)),
+                    egui_mineral::form::rest,
+                );
+            });
+        },
+    );
+    h.run();
+    h.run();
+    [shown, [h.rect("f-host-field"), h.rect("f-port-field")]]
+}
+
+#[test]
+fn form_grid_takes_a_least_or_fixed_label_width_and_a_least_row_height() {
+    let plain = sized_grid(|g| g);
+    let wide = sized_grid(|g| g.min_label_width(300.0));
+    let narrow = sized_grid(|g| g.label_width(10.0));
+    let tall = sized_grid(|g| g.min_row_height(120.0));
+    for i in 0..2 {
+        let left = |r: &[[egui::Rect; 2]; 2]| r[i][0].left();
+        // Both columns ignore the labels, which are under 300 wide.
+        assert!(
+            (left(&wide) - left(&narrow) - 290.0).abs() < 0.5,
+            "least and fixed width: {wide:?} {narrow:?}"
+        );
+        assert!(
+            left(&wide) > left(&plain),
+            "least width over the labels': {wide:?} {plain:?}"
+        );
+        assert!(
+            tall[i][1].top() - tall[i][0].top() >= 120.0,
+            "least row height: {tall:?}"
+        );
+    }
+}

@@ -19,6 +19,35 @@ pub enum StackBelow {
     Never,
 }
 
+/// Width of the label column of [`FormRows`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LabelWidth {
+    /// Widest label of the previous pass, at least `min`; column and gap take at most half the row.
+    Measured {
+        /// Points.
+        min: f32,
+    },
+    /// Points, regardless of the labels, which wrap within it.
+    Fixed(f32),
+}
+
+impl Default for LabelWidth {
+    fn default() -> Self {
+        Self::Measured { min: 0.0 }
+    }
+}
+
+impl LabelWidth {
+    /// Column width in a row `total` wide of `rows`, `gap` before the control excluded; never past the row.
+    pub fn resolve(self, rows: &FormRows, total: f32, gap: f32) -> f32 {
+        let w = match self {
+            Self::Measured { min } => rows.label_width(total, gap).max(min),
+            Self::Fixed(w) => w,
+        };
+        w.min(total - gap).max(0.0)
+    }
+}
+
 /// Row layout of a two-column form: the shared [`LabelColumn`], the gaps between rows, and labels stacked above
 /// their controls when narrow ([`StackBelow`]).
 #[derive(Clone, Copy, Debug)]

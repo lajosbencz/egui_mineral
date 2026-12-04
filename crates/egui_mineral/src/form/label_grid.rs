@@ -2,7 +2,7 @@ use egui::{Align, Id, Rangef, Rect, Response, Sense, UiBuilder, pos2, vec2};
 
 use super::{Cell, Container, FormKit, FormRow, LabelSlot, PlaceRender, Placement};
 use crate::i18n::DirectionExt as _;
-use crate::layout::{FormRows, StackBelow};
+use crate::layout::{FormRows, LabelWidth, StackBelow};
 use crate::widget::{AsResponse, MineralUi};
 
 /// Two-column form [`Container`] for any [`FormKit`]: labels ([`FormKit::label`]) in a column as wide as the
@@ -23,22 +23,6 @@ pub struct LabelGrid {
     min_row_height: f32,
 }
 
-#[derive(Clone, Copy, Debug)]
-enum LabelWidth {
-    Measured { min: f32 },
-    Fixed(f32),
-}
-
-impl LabelWidth {
-    fn resolve(self, rows: &FormRows, total: f32, gap: f32) -> f32 {
-        let w = match self {
-            Self::Measured { min } => rows.label_width(total, gap).max(min),
-            Self::Fixed(w) => w,
-        };
-        w.min(total - gap).max(0.0)
-    }
-}
-
 impl LabelGrid {
     /// `id_salt` keys the measured label column; stable across passes.
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
@@ -50,7 +34,7 @@ impl LabelGrid {
             heading_gap: None,
             label_gap: None,
             label_band: None,
-            label_width: LabelWidth::Measured { min: 0.0 },
+            label_width: LabelWidth::default(),
             min_row_height: 0.0,
         }
     }
