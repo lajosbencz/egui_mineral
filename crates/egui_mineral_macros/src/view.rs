@@ -1780,4 +1780,34 @@ mod tests {
             "`set` takes a field of `p`: `set p.field = ..`"
         );
     }
+
+    // One item per line, so a changed expansion diffs by line.
+    fn lines(tokens: &str) -> String {
+        let mut out = String::new();
+        for c in tokens.chars() {
+            out.push(c);
+            if matches!(c, ';' | '{' | '}') {
+                out.push('\n');
+            }
+        }
+        out
+    }
+
+    // The grammar is frozen: a corpus change or an expansion change is deliberate, rewritten with
+    // `UPDATE_VIEW_SNAPSHOT=1 cargo test -p egui_mineral_macros --features view`.
+    #[test]
+    fn the_grammar_corpus_expands_as_pinned() {
+        let input: Input = syn::parse_str(include_str!("view_pin/corpus.view")).expect("the corpus parses");
+        assert!(input.errors.is_empty(), "the corpus is valid view! input");
+        let expanded = lines(&expand(&input).to_string());
+        let pinned = concat!(env!("CARGO_MANIFEST_DIR"), "/src/view_pin/expansion.txt");
+        if std::env::var_os("UPDATE_VIEW_SNAPSHOT").is_some() {
+            std::fs::write(pinned, &expanded).expect("writes the pin");
+        }
+        let want = std::fs::read_to_string(pinned).unwrap_or_default();
+        assert!(
+            want == expanded,
+            "view! expands differently from src/view_pin/expansion.txt; rerun with UPDATE_VIEW_SNAPSHOT=1 if intended"
+        );
+    }
 }

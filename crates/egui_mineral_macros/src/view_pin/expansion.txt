@@ -1,0 +1,665 @@
+# [doc = "Form layout `member_row` of [`Member`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn member_row (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Member > ,) {
+ let mut __actions : :: std :: vec :: Vec < :: core :: convert :: Infallible > = :: std :: vec :: Vec :: new () ;
+ {
+ let __part = "member-row-1" ;
+ __f . within (core :: form :: Row :: new (__f . salt (__part) . id_salt ()) , | __f | {
+ {
+ let __key = core :: form :: keys_of (& * __f) . name ;
+ __f . cell (core :: form :: Cell :: new () . stretch (1.0)) ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ }
+) ;
+ }
+ }
+ # [doc = "Form layout `team_form` of [`Team`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn team_form (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Team > ,) -> :: std :: vec :: Vec < Act > {
+ let mut __actions : :: std :: vec :: Vec < Act > = :: std :: vec :: Vec :: new () ;
+ {
+ let __part = "team-form-1" ;
+ __f . within (core :: form :: Row :: new (__f . salt (__part) . id_salt ()) , | __f | {
+ {
+ let __key = core :: form :: keys_of (& * __f) . title ;
+ let __prop1 = {
+ # [allow (unused_variables)] let t = __f . value () ;
+ "#" }
+ ;
+ __f . cell (core :: form :: Cell :: new () . stretch (1.0)) ;
+ # [allow (unused_variables)] let __r = __f . show_with (__key , | __p | __p . prefix (__prop1)) ;
+ }
+ {
+ let __key = core :: form :: keys_of (& * __f) . public ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ }
+) ;
+ }
+ {
+ let __key = core :: form :: keys_of (& * __f) . members ;
+ let __controls = core :: form :: ListControls :: new () . remove (true) . reorder (true) . append ({
+ # [allow (unused_variables)] let t = __f . value () ;
+ "Add member" }
+) ;
+ __f . list_with (__key , __controls , | __f , _ | {
+ {
+ core :: form :: IntoActions :: into_actions (member_row (__f) , & mut __actions) ;
+ }
+ }
+) }
+ ;
+ {
+ let __part = "team-form-2" ;
+ __f . within (core :: form :: Row :: new (__f . salt (__part) . id_salt ()) , | __f | {
+ {
+ let __part = "team-form-3" ;
+ __f . cell (core :: form :: Cell :: new () . stretch (1.0)) ;
+ __f . form_error () ;
+ }
+ {
+ let __arg0 = {
+ # [allow (unused_variables)] let t = __f . value () ;
+ "Cancel" }
+ ;
+ let __part = {
+ # [allow (unused_variables)] let t = __f . value () ;
+ "cancel" }
+ ;
+ let __salt = __f . salt (__part) ;
+ # [allow (unused_variables)] let __r = __f . content (| __ui , _ | {
+ __ui . mineral (PushButton :: new (__salt , __arg0)) . into_response () }
+) ;
+ if __r . clicked () {
+ __actions . push ({
+ # [allow (unused_variables)] let t = __f . value () ;
+ Act :: Cancel }
+) ;
+ }
+ }
+ {
+ let __part = "team-form-4" ;
+ __f . submit () ;
+ }
+ }
+) ;
+ }
+ __actions }
+ # [doc = "Form layout `profile_form` of [`Profile`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn profile_form (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Profile > , note : & str ,) {
+ let mut __actions : :: std :: vec :: Vec < :: core :: convert :: Infallible > = :: std :: vec :: Vec :: new () ;
+ {
+ let __prop0 = {
+ # [allow (unused_variables)] let p = __f . value () ;
+ 4.0 }
+ ;
+ let __part = "profile-form-1" ;
+ __f . within (core :: form :: Column :: new () . gap (__prop0) , | __f | {
+ {
+ let __key = core :: form :: keys_of (& * __f) . advanced ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ if {
+ # [allow (unused_variables)] let p = __f . value () ;
+ p . advanced }
+ {
+ {
+ let __key = core :: form :: keys_of (& * __f) . lead ;
+ __f . nested (__key , | __f | {
+ core :: form :: IntoActions :: into_actions (member_row (__f) , & mut __actions) ;
+ }
+) ;
+ }
+ }
+ else {
+ {
+ # [allow (unused_variables)] let f = & mut * __f ;
+ # [allow (unused_variables)] let actions = & mut __actions ;
+ f . content (| ui , value | ui . label (format ! ("{
+note}
+ {
+}
+" , value . tags . len ()))) ;
+ }
+ }
+ {
+ let __part = "profile-form-2" ;
+ __f . divider () ;
+ }
+ {
+ let __key = core :: form :: keys_of (& * __f) . tags ;
+ let __controls = core :: form :: ListControls :: new () . divider (true) . append_with ({
+ # [allow (unused_variables)] let p = __f . value () ;
+ "Add tag" }
+ , {
+ # [allow (unused_variables)] let p = __f . value () ;
+ | | Member {
+ name : "new" . into () }
+ }
+) ;
+ __f . list_with (__key , __controls , | __f , _ | {
+ {
+ let __key = core :: form :: keys_of (& * __f) . name ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ }
+) }
+ ;
+ {
+ let __part = "profile-form-3" ;
+ __f . within (core :: form :: Row :: new (__f . salt (__part) . id_salt ()) , | __f | {
+ {
+ let __part = "profile-form-4" ;
+ __f . spacer () ;
+ }
+ {
+ let __part = "profile-form-5" ;
+ __f . submit () ;
+ }
+ }
+) ;
+ }
+ }
+) ;
+ }
+ }
+ # [doc = "Form layout `team_dialog` of [`Team`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn team_dialog (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Team > , open : & mut bool ,) {
+ let mut __actions : :: std :: vec :: Vec < :: core :: convert :: Infallible > = :: std :: vec :: Vec :: new () ;
+ {
+ let __arg0 = {
+ # [allow (unused_variables)] let t = __f . value () ;
+ "Team" }
+ ;
+ let __arg1 = {
+ # [allow (unused_variables)] let t = __f . value () ;
+ open }
+ ;
+ let __part = {
+ # [allow (unused_variables)] let t = __f . value () ;
+ "dialog" }
+ ;
+ let __salt = __f . salt (__part) ;
+ # [allow (unused_variables)] let __r = __f . within (FormDialog :: new (__salt , __arg0 , __arg1) , | __f | {
+ {
+ core :: form :: IntoActions :: into_actions (title_only (__f) , & mut __actions) ;
+ }
+ {
+ let __part = "team-dialog-1" ;
+ __f . within (core :: form :: Row :: new (__f . salt (__part) . id_salt ()) , | __f | {
+ {
+ let __part = "team-dialog-2" ;
+ __f . spacer () ;
+ }
+ {
+ let __part = "team-dialog-3" ;
+ __f . submit () ;
+ }
+ }
+) ;
+ }
+ }
+) ;
+ }
+ }
+ # [doc = "Form layout `checkout_form` of [`Checkout`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn checkout_form (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Checkout > , query : String ,) {
+ let mut __actions : :: std :: vec :: Vec < :: core :: convert :: Infallible > = :: std :: vec :: Vec :: new () ;
+ {
+ let __arg0 = {
+ # [allow (unused_variables)] let c = __f . value () ;
+ | label : & str | label . contains (query . as_str ()) }
+ ;
+ let __part = "checkout-form-1" ;
+ let mut __keep = __arg0 ;
+ __f . filtered (& mut __keep , | __f | {
+ {
+ let __key = core :: form :: keys_of (& * __f) . note ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ }
+) ;
+ }
+ {
+ # [allow (unused_variables)] let __key = core :: form :: keys_of (& * __f) . payment ;
+ let __arm : usize = {
+ let c = __f . value () ;
+ # [allow (unused_variables , unreachable_patterns)] match & c . payment {
+ Payment :: Card (card) => 0usize , Payment :: Bank (b) => 1usize , _ => 2usize , }
+ }
+ ;
+ match __arm {
+ 0usize => {
+ __f . nested (__key , | __f | {
+ let __variant = core :: form :: keys_of (& * __f) . card ;
+ __f . variant (__variant , | __f | {
+ {
+ let __key = core :: form :: keys_of (& * __f) . number ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ }
+) ;
+ }
+) ;
+ }
+ 1usize => {
+ __f . nested (__key , | __f | {
+ let __variant = core :: form :: keys_of (& * __f) . bank ;
+ __f . variant (__variant , | __f | {
+ {
+ let __key = core :: form :: keys_of (& * __f) . iban ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ }
+) ;
+ }
+) ;
+ }
+ 2usize => {
+ {
+ let __arg0 = {
+ # [allow (unused_variables)] let c = __f . value () ;
+ "Pay at the counter" }
+ ;
+ let __part = "checkout-form-2" ;
+ __f . section (__part , __arg0) ;
+ }
+ }
+ _ => {
+ }
+ }
+ }
+ }
+ # [doc = "Form layout `locked_note` of [`Checkout`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn locked_note (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Checkout > , locked : bool ,) {
+ let mut __actions : :: std :: vec :: Vec < :: core :: convert :: Infallible > = :: std :: vec :: Vec :: new () ;
+ {
+ let __arg0 = {
+ # [allow (unused_variables)] let c = __f . value () ;
+ ! locked }
+ ;
+ let __part = "locked-note-1" ;
+ __f . enabled (__arg0 , | __f | {
+ {
+ let __key = core :: form :: keys_of (& * __f) . note ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ }
+) ;
+ }
+ }
+ # [doc = "Form layout `crew_table` of [`Team`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn crew_table (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Team > , rects : & mut Vec < egui :: Rect > ,) {
+ let mut __actions : :: std :: vec :: Vec < :: core :: convert :: Infallible > = :: std :: vec :: Vec :: new () ;
+ {
+ let __part = "crew-table-1" ;
+ __f . within (core :: form :: Table :: new (__f . salt (__part) . id_salt ()) , | __f | {
+ * rects = {
+ let __key = core :: form :: keys_of (& * __f) . members ;
+ let __controls = core :: form :: ListControls :: new () . cells (true) . reorder (true) . remove (true) . label ({
+ # [allow (unused_variables)] let t = __f . value () ;
+ egui_mineral :: form :: ListAction :: Remove }
+ , {
+ # [allow (unused_variables)] let t = __f . value () ;
+ "Drop" }
+) . tooltip ({
+ # [allow (unused_variables)] let t = __f . value () ;
+ egui_mineral :: form :: ListAction :: Remove }
+ , {
+ # [allow (unused_variables)] let t = __f . value () ;
+ "Drop the member" }
+) ;
+ __f . list_with (__key , __controls , | __f , _ | {
+ {
+ let __key = core :: form :: keys_of (& * __f) . name ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ }
+) }
+ ;
+ }
+) ;
+ }
+ }
+ # [doc = "Props of [`headed_with`]: its params with a default."] struct HeadedProps < T > where T : egui_mineral :: form :: FormFields < Material > {
+ # [allow (missing_docs)] heading : String , # [doc (hidden)] __marker : :: core :: marker :: PhantomData < fn () -> (T ,) > , }
+ impl < T > :: core :: default :: Default for HeadedProps < T > where T : egui_mineral :: form :: FormFields < Material > {
+ fn default () -> Self {
+ Self {
+ heading : "Lead" . to_owned () , __marker : :: core :: marker :: PhantomData , }
+ }
+ }
+ # [doc = "Form layout `headed` of `T`, from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn headed_with < T > (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , T > , __props : HeadedProps < T >) where T : egui_mineral :: form :: FormFields < Material > {
+ let HeadedProps {
+ heading , .. }
+ = __props ;
+ let mut __actions : :: std :: vec :: Vec < :: core :: convert :: Infallible > = :: std :: vec :: Vec :: new () ;
+ {
+ let __arg0 = {
+ # [allow (unused_variables)] let x = __f . value () ;
+ heading }
+ ;
+ let __part = "headed-1" ;
+ __f . section (__part , __arg0) ;
+ }
+ __f . rest () ;
+ }
+ # [doc = "[`headed_with`] with default props."] # [allow (clippy :: needless_pass_by_ref_mut)] fn headed < T > (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , T > ,) where T : egui_mineral :: form :: FormFields < Material > {
+ headed_with :: < T > (__f , :: core :: default :: Default :: default ()) }
+ # [doc = "Form layout `crew_form` of [`Crew`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn crew_form (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Crew > ,) {
+ let s : & Shift = core :: form :: FormUi :: context (& * __f) ;
+ let mut __actions : :: std :: vec :: Vec < :: core :: convert :: Infallible > = :: std :: vec :: Vec :: new () ;
+ {
+ let __props = HeadedProps {
+ heading : {
+ # [allow (unused_variables)] let c = __f . value () ;
+ "Boss" . to_owned () }
+ , .. :: core :: default :: Default :: default () }
+ ;
+ let __key = {
+ # [allow (unused_variables)] let c = __f . value () ;
+ Crew :: KEYS . lead }
+ ;
+ __f . nested (__key , | __f | {
+ core :: form :: IntoActions :: into_actions (headed_with (__f , __props) , & mut __actions) ;
+ }
+) ;
+ }
+ if {
+ # [allow (unused_variables)] let c = __f . value () ;
+ s . night }
+ {
+ {
+ let __arg0 = {
+ # [allow (unused_variables)] let c = __f . value () ;
+ "Night shift" }
+ ;
+ let __part = "crew-form-1" ;
+ __f . text (__arg0 , core :: form :: TextRole :: Note) ;
+ }
+ }
+ {
+ let __controls_item : core :: form :: ListControls < '_ , () , _ > = core :: form :: ListControls :: new () . drag (true) . remove (true) ;
+ let __key = core :: form :: keys_of (& * __f) . members ;
+ let __controls = core :: form :: ListControls :: new () ;
+ __f . list_with (__key , __controls , | __f , item | {
+ {
+ let __part = "crew-form-2" ;
+ __f . within (core :: form :: Row :: new (__f . salt (__part) . id_salt ()) , | __f | {
+ {
+ let __key = core :: form :: keys_of (& * __f) . name ;
+ __f . cell (core :: form :: Cell :: new () . stretch (1.0)) ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ item . controls (__f , & __controls_item) ;
+ }
+) ;
+ }
+ }
+) }
+ ;
+ {
+ let __label = {
+ # [allow (unused_variables)] let c = __f . value () ;
+ "Add member" }
+ ;
+ let __make = {
+ # [allow (unused_variables)] let c = __f . value () ;
+ | | Member {
+ name : "New" . into () }
+ }
+ ;
+ let __key = core :: form :: keys_of (& * __f) . members ;
+ __f . list_add (__key , __label , __make) ;
+ }
+ {
+ let __part = "crew-form-3" ;
+ __f . inline_label () ;
+ }
+ {
+ let __key = core :: form :: keys_of (& * __f) . public ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ {
+ let __arg0 = {
+ # [allow (unused_variables)] let c = __f . value () ;
+ "Clear" }
+ ;
+ let __part = {
+ # [allow (unused_variables)] let c = __f . value () ;
+ "clear" }
+ ;
+ let __salt = __f . salt (__part) ;
+ # [allow (unused_variables)] let __r = __f . content (| __ui , _ | {
+ __ui . mineral (PushButton :: new (__salt , __arg0)) . into_response () }
+) ;
+ if __r . clicked () {
+ {
+ let __v = {
+ # [allow (unused_variables)] let c = __f . value () ;
+ Vec :: new () }
+ ;
+ let __key = core :: form :: keys_of (& * __f) . members ;
+ core :: form :: SetKey :: set_on (__key , __f , __v) ;
+ }
+ }
+ }
+ }
+ # [doc = "Form layout `lens_form` of [`Lens`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn lens_form (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Lens > , tag : & str ,) {
+ let mut __actions : :: std :: vec :: Vec < :: core :: convert :: Infallible > = :: std :: vec :: Vec :: new () ;
+ {
+ let __key = core :: form :: keys_of (& * __f) . focal ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ }
+ # [doc = "Form layout `part_form` of [`Part`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn part_form (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Part > , tag : & str ,) -> :: std :: vec :: Vec < Act > {
+ let mut __actions : :: std :: vec :: Vec < Act > = :: std :: vec :: Vec :: new () ;
+ {
+ let __key = core :: form :: keys_of (& * __f) . name ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ let named = {
+ # [allow (unused_variables)] let p = __f . value () ;
+ ! p . name . is_empty () }
+ ;
+ {
+ # [allow (unused_variables)] let __key = core :: form :: keys_of (& * __f) . kind ;
+ let __arm : usize = {
+ let p = __f . value () ;
+ # [allow (unused_variables , unreachable_patterns)] match & p . kind {
+ PartKind :: Lens (l) if l . flipped => 0usize , PartKind :: Lens (l) => 1usize , PartKind :: Rectangle (s) | PartKind :: Ellipse (s) => 2usize , _ => 3usize , }
+ }
+ ;
+ match __arm {
+ 0usize => {
+ __f . nested (__key , | __f | {
+ let __variant = core :: form :: keys_of (& * __f) . lens ;
+ __f . variant (__variant , | __f | {
+ {
+ let __arg0 = {
+ # [allow (unused_variables)] let l = __f . value () ;
+ tag }
+ ;
+ core :: form :: IntoActions :: into_actions (lens_form (__f , __arg0) , & mut __actions) ;
+ }
+ {
+ let __key = core :: form :: keys_of (& * __f) . flipped ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ }
+) ;
+ }
+) ;
+ }
+ 1usize => {
+ __f . nested (__key , | __f | {
+ let __variant = core :: form :: keys_of (& * __f) . lens ;
+ __f . variant (__variant , | __f | {
+ {
+ let __arg0 = {
+ # [allow (unused_variables)] let l = __f . value () ;
+ tag }
+ ;
+ core :: form :: IntoActions :: into_actions (lens_form (__f , __arg0) , & mut __actions) ;
+ }
+ }
+) ;
+ }
+) ;
+ }
+ 2usize => {
+ __f . nested (__key , | __f | {
+ let __variant = core :: form :: keys_of (& * __f) . rectangle ;
+ __f . variant (__variant , | __f | {
+ {
+ let __key = core :: form :: keys_of (& * __f) . width ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ }
+) ;
+ let __variant = core :: form :: keys_of (& * __f) . ellipse ;
+ __f . variant (__variant , | __f | {
+ {
+ let __key = core :: form :: keys_of (& * __f) . width ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ }
+) ;
+ }
+) ;
+ }
+ 3usize => {
+ }
+ _ => {
+ }
+ }
+ }
+ if {
+ # [allow (unused_variables)] let p = __f . value () ;
+ named }
+ {
+ {
+ let __key = core :: form :: keys_of (& * __f) . name ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ }
+ {
+ # [allow (unused_variables)] let f = & mut * __f ;
+ # [allow (unused_variables)] let actions = & mut __actions ;
+ if f . value () . name == "emit" {
+ actions . push (Act :: Named) ;
+ }
+ }
+ __f . rest () ;
+ __actions }
+ # [doc = "Props of [`badge_with`]: its params with a default."] struct BadgeProps {
+ # [allow (missing_docs)] loud : bool , }
+ impl :: core :: default :: Default for BadgeProps {
+ fn default () -> Self {
+ Self {
+ loud : false , }
+ }
+ }
+ # [doc = "Form layout `badge` of [`Part`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn badge_with (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Part > , __props : BadgeProps) -> :: std :: vec :: Vec < Act > {
+ let BadgeProps {
+ loud , .. }
+ = __props ;
+ let mut __actions : :: std :: vec :: Vec < Act > = :: std :: vec :: Vec :: new () ;
+ {
+ # [allow (unused_variables)] let f = & mut * __f ;
+ # [allow (unused_variables)] let actions = & mut __actions ;
+ if loud {
+ actions . push (Act :: Named) }
+ }
+ __actions }
+ # [doc = "[`badge_with`] with default props."] # [allow (clippy :: needless_pass_by_ref_mut)] fn badge (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Part > ,) -> :: std :: vec :: Vec < Act > {
+ badge_with (__f , :: core :: default :: Default :: default ()) }
+ # [doc = "Form layout `host` of [`Part`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn host (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Part > ,) -> :: std :: vec :: Vec < Wrap > {
+ let mut __actions : :: std :: vec :: Vec < Wrap > = :: std :: vec :: Vec :: new () ;
+ {
+ let __props = BadgeProps {
+ loud : true , .. :: core :: default :: Default :: default () }
+ ;
+ __actions . extend (:: core :: iter :: IntoIterator :: into_iter (badge_with (__f , __props)) . map (Wrap :: Part)) ;
+ }
+ {
+ __actions . extend (:: core :: iter :: IntoIterator :: into_iter (badge (__f)) . map (Wrap :: Part)) ;
+ }
+ __actions }
+ # [doc = "Form layout `items` of [`Order`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn items (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Order > ,) {
+ let mut __actions : :: std :: vec :: Vec < :: core :: convert :: Infallible > = :: std :: vec :: Vec :: new () ;
+ {
+ let __key = core :: form :: keys_of (& * __f) . items ;
+ let __controls = core :: form :: ListControls :: new () ;
+ __f . list_with (__key , __controls , | __f , item | {
+ {
+ let __key = core :: form :: keys_of (& * __f) . qty ;
+ # [allow (unused_variables)] let __r = __f . show (__key) ;
+ }
+ {
+ # [allow (unused_variables)] let f = & mut * __f ;
+ # [allow (unused_variables)] let actions = & mut __actions ;
+ if f . value () . qty == 2 {
+ item . remove () }
+ }
+ }
+) }
+ ;
+ }
+ # [doc = "Layout `bar`, from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn bar (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , () > ,) -> :: std :: vec :: Vec < Act > {
+ let mut __actions : :: std :: vec :: Vec < Act > = :: std :: vec :: Vec :: new () ;
+ {
+ let __part = "bar-1" ;
+ __f . within (core :: form :: Row :: new (__f . salt (__part) . id_salt ()) , | __f | {
+ __f . spacer () ;
+ {
+ let __part = {
+ # [allow (unused_variables)] let __value = __f . value () ;
+ "go" }
+ ;
+ let __salt = __f . salt (__part) ;
+ # [allow (unused_variables)] let __r = __f . content (| __ui , _ | {
+ __ui . mineral (Tap :: new (__salt)) . into_response () }
+) ;
+ if __r . changed () {
+ __actions . push ({
+ # [allow (unused_variables)] let __value = __f . value () ;
+ Act :: Named }
+) ;
+ }
+ }
+ }
+) ;
+ }
+ __actions }
+ # [doc = "Form layout `lens_flip` of [`Lens`], from `view!`."] # [allow (unused_variables , unused_mut , clippy :: needless_pass_by_ref_mut , clippy :: needless_update , clippy :: unit_arg)] fn lens_flip (__f : & mut core :: form :: FormUi < '_ , '_ , Kit , Lens > ,) -> :: std :: vec :: Vec < Act > {
+ let mut __actions : :: std :: vec :: Vec < Act > = :: std :: vec :: Vec :: new () ;
+ {
+ let __part = {
+ # [allow (unused_variables)] let l = __f . value () ;
+ "flip" }
+ ;
+ let __salt = __f . salt (__part) ;
+ # [allow (unused_variables)] let __r = __f . content (| __ui , _ | {
+ __ui . mineral (Tap :: new (__salt)) . into_response () }
+) ;
+ if __r . changed () {
+ {
+ let __v = {
+ # [allow (unused_variables)] let l = __f . value () ;
+ format ! ("{
+}
+x" , l . focal) }
+ ;
+ let __key = core :: form :: keys_of (& * __f) . focal ;
+ core :: form :: SetKey :: set_on (__key , __f , __v) ;
+ }
+ {
+ let __v = {
+ # [allow (unused_variables)] let l = __f . value () ;
+ ! l . flipped }
+ ;
+ let __key = core :: form :: keys_of (& * __f) . flipped ;
+ core :: form :: SetKey :: set_on (__key , __f , __v) ;
+ }
+ }
+ }
+ {
+ __f . unbound (| __f | {
+ core :: form :: IntoActions :: into_actions (bar (__f) , & mut __actions) ;
+ }
+) ;
+ }
+ __actions }

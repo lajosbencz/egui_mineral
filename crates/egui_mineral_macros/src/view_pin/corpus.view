@@ -1,0 +1,135 @@
+// Grammar corpus of `view!`, from the kit and core view tests; `expansion.txt` pins what it expands to.
+kit = Kit;
+core = core;
+
+    fn member_row(bind m: Member) {
+        Row { m.name { cell.stretch } }
+    }
+
+    fn team_form(bind t: Team) -> Act {
+        Row { t.title { cell.stretch, prefix: "#", } t.public }
+        for m in t.members [remove, reorder, append: "Add member"] {
+            member_row(m)
+        }
+        Row {
+            FormError { cell.stretch }
+            PushButton("Cancel") { key: "cancel", clicked => Act::Cancel, }
+            Submit
+        }
+    }
+
+    fn profile_form(bind p: Profile, note: &str) {
+        Column {
+            gap: 4.0,
+            p.advanced,
+            if p.advanced {
+                member_row(p.lead)
+            } else {
+                { f.content(|ui, value| ui.label(format!("{note} {}", value.tags.len()))); }
+            }
+            Divider,
+            for t in p.tags [divider, append: "Add tag", make: || Member { name: "new".into() }] {
+                t.name
+            }
+            Row { Spacer, Submit }
+        }
+    }
+
+    fn team_dialog(bind t: Team, open: &mut bool) {
+        FormDialog("Team", open) {
+            key: "dialog",
+            title_only(t),
+            Row { Spacer, Submit }
+        }
+    }
+
+    fn checkout_form(bind c: Checkout, query: String) {
+        Filtered(|label: &str| label.contains(query.as_str())) { c.note },
+        match c.payment {
+            Payment::Card(card) => { card.number },
+            Payment::Bank(b) => { b.iban },
+            _ => { Section("Pay at the counter") },
+        }
+    }
+
+    fn locked_note(bind c: Checkout, locked: bool) {
+        Enabled(!locked) { c.note },
+    }
+
+    fn crew_table(bind t: Team, rects: &mut Vec<egui::Rect>) {
+        Table {
+            for m in t.members [
+                cells,
+                reorder,
+                remove,
+                .label(egui_mineral::form::ListAction::Remove, "Drop"),
+                .tooltip(egui_mineral::form::ListAction::Remove, "Drop the member"),
+            ] => *rects {
+                m.name
+            }
+        }
+    }
+
+    fn headed<T>(bind x: T, heading: String = "Lead".to_owned()) where T: egui_mineral::form::FormFields<Material> {
+        Section(heading)
+        ..x
+    }
+
+    fn crew_form(bind c: Crew, context s: Shift) {
+        headed(c[Crew::KEYS.lead]) { heading: "Boss".to_owned() }
+        if s.night { Note("Night shift") }
+        for (m, item) in c.members [drag, remove] {
+            Row { m.name { cell.stretch } Controls(item) }
+        }
+        ListAdd(c.members, "Add member") { make: || Member { name: "New".into() } }
+        InlineLabel
+        c.public
+        PushButton("Clear") { key: "clear", clicked => set c.members = Vec::new(), }
+    }
+
+    fn lens_form(bind l: Lens, tag: &str) {
+        l.focal,
+    }
+
+    fn part_form(bind p: Part, tag: &str) -> Act {
+        p.name
+        let named = !p.name.is_empty();
+        match p.kind {
+            PartKind::Lens(l) if l.flipped => { lens_form(l, tag) l.flipped }
+            PartKind::Lens(l) => lens_form(l, tag),
+            PartKind::Rectangle(s) | PartKind::Ellipse(s) => s.width,
+            _ => {},
+        }
+        if named { p.name }
+        {
+            if f.value().name == "emit" {
+                actions.push(Act::Named);
+            }
+        }
+        ..p
+    }
+
+    fn badge(bind p: Part, loud: bool = false) -> Act {
+        { if loud { actions.push(Act::Named) } }
+    }
+
+    fn host(bind p: Part) -> Wrap {
+        badge(p) { loud } => Wrap::Part,
+        badge(p) => Wrap::Part,
+    }
+
+    fn items(bind o: Order) {
+        for (i, item) in o.items {
+            i.qty
+            { if f.value().qty == 2 { item.remove() } }
+        }
+    }
+
+    fn bar() -> Act {
+        Buttons { Tap { key: "go", changed => Act::Named, } }
+    }
+
+    fn lens_flip(bind l: Lens) -> Act {
+        Tap { key: "flip", changed => { set l.focal = format!("{}x", l.focal); set l.flipped = !l.flipped; } }
+        bar()
+    }

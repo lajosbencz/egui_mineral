@@ -56,8 +56,9 @@
 //! call each other. A layout over no value (`T = ()`) lays out buttons and text the same way, in a form through
 //! [`FormUi::unbound`] or on any `Ui` through [`layout`].
 //!
-//! Each node lowers to one [`FormUi`] (or [`ListItem`]) call; the grammar only grows by naming a new one. A stylekit's
-//! `view!` is behind its `view` feature (default).
+//! Each node lowers to one [`FormUi`] (or [`ListItem`]) call; the grammar only grows by naming a new one. The grammar is
+//! frozen: changes are additive, and `egui_mineral_macros` pins what its corpus expands to. A stylekit's `view!` is
+//! behind its `view` feature (default).
 //!
 //! - `fn name<G..>(bind p: T, context c: C, extra: Ty.., prop: Ty = default..) -> A where .. { .. }`: `p` names
 //!   the value (`&T` in expressions, `p.field` the field's key); without `bind` the layout is over no value.
