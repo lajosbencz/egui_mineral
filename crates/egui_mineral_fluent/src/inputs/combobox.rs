@@ -339,7 +339,7 @@ impl<K: ItemKey> Composite for Combobox<'_, K> {
         };
         let out = ui.mineral(field.constrain(bound));
         let visual: Rect = out.zones().visual;
-        let o = *out.output();
+        let o = out.output().clone();
         let edited = out.changed();
         if !self.disabled {
             let click = Click {

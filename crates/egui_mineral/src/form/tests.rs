@@ -1426,19 +1426,22 @@ fn a_table_spans_cells_and_spaces_its_rows() {
 }
 
 #[test]
-fn a_field_with_typed_text_is_pending() {
+fn a_field_with_typed_text_is_pending_with_its_draft_as_a_typed_edit() {
+    type App = (FormState, Order, Option<Pending<OrderEdit>>);
     let mut h = harness(
-        |ui, (state, value, pending): &mut (FormState, Order, Option<FieldPath>)| {
+        |ui, (state, value, pending): &mut App| {
             let r = Form::new("o", value).state(state).show_with(ui, |f| {
                 f.nested(Order::KEYS.main_item, |f| {
                     f.custom(Item::KEYS.qty, |ui, f| {
-                        f.edit_or_blank(
+                        let r = f.edit_or_blank(
                             || 0,
                             |_| {
                                 let r = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
-                                (r, Interaction::typing().pending(true))
+                                (r, Interaction::typing())
                             },
-                        )
+                        );
+                        f.pending_value(7);
+                        r
                     })
                 });
             });
@@ -1454,11 +1457,17 @@ fn a_field_with_typed_text_is_pending() {
         ),
     );
     h.run();
+    let (state, value, pending) = &h.state().value;
     assert_eq!(
-        h.state().value.2,
-        Some(Order::KEYS.main_item.then(Item::KEYS.qty)),
-        "the field reports its draft"
+        *pending,
+        Some(Pending {
+            path: Order::KEYS.main_item.then(Item::KEYS.qty),
+            edit: Some(OrderEdit::MainItem(ItemEdit::Qty(7))),
+        }),
+        "the draft reports as the edit its commit would"
     );
+    assert_eq!(value.main_item.qty, 1, "not applied");
+    assert!(!state.is_dirty());
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

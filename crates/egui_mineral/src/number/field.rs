@@ -67,7 +67,7 @@ pub struct StepButton<'s, K: TextChrome> {
 }
 
 /// Events of [`NumberField`], read from [`WidgetResponse::output`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct NumberFieldOutput {
     /// End or flush of an edit: Enter, focus loss, a step while buffered, a scrub release,
@@ -83,6 +83,8 @@ pub struct NumberFieldOutput {
     pub field: Option<Id>,
     /// With [`NumberField::commit_on_submit`]: typed text not yet written to the value.
     pub pending: bool,
+    /// Value of the typed text while [`Self::pending`], clamped to the range; `None` while blank.
+    pub draft: Option<f64>,
     /// Typed text, a step or a scrub asked for a value outside the range this pass and got the bound,
     /// e.g. to flash the outline.
     pub clamped: bool,
@@ -436,6 +438,7 @@ impl<K: NumberChrome, N: Numeric> Composite for NumberField<'_, K, N> {
         // The row response: the field's own `changed` flag also fires on unparsed text.
         let changed = edit.finish(&mut self.value, write);
         let pending = edit.editing() && edit.value() != self.value.get();
+        let draft = edit.value().filter(|_| pending);
         edit.store(&ctx, state_id);
         let field_id = shown.field.response().id;
         EditId(field_id).store(&ctx, edit_key);
@@ -448,6 +451,7 @@ impl<K: NumberChrome, N: Numeric> Composite for NumberField<'_, K, N> {
             field: Some(field_id),
             clamped: clamped && !self.disabled,
             pending,
+            draft,
         };
         WidgetResponse::new(shown.row, output).with_changed(changed)
     }

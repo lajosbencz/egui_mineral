@@ -30,6 +30,7 @@ pub struct FieldCtx<'a, V: FieldValue, Kd: FieldKind<V> = <V as FieldInput>::Kin
     activated: bool,
     submit: bool,
     pending: bool,
+    draft: Option<V>,
     slot: LabelSlot,
     // Inside `FormUi::enabled(false, ..)`.
     group_disabled: bool,
@@ -149,6 +150,14 @@ impl<'a, V: FieldValue, Kd: FieldKind<V>> FieldCtx<'a, V, Kd> {
         self.pending |= edit.pending;
         self.activated |= edit.activate;
         r
+    }
+
+    /// Value of the input's draft not yet written to the field ([`FieldSpec::commit_on_submit`]), reported as the
+    /// field's typed edit in [`FormResponse::pending`](super::FormResponse::pending); call it after [`Self::edit`].
+    /// Inputs whose draft has no value yet (unparsed text) return [`Interaction::pending`] alone.
+    pub fn pending_value(&mut self, draft: V) {
+        self.pending = true;
+        self.draft = Some(draft);
     }
 
     /// Error to display: only after the field was touched or a submit was attempted.
@@ -532,7 +541,7 @@ pub fn layout<K, R>(
         context: &(),
         prefix: None,
         placed: Vec::new(),
-        edits: &mut Vec::new(),
+        edits: &mut Edits::default(),
     })
 }
 
@@ -1177,13 +1186,17 @@ impl<'a, K> Pass<'a, K> {
         value: &mut V,
         inline: bool,
         render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
-    ) -> (egui::Response, bool) {
+    ) -> FieldOutcome<V> {
         let inline = inline || std::mem::take(&mut self.inline_next);
         let i18n = ui.i18n();
         let label = spec.label().text(i18n);
         if self.filter.as_mut().is_some_and(|keep| !keep(&label)) {
             self.fields.filter(path);
-            return (self.hidden(ui, path), false);
+            return FieldOutcome {
+                response: self.hidden(ui, path),
+                edited: false,
+                draft: None,
+            };
         }
         self.fields.show(path);
         // A field placed again this pass gets its own widget salt; state and rules stay shared.
@@ -1212,6 +1225,7 @@ impl<'a, K> Pass<'a, K> {
             activated: false,
             submit: false,
             pending: false,
+            draft: None,
             slot: slot_of(self.external, inline, LabelSlot::Own),
             group_disabled: self.disabled,
         };
@@ -1243,6 +1257,7 @@ impl<'a, K> Pass<'a, K> {
             activated,
             submit,
             pending,
+            draft,
             ..
         } = ctx;
         if changed {
@@ -1259,7 +1274,48 @@ impl<'a, K> Pass<'a, K> {
             self.pending = Some(path.clone());
         }
         self.note(&response);
-        (response, changed || activated)
+        FieldOutcome {
+            response,
+            edited: changed || activated,
+            draft: draft.filter(|_| pending),
+        }
+    }
+}
+
+pub(super) struct FieldOutcome<V> {
+    pub(super) response: egui::Response,
+    pub(super) edited: bool,
+    pub(super) draft: Option<V>,
+}
+
+// Typed edits of one `FormUi` level this pass, and the typed draft of its pending field.
+pub(super) struct Edits<E> {
+    pub(super) done: Vec<E>,
+    pub(super) pending: Option<E>,
+}
+
+impl<E> Default for Edits<E> {
+    fn default() -> Self {
+        Self {
+            done: Vec::new(),
+            pending: None,
+        }
+    }
+}
+
+impl<E> Extend<E> for Edits<E> {
+    fn extend<I: IntoIterator<Item = E>>(&mut self, iter: I) {
+        self.done.extend(iter);
+    }
+}
+
+impl<E> Edits<E> {
+    // A child level's edits as this level's.
+    fn absorb<C>(&mut self, child: Edits<C>, wrap: impl Fn(C) -> Option<E>) {
+        self.done.extend(child.done.into_iter().filter_map(&wrap));
+        if let Some(p) = child.pending.and_then(&wrap) {
+            self.pending = Some(p);
+        }
     }
 }
 
@@ -1273,7 +1329,7 @@ pub struct FormUi<'f, 'a, K, T: FormModel> {
     pub(super) prefix: Option<FieldPath>,
     pub(super) placed: Vec<usize>,
     // Typed edits of this value this pass; `nested`, `variant` and `list` wrap their children's.
-    pub(super) edits: &'f mut Vec<T::Edit>,
+    pub(super) edits: &'f mut Edits<T::Edit>,
 }
 
 impl<K, T: FormModel> fmt::Debug for FormUi<'_, '_, K, T> {
@@ -1405,7 +1461,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     /// `add` on a [`FormUi`] over no value, in the same pass and container, e.g. a layout of buttons and text that
     /// binds no field.
     pub fn unbound<R>(&mut self, add: impl FnOnce(&mut FormUi<'_, '_, K, ()>) -> R) -> R {
-        let (mut unit, mut edits) = ((), Vec::new());
+        let (mut unit, mut edits) = ((), Edits::default());
         let mut f = FormUi {
             ui: self.ui.reborrow(),
             pass: &mut *self.pass,
@@ -1441,11 +1497,14 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         let spec = key.spec(self.value, self.context);
         let inline = inline(&spec);
         let value = key.get_mut(self.value);
-        let (response, edited) = self.pass.field(&mut self.ui, &path, &spec, value, inline, render);
-        if edited {
+        let out = self.pass.field(&mut self.ui, &path, &spec, value, inline, render);
+        if out.edited {
             self.edits.extend(key.edit(value.clone()));
         }
-        response
+        if let Some(draft) = out.draft {
+            self.edits.pending = key.edit(draft);
+        }
+        out.response
     }
 
     /// Field at the absolute `path` bound to `value` outside the declared fields, e.g. an enum variant's data or app
@@ -1460,7 +1519,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     ) -> egui::Response {
         self.pass
             .field(&mut self.ui, &path.into(), spec, value, false, render)
-            .0
+            .response
     }
 
     /// Fields of the nested value of `key`; `None` while hidden ([`NestedKey::show_if`]).
@@ -1474,7 +1533,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             return None;
         }
         let prefix = Some(self.path(key));
-        let mut edits = Vec::new();
+        let mut edits = Edits::default();
         let r = add(&mut FormUi {
             ui: self.ui.reborrow(),
             pass: &mut *self.pass,
@@ -1484,7 +1543,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             placed: Vec::new(),
             edits: &mut edits,
         });
-        self.edits.extend(edits.into_iter().filter_map(|e| key.edit(e)));
+        self.edits.absorb(edits, |e| key.edit(e));
         Some(r)
     }
 
@@ -1502,7 +1561,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         let prefix = Some(self.path(key));
         let context = key.context(self.context);
         let value = key.get_mut(self.value).as_mut()?;
-        let mut edits = Vec::new();
+        let mut edits = Edits::default();
         let r = add(&mut FormUi {
             ui: self.ui.reborrow(),
             pass: &mut *self.pass,
@@ -1512,8 +1571,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             placed: Vec::new(),
             edits: &mut edits,
         });
-        self.edits
-            .extend(edits.into_iter().filter_map(|e| key.edit(OptionEdit::Inner(e))));
+        self.edits.absorb(edits, |e| key.edit(OptionEdit::Inner(e)));
         Some(r)
     }
 
@@ -1540,7 +1598,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         let prefix = Some(self.path(key));
         let context = key.context(self.context);
         let value = key.get_mut(self.value)?;
-        let mut edits = Vec::new();
+        let mut edits = Edits::default();
         let r = add(&mut FormUi {
             ui: self.ui.reborrow(),
             pass: &mut *self.pass,
@@ -1550,7 +1608,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             placed: Vec::new(),
             edits: &mut edits,
         });
-        self.edits.extend(edits.into_iter().filter_map(|e| key.edit(e)));
+        self.edits.absorb(edits, |e| key.edit(e));
         Some(r)
     }
 
@@ -1589,7 +1647,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
                 dropped: false,
             };
             let outer = self.pass.placed_rect.take();
-            let mut edits = Vec::new();
+            let mut edits = Edits::default();
             add(
                 &mut FormUi {
                     ui: self.ui.reborrow(),
@@ -1602,11 +1660,8 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
                 },
                 &mut item,
             );
-            self.edits.extend(
-                edits
-                    .into_iter()
-                    .filter_map(|edit| key.edit(ListEdit::Item { index, edit })),
-            );
+            self.edits
+                .absorb(edits, |edit| key.edit(ListEdit::Item { index, edit }));
             if let Some(p) = self.pass.placement.as_deref_mut() {
                 p.end_row(&mut self.ui);
             }

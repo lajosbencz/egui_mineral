@@ -164,10 +164,21 @@ pub struct FormResponse<T: FormModel, R = ()> {
     pub gesture: EditGesture,
     /// Response id of each field widget shown, in order; [`Self::field_id`] looks one up.
     pub widgets: Vec<(FieldId, egui::Id)>,
-    /// Field holding typed text not yet written to the value ([`FieldSpec::commit_on_submit`]), e.g. to commit it
-    /// before an undo or a command: [`edit::commit_pending`](crate::edit::commit_pending) before the next show
-    /// writes it in that pass and reports it in [`Self::edits`].
-    pub pending: Option<FieldPath>,
+    /// Field holding typed text not yet written to the value ([`FieldSpec::commit_on_submit`]), e.g. to preview it
+    /// or to commit it before an undo or a command: [`edit::commit_pending`](crate::edit::commit_pending) before
+    /// the next show writes it in that pass and reports it in [`Self::edits`].
+    pub pending: Option<Pending<T::Edit>>,
+}
+
+/// Draft of a field not yet written to the form value ([`FormResponse::pending`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pending<E> {
+    /// Field holding the draft.
+    pub path: FieldPath,
+    /// What a commit would report in [`FormResponse::edits`], for a preview; `None` while the draft has no value
+    /// (unparsed text) or the field no typed edit. Not applied: the form value and its dirty state stay as they
+    /// were.
+    pub edit: Option<E>,
 }
 
 impl<T: FormModel, R: std::fmt::Debug> std::fmt::Debug for FormResponse<T, R> {
@@ -333,7 +344,7 @@ impl<'a, T: FormModel> Form<'a, T> {
             let requested = state.take_submit_request();
             let start = self.report(locale.as_ref());
             let mut pass = ui::Pass::new(&self.salt, &mut *state, &start, self.mixed, &controls);
-            let mut typed = Vec::new();
+            let mut typed = ui::Edits::default();
             let inner = add(&mut FormUi {
                 ui: ui.reborrow(),
                 pass: &mut pass,
@@ -378,10 +389,13 @@ impl<'a, T: FormModel> Form<'a, T> {
                 inner,
                 submitted,
                 first_invalid,
-                (edits, typed),
+                (edits, typed.done),
                 gesture,
                 widgets,
-                pending,
+                pending.map(|path| Pending {
+                    path,
+                    edit: typed.pending,
+                }),
                 dirty,
                 valid,
             )

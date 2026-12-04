@@ -1002,10 +1002,16 @@ type Live = (
 
 #[test]
 fn form_reports_typed_text_pending_until_committed() {
-    use egui_mineral::form::{FieldPath, Form, FormState};
+    use egui_mineral::form::{Form, FormState, Pending};
     use egui_mineral_fluent::inputs::FormExt;
 
-    type App = (FormState, Inspector, Option<FieldPath>, Vec<InspectorEdit>, bool);
+    type App = (
+        FormState,
+        Inspector,
+        Option<Pending<InspectorEdit>>,
+        Vec<InspectorEdit>,
+        bool,
+    );
     let mut h = harness(App::default(), |ui, (state, value, pending, edits, commit)| {
         if std::mem::take(commit) {
             egui_mineral::edit::commit_pending(ui.ctx());
@@ -1022,8 +1028,11 @@ fn form_reports_typed_text_pending_until_committed() {
     h.run();
     assert_eq!(
         h.state().value.2,
-        Some(Inspector::KEYS.name.into()),
-        "the draft is pending"
+        Some(Pending {
+            path: Inspector::KEYS.name.into(),
+            edit: Some(InspectorEdit::Name("ab".into())),
+        }),
+        "the draft is pending as the edit its commit would report"
     );
     h.state_mut().value.4 = true;
     h.run();
@@ -1545,4 +1554,40 @@ fn a_value_with_no_mineral_impls_is_a_pick_keyed_by_its_label_ids() {
         [LayoutEdit::Align(foreign::Align::End)],
         "the edit carries the value"
     );
+}
+
+#[derive(Default, egui_mineral::form::Form)]
+struct Spacing {
+    #[form(label = "Gap", range = 0.0..=50.0, commit_on_submit)]
+    gap: f64,
+    #[form(label = "Margin", range = 0.0..=50.0, commit_on_submit)]
+    margin: Option<u8>,
+}
+
+#[test]
+fn form_reports_typed_numbers_pending_as_typed_drafts() {
+    use egui_mineral::form::{Form, Pending};
+    use egui_mineral_fluent::inputs::FormExt;
+
+    let mut h = harness(
+        (Spacing::default(), None),
+        |ui, (value, pending): &mut (Spacing, Option<Pending<SpacingEdit>>)| {
+            *pending = Form::new("f", value).show_all(ui).pending;
+        },
+    );
+    h.run();
+    h.click("f-gap-field");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.event(Event::Text("12".into()));
+    h.run();
+    let edit = h.state().value.1.clone().and_then(|p| p.edit);
+    assert_eq!(edit, Some(SpacingEdit::Gap(12.0)));
+    assert_eq!(h.state().value.0.gap, 0.0, "not applied");
+
+    h.key_press(egui::Key::Enter);
+    h.click("f-margin-field");
+    h.event(Event::Text("7".into()));
+    h.run();
+    let edit = h.state().value.1.clone().and_then(|p| p.edit);
+    assert_eq!(edit, Some(SpacingEdit::Margin(Some(7))));
 }

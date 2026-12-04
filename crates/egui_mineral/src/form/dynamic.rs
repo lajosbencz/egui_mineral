@@ -143,6 +143,11 @@ impl Serialize for DynValue {
 }
 
 // Field value type stored in one `DynValue` variant.
+// Response, edited and the draft as a value of a field shown.
+fn shown<V: DynSlot>(out: super::ui::FieldOutcome<V>) -> (egui::Response, bool, Option<DynValue>) {
+    (out.response, out.edited, out.draft.map(DynSlot::wrap))
+}
+
 trait DynSlot: FieldInput {
     fn slot(value: &mut DynValue) -> Option<&mut Self>;
     fn slot_ref(value: &DynValue) -> Option<&Self>;
@@ -512,41 +517,47 @@ impl<K: DynWidgets> FormUi<'_, '_, K, DynForm<'_>> {
             DynInput::Text(c) => t
                 .text
                 .zip(DynSlot::slot(value))
-                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+                .map(|(r, v)| shown(pass.field(ui, &path, &c.spec, v, false, r))),
             DynInput::Check(c) => t
                 .check
                 .zip(DynSlot::slot(value))
-                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+                .map(|(r, v)| shown(pass.field(ui, &path, &c.spec, v, false, r))),
             DynInput::Switch(c) => t
                 .switch
                 .zip(DynSlot::slot(value))
-                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+                .map(|(r, v)| shown(pass.field(ui, &path, &c.spec, v, false, r))),
             DynInput::Number(c) => t
                 .number
                 .zip(DynSlot::slot(value))
-                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+                .map(|(r, v)| shown(pass.field(ui, &path, &c.spec, v, false, r))),
             DynInput::Slider(c) => t
                 .slider
                 .zip(DynSlot::slot(value))
-                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+                .map(|(r, v)| shown(pass.field(ui, &path, &c.spec, v, false, r))),
             DynInput::Date(c) => t
                 .date
                 .zip(DynSlot::slot(value))
-                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+                .map(|(r, v)| shown(pass.field(ui, &path, &c.spec, v, false, r))),
             DynInput::Pick(c) => t
                 .pick
                 .zip(DynSlot::slot(value))
-                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+                .map(|(r, v)| shown(pass.field(ui, &path, &c.spec, v, false, r))),
             DynInput::MultiPick(c) => t
                 .multi_pick
                 .zip(DynSlot::slot(value))
-                .map(|(r, v)| pass.field(ui, &path, &c.spec, v, false, r)),
+                .map(|(r, v)| shown(pass.field(ui, &path, &c.spec, v, false, r))),
         };
-        let shown = shown.map(|(response, edited)| {
+        let shown = shown.map(|(response, edited, draft)| {
             if edited && let Some(value) = self.value.values.0.get(key) {
-                self.edits.push(DynEdit {
+                self.edits.extend([DynEdit {
                     key: key.clone(),
                     value: value.clone(),
+                }]);
+            }
+            if let Some(value) = draft {
+                self.edits.pending = Some(DynEdit {
+                    key: key.clone(),
+                    value,
                 });
             }
             response

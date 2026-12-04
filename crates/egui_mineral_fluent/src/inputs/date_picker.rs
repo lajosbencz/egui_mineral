@@ -218,7 +218,7 @@ impl Composite for DatePicker<'_> {
             input = input.icon(i);
         }
         let out = ui.mineral(input.constrain(constraints));
-        let output = *out.output();
+        let output = out.output().clone();
         let visual = out.zones().visual;
         let response = out.into_response();
         let clicked = ctx

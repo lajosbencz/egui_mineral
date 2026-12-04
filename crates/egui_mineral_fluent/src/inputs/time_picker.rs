@@ -207,7 +207,7 @@ impl Composite for TimePicker<'_> {
             combo = combo.icon(i);
         }
         let out = ui.mineral(combo.constrain(constraints));
-        let output = *out.output();
+        let output = out.output().clone();
         let mut changed = false;
         if picked != *self.value {
             *self.value = picked;

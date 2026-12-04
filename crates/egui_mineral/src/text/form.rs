@@ -85,7 +85,7 @@ where
     let (salt, label, required, disabled) = (f.salt(), f.label(), f.required(), f.disabled());
     let (supporting, visible) = (f.supporting(), f.label_slot() != LabelSlot::External);
     let (masked, rows, commit) = (o.masked, o.rows, spec.commits_on_submit());
-    f.edit_or_blank(V::blank, |value| {
+    let (response, draft) = f.edit_or_blank(V::blank, |value| {
         let mut text = value.text();
         let mut tf = TextField::<K>::new(salt, label, &mut text)
             .label_visible(visible)
@@ -119,9 +119,18 @@ where
             .pending(r.output().pending)
             .blur(lost)
             .submit(r.output().submitted);
+        let draft = r.output().draft.clone().map(|t| {
+            let mut draft = value.clone();
+            draft.set_text(t);
+            draft
+        });
         value.set_text(text);
-        (r.into_response(), edit)
-    })
+        ((r.into_response(), draft), edit)
+    });
+    if let Some(draft) = draft {
+        f.pending_value(draft);
+    }
+    response
 }
 
 // Text field values: `String`, or `Option<String>` where empty text is `None`.

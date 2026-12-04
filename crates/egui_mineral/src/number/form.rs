@@ -1,4 +1,4 @@
-use super::{NumberChrome, NumberField};
+use super::{NumberChrome, NumberField, NumberFieldOutput};
 use crate::{
     form::{FieldCtx, FieldInput, FieldValue, Interaction, LabelSlot, kind},
     range::Numeric,
@@ -15,7 +15,7 @@ fn number<K: NumberChrome, N: Numeric + FieldValue>(
 ) -> egui::Response {
     let d = Dress::of::<K, N, N>(ui, f, props);
     let mixed = f.mixed();
-    f.edit(|n| {
+    let (response, out) = f.edit(|n| {
         if mixed {
             let mut blank = None;
             let r = d.show(ui, |salt, label, range| {
@@ -28,7 +28,11 @@ fn number<K: NumberChrome, N: Numeric + FieldValue>(
         } else {
             d.show(ui, |salt, label, range| NumberField::new(salt, label, range, n))
         }
-    })
+    });
+    if let Some(draft) = out.draft.filter(|_| out.pending) {
+        f.pending_value(N::from_f64(draft));
+    }
+    response
 }
 
 // Clearing the text binds `None`.
@@ -38,10 +42,14 @@ fn optional_number<K: NumberChrome, N: Numeric + FieldInput<Kind = kind::Number>
     props: &TextProps,
 ) -> egui::Response {
     let d = Dress::of::<K, N, Option<N>>(ui, f, props);
-    f.edit_or_blank(
+    let (response, out) = f.edit_or_blank(
         || None,
         |n| d.show(ui, |salt, label, range| NumberField::optional(salt, label, range, n)),
-    )
+    );
+    if out.pending {
+        f.pending_value(out.draft.map(N::from_f64));
+    }
+    response
 }
 
 macro_rules! number_widgets {
@@ -124,7 +132,7 @@ impl<'a> Dress<'a> {
         self,
         ui: &mut MineralUi<'_, K>,
         field: impl FnOnce(crate::semantic::KeyedSalt, &'a str, crate::range::RangeModel) -> NumberField<'v, K, N>,
-    ) -> (egui::Response, Interaction) {
+    ) -> ((egui::Response, NumberFieldOutput), Interaction) {
         let mut nf = field(self.salt, self.label, self.range)
             .label_visible(self.visible)
             .required(self.required)
@@ -153,7 +161,8 @@ impl<'a> Dress<'a> {
             nf = nf.scrub(rate);
         }
         let r = ui.mineral(nf);
-        let edit = Interaction::pick(r.response()).pending(r.output().pending);
-        (r.into_response(), edit)
+        let out = *r.output();
+        let edit = Interaction::pick(r.response()).pending(out.pending);
+        ((r.into_response(), out), edit)
     }
 }

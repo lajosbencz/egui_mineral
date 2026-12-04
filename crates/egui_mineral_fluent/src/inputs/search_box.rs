@@ -119,7 +119,7 @@ impl Composite for SearchBox<'_> {
         let bound = constraints.intersect(Constraints::loose(egui::vec2(sb::MAX_WIDTH, f32::INFINITY)));
         let out = ui.mineral(field.constrain(bound));
         LastRect(out.zones().visual).store(&ctx, base);
-        let o = *out.output();
+        let o = out.output().clone();
         let mut changed = out.changed() || escape;
         if o.trailing_clicked {
             self.value.clear();

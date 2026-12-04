@@ -107,7 +107,7 @@ pub struct TextField<'a, K: TextChrome> {
 }
 
 /// Events of [`TextField`], read from [`WidgetResponse::output`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TextFieldOutput {
     /// Trailing icon clicked; see [`TextField::trailing_icon`].
@@ -120,6 +120,8 @@ pub struct TextFieldOutput {
     pub edit: Option<EditEvent>,
     /// With [`TextField::commit_on_submit`]: typed text not yet written to the value.
     pub pending: bool,
+    /// `Some` exactly while [`Self::pending`], e.g. to preview it.
+    pub draft: Option<String>,
 }
 
 impl<'a, K: TextChrome> TextField<'a, K> {
@@ -721,6 +723,7 @@ impl<K: TextChrome> MineralWidget for TextField<'_, K> {
         let settled = session.end(&mut te, self.multiline(), self.value, buffer);
         (out.edit, out.submitted, out.blurred, out.pending) =
             (settled.edit, settled.submitted, settled.blurred, settled.pending);
+        out.draft = out.pending.then(|| buffer.draft().clone());
         let counter = self.counter(ui, buffer);
         let look = self.look(base, lines, field.width(), counter.as_deref());
         if look.support.is_some() {
