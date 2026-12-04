@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.1](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_mcp-v0.24.0...egui_mineral_mcp-v0.24.1) - 2026-12-04
+
+### Other
+
+- updated the following local packages: egui_mineral
+
 ## [0.24.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_mcp-v0.23.0...egui_mineral_mcp-v0.24.0) - 2026-12-03
 
 ### Other
