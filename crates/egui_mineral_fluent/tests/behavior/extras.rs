@@ -738,3 +738,42 @@ fn form_grid_takes_a_least_or_fixed_label_width_and_a_least_row_height() {
         );
     }
 }
+
+#[test]
+fn a_hidden_label_names_the_field_without_drawing_it() {
+    use egui_kittest::kittest::Queryable as _;
+    use egui_mineral::form::{Form, FormState};
+    use egui_mineral_fluent::inputs::FormExt;
+
+    #[derive(Default, Form)]
+    struct Find {
+        #[form(label = "Search")]
+        query: String,
+        #[form(label = "Limit")]
+        limit: String,
+    }
+
+    let mut h = harness(
+        (FormState::default(), Find::default()),
+        |ui, (state, value): &mut (FormState, Find)| {
+            Form::new("f", value).state(state).submit_control(false).show(ui, |f| {
+                f.within(FormGrid::new("g").stack_below(StackBelow::Never), |f| {
+                    f.hidden_label().show(Find::KEYS.query);
+                    f.show(Find::KEYS.limit);
+                });
+            });
+        },
+    );
+    h.run();
+    assert!(
+        h.query_by_role_and_label(egui::accesskit::Role::Label, "Search")
+            .is_none(),
+        "no drawn label"
+    );
+    assert_eq!(
+        h.tree().find_key("f-query-field").map(|n| n.name.clone()),
+        Some("Search".to_owned()),
+        "still the accessible name"
+    );
+    h.get_by_role_and_label(egui::accesskit::Role::Label, "Limit");
+}

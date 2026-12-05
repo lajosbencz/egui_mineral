@@ -817,3 +817,33 @@ fn form_grid_takes_a_least_or_fixed_label_width_and_a_least_row_height() {
         );
     }
 }
+
+#[test]
+fn a_hidden_label_names_the_field_without_drawing_it() {
+    use egui_mineral::form::{Form, FormState};
+    use egui_mineral_material::{extras::FormGrid, prelude::*};
+
+    #[derive(Default, Form)]
+    struct Find {
+        #[form(label = "Search")]
+        query: String,
+        #[form(label = "Limit")]
+        limit: String,
+    }
+
+    let (mut state, mut value) = (FormState::default(), Find::default());
+    let p = crate::support::render_on(WIDE, |ui| {
+        Form::new("f", &mut value)
+            .state(&mut state)
+            .submit_control(false)
+            .show(ui, |f| {
+                f.within(FormGrid::new("g"), |f| {
+                    f.hidden_label().show(Find::KEYS.query);
+                    f.show(Find::KEYS.limit);
+                });
+            });
+    });
+    assert!(p.painted("Search").is_none(), "no drawn label");
+    assert_eq!(p.node("f-query-field").name, "Search", "still the accessible name");
+    p.text("Limit");
+}

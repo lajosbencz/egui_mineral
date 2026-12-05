@@ -260,6 +260,77 @@ fn enter_presses_the_default_action_after_committing_the_draft() {
         h.run();
         h.state().value.4
     };
-    assert_eq!(run(false), None, "Enter submits only through a submit control by default");
+    assert_eq!(
+        run(false),
+        None,
+        "Enter submits only through a submit control by default"
+    );
     assert_eq!(run(true), Some(42), "the typed value is in when the dialog acts");
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Form)]
+struct Ramp {
+    #[form(list, sort_by = Stop::by_position)]
+    stops: Vec<Stop>,
+}
+
+impl Stop {
+    fn by_position(a: &Self, b: &Self) -> std::cmp::Ordering {
+        a.at.total_cmp(&b.at)
+    }
+}
+
+#[test]
+fn a_list_shows_in_another_order_than_stored_and_edits_hit_the_stored_item() {
+    thread_local! {
+        static ORDER: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+    }
+    // (remove the item shown first, edits)
+    type App = (FormState, Ramp, bool, Vec<RampEdit>);
+    let mut h = harness(
+        |ui, (state, value, remove_first, edits): &mut App| {
+            ORDER.with_borrow_mut(Vec::clear);
+            let remove = std::mem::take(remove_first);
+            let r = Form::new("r", value).state(state).show_with(ui, |f| {
+                f.list(Ramp::KEYS.stops, |f, item| {
+                    let first = ORDER.with_borrow_mut(|o| {
+                        o.push(item.index());
+                        o.len() == 1
+                    });
+                    item.move_to(0);
+                    if remove && first {
+                        item.remove();
+                    }
+                    f.custom(Stop::KEYS.at, |ui, _| {
+                        ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
+                    });
+                });
+            });
+            edits.extend(r.edits);
+        },
+        (
+            FormState::default(),
+            Ramp {
+                stops: vec![Stop { at: 0.8 }, Stop { at: 0.2 }, Stop { at: 0.5 }],
+            },
+            false,
+            Vec::new(),
+        ),
+    );
+    h.run();
+    assert_eq!(
+        ORDER.with_borrow(Clone::clone),
+        [1, 2, 0],
+        "shown by position, stored indices"
+    );
+    assert!(h.state().value.3.is_empty(), "no moves in a sorted list");
+
+    h.state_mut().value.2 = true;
+    h.run();
+    assert_eq!(
+        h.state().value.3,
+        [RampEdit::Stops(ListEdit::Removed { index: 1 })],
+        "the stored index of the item shown first"
+    );
+    assert_eq!(h.state().value.1.stops, [Stop { at: 0.8 }, Stop { at: 0.5 }]);
 }

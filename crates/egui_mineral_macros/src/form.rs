@@ -134,6 +134,7 @@ struct FieldAttrs {
     shape: Shape,
     show_if: Option<Expr>,
     item_key: Option<Expr>,
+    sort_by: Option<Expr>,
     enabled_if: Option<Expr>,
     section: Option<Expr>,
     // Kind options forwarded to `FieldSpec` methods: `masked` -> `.masked(true)`, `rows = 3` -> `.rows(3)`.
@@ -215,6 +216,7 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
         shape: Shape::Leaf,
         show_if: None,
         item_key: None,
+        sort_by: None,
         enabled_if: None,
         section: None,
         options: Vec::new(),
@@ -245,6 +247,7 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
                 "list" => out.shape = Shape::List,
                 "show_if" => out.show_if = Some(meta.value()?.parse()?),
                 "key" => out.item_key = Some(meta.value()?.parse()?),
+                "sort_by" => out.sort_by = Some(meta.value()?.parse()?),
                 "enabled_if" => out.enabled_if = Some(meta.value()?.parse()?),
                 "section" => out.section = Some(meta.value()?.parse()?),
                 _ => {
@@ -274,6 +277,9 @@ fn field_attrs(attrs: &[syn::Attribute], span: Span) -> syn::Result<FieldAttrs> 
     }
     if out.item_key.is_some() && out.shape != Shape::List {
         return Err(Error::new(span, "`key` keys the items of a `list` field"));
+    }
+    if out.sort_by.is_some() && out.shape != Shape::List {
+        return Err(Error::new(span, "`sort_by` orders the items of a `list` field"));
     }
     if out.shape != Shape::Leaf
         && (out.required
@@ -621,13 +627,14 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
                 .item_key
                 .as_ref()
                 .map(|k| quote_spanned!(k.span()=> .keyed(|#s| #form::item_salt((#k)(#s)))));
+            let sorted = a.sort_by.as_ref().map(|c| quote_spanned!(c.span()=> .sorted_by(#c)));
             composite(
                 out,
                 Key {
                     doc,
                     ident: ident.clone(),
                     ty: quote!(#form::ListKey<#ty, #item>),
-                    init: quote!(#form::ListKey::<#ty, #item>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident) #keyed .with_edit(#wrap)),
+                    init: quote!(#form::ListKey::<#ty, #item>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident) #keyed #sorted .with_edit(#wrap)),
                 },
                 (i, quote!(each), quote!(VisitList), quote!(visit_list), item),
                 composite_edit(cx, ident, &key, Composite::List(item)),

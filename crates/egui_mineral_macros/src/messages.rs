@@ -442,7 +442,9 @@ fn translation(
         };
         let found = translated.variables(id, scope.value(id, message)?);
         if let Some(unknown) = found.iter().find(|v| !args.iter().any(|a| a == *v)) {
-            return Err(scope.error(format!("`{id}` uses `${unknown}`, which the source message does not take")));
+            return Err(scope.error(format!(
+                "`{id}` uses `${unknown}`, which the source message does not take"
+            )));
         }
     }
     if let Some(stale) = translated.messages.keys().find(|id| !expected.contains_key(*id)) {

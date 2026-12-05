@@ -53,7 +53,8 @@ pub use edit::{ListEdit, OptionEdit};
 ///   (`kind = Stars`, `kind = my::Stars`); default the value type's [`FieldInput::Kind`]. `choices` with
 ///   `kind = Steps` steps through them as - value + instead of a pick.
 /// - `nested`: a nested `Form` value, or an `Option` of one ([`OptionalKey`], fields while present); `list`: a `Vec` of `Form` values, `key = path` (`fn(&Item) -> impl Hash + Debug`)
-///   keys its items ([`ListKey::keyed`]).
+///   keys its items ([`ListKey::keyed`]), `sort_by = path` (`fn(&Item, &Item) -> Ordering`) shows them in that order
+///   ([`ListKey::sorted_by`]).
 /// - `rename = "key"`, `skip`.
 /// - `show_if = expr`: `bool` expression over `self` (and `context`), e.g. `show_if = self.advanced`
 ///   ([`FieldKey::show_if`]); while `false` the field is neither shown nor checked. `enabled_if = expr`: `false`

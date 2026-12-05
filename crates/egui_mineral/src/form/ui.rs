@@ -264,6 +264,8 @@ pub fn show_field<K: FieldWidget<Kd, V>, Kd: FieldKind<V>, V: FieldValue>(
 pub struct ListItem {
     index: usize,
     len: usize,
+    // `ListKey::sorted_by`: no moves.
+    sorted: bool,
     op: Option<ListOp>,
     dragging: bool,
     dropped: bool,
@@ -276,7 +278,7 @@ enum ListOp {
 }
 
 impl ListItem {
-    /// Index of the item this pass.
+    /// Stored index of the item this pass, also in a [sorted](ListKey::sorted_by) list.
     pub fn index(&self) -> usize {
         self.index
     }
@@ -291,21 +293,24 @@ impl ListItem {
         self.op = Some(ListOp::Remove);
     }
 
-    /// Moves the item to `index` (clamped to the list) after the loop; the last request of an item wins.
+    /// Moves the item to `index` (clamped to the list) after the loop; the last request of an item wins. Nothing in
+    /// a [sorted](ListKey::sorted_by) list.
     pub fn move_to(&mut self, index: usize) {
-        self.op = Some(ListOp::Move(index.min(self.len.saturating_sub(1))));
+        if !self.sorted {
+            self.op = Some(ListOp::Move(index.min(self.len.saturating_sub(1))));
+        }
     }
 
     /// Makes `handle` (sensing drags) this item's drag handle: while it is dragged the list shows where the item
     /// lands, and a release there moves it ([`FormEdit::Moved`]).
     pub fn drag_handle(&mut self, handle: &egui::Response) {
-        self.dragging |= handle.dragged();
-        self.dropped |= handle.drag_stopped();
+        self.dragging |= handle.dragged() && !self.sorted;
+        self.dropped |= handle.drag_stopped() && !self.sorted;
     }
 
     /// Places the kit item controls `controls` enables here: drag handle ([`ListControls::drag`]), move up and down
     /// ([`ListControls::reorder`]), remove ([`ListControls::remove`]); for item layouts of the app's own inside
-    /// [`FormUi::list`].
+    /// [`FormUi::list`]. A [sorted](ListKey::sorted_by) list places no drag handle or moves.
     pub fn controls<K: FormKitControls, U: FormModel, A>(
         &mut self,
         f: &mut FormUi<'_, '_, K, U>,
@@ -313,13 +318,13 @@ impl ListItem {
     ) {
         let i18n = f.ui.i18n();
         let looks = controls.looks.resolve(i18n, controls.add.as_ref().map(|(l, _)| l));
-        if controls.drag {
+        if controls.drag && !self.sorted {
             let r = f.list_control("drag", looks.control(ListAction::Drag));
             let r =
                 f.ui.interact(r.rect, r.id.with("mineral::list_drag"), egui::Sense::click_and_drag());
             self.drag_handle(&r.on_hover_cursor(egui::CursorIcon::Grab));
         }
-        if controls.reorder {
+        if controls.reorder && !self.sorted {
             // Edge moves grey out instead of leaving, so every row keeps its cells.
             let first = self.index == 0;
             if f.list_control("move-up", looks.control(ListAction::MoveUp).enabled(!first))
@@ -1653,12 +1658,16 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
         let len = items.len();
         let mut ops = Vec::new();
         let mut drag = None;
-        let mut rows = Vec::with_capacity(len);
-        for (index, value) in items.iter_mut().enumerate() {
+        let mut rows = vec![egui::Rect::NOTHING; len];
+        for index in key.display_order(items) {
+            let Some(value) = items.get_mut(index) else {
+                continue;
+            };
             let prefix = Some(key.item_under(&path, index, value));
             let mut item = ListItem {
                 index,
                 len,
+                sorted: key.is_sorted(),
                 op: None,
                 dragging: false,
                 dropped: false,
@@ -1683,7 +1692,9 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
                 p.end_row(&mut self.ui);
             }
             let row = self.pass.placed_rect.take();
-            rows.push(row.unwrap_or(egui::Rect::NOTHING));
+            if let (Some(slot), Some(r)) = (rows.get_mut(index), row) {
+                *slot = r;
+            }
             self.pass.placed_rect = match (outer, row) {
                 (Some(o), Some(r)) => Some(o.union(r)),
                 (o, r) => o.or(r),
@@ -1705,7 +1716,8 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
                 }
             }
         }
-        // Later items first, so earlier indices stay valid.
+        // Later items first, so earlier indices stay valid; a sorted list collects them in display order.
+        ops.sort_by_key(|(i, _)| *i);
         for (index, op) in ops.into_iter().rev() {
             let edit = match op {
                 ListOp::Remove if index < items.len() => {

@@ -108,6 +108,7 @@ pub struct ListKey<T: FormModel, U: FormModel> {
     provide: fn(&T::Context) -> &U::Context,
     visible: Option<Computed<T, bool>>,
     key: Option<fn(&U) -> Salt>,
+    order: Option<fn(&U, &U) -> std::cmp::Ordering>,
     edit: Option<fn(ListEdit<U>) -> T::Edit>,
 }
 
@@ -356,8 +357,35 @@ impl<T: FormModel, U: FormModel> ListKey<T, U> {
             provide: <T::Context as Provide<U::Context>>::provide,
             visible: None,
             key: None,
+            order: None,
             edit: None,
         }
+    }
+
+    /// Shows the items in `cmp` order instead of stored order, e.g. gradient stops by position or a table by the
+    /// column it sorts on (keys are values: pick one per column). Edits, [`ListEdit`] indices and item paths stay
+    /// in stored order; items cannot be moved, since their place follows from `cmp`.
+    #[must_use]
+    pub const fn sorted_by(mut self, cmp: fn(&U, &U) -> std::cmp::Ordering) -> Self {
+        self.order = Some(cmp);
+        self
+    }
+
+    /// Stored indices of `items` in display order: [`Self::sorted_by`], stable, else stored order.
+    pub fn display_order(self, items: &[U]) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        if let Some(cmp) = self.order {
+            order.sort_by(|a, b| match (items.get(*a), items.get(*b)) {
+                (Some(a), Some(b)) => cmp(a, b),
+                _ => std::cmp::Ordering::Equal,
+            });
+        }
+        order
+    }
+
+    /// [`Self::sorted_by`] is set: items keep their places.
+    pub const fn is_sorted(self) -> bool {
+        self.order.is_some()
     }
 
     /// Typed edit of `T` wrapping a change of the list.

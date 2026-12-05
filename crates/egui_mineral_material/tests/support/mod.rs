@@ -367,12 +367,14 @@ impl Pass {
     }
 
     pub(crate) fn text(&self, text: &str) -> Rect {
-        self.shapes()
-            .find_map(|s| match s {
-                Shape::Text(t) if t.galley.text() == text => Some(t.galley.rect.translate(t.pos.to_vec2())),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("{text} painted"))
+        self.painted(text).unwrap_or_else(|| panic!("{text} painted"))
+    }
+
+    pub(crate) fn painted(&self, text: &str) -> Option<Rect> {
+        self.shapes().find_map(|s| match s {
+            Shape::Text(t) if t.galley.text() == text => Some(t.galley.rect.translate(t.pos.to_vec2())),
+            _ => None,
+        })
     }
 
     pub(crate) fn node(&self, key: &str) -> &SemanticNode {
