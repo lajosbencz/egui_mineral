@@ -168,6 +168,12 @@ impl<T: FormModel, V: FieldValue, Kd: FieldKind<V>> FieldKey<T, V, Kd> {
         self.spec
             .map_or_else(|| FieldSpec::new(self.name), |spec| spec.get(value, context))
     }
+
+    /// Brings the field of `value` within its spec ([`FieldKind::conform`]); returns whether it changed.
+    pub fn conform(self, value: &mut T, context: &T::Context) -> bool {
+        let spec = self.spec(value, context);
+        Kd::conform(self.get_mut(value), spec.options())
+    }
 }
 
 impl<T: FormModel, U: FormModel> NestedKey<T, U> {
@@ -553,7 +559,8 @@ impl FieldPath {
         Self::root(name)
     }
 
-    fn under(prefix: Option<&Self>, name: &str) -> Self {
+    /// Field `name` of the value at `prefix`, a root field when `None`.
+    pub fn under(prefix: Option<&Self>, name: &str) -> Self {
         prefix.map_or_else(|| Self::root(name), |p| p.then_named(name))
     }
 
@@ -695,6 +702,24 @@ pub trait FormModel: Sized {
     /// app replays the form's typed edits of a draft on its own model and keeps the inverses for undo.
     fn apply(&mut self, edit: Self::Edit) -> Option<Self::Edit>;
 
+    /// Path of the field `edit` sets, as the form reports it with the edit: the edited field, the list or
+    /// optional value itself for a change of it, the field inside for an edit of an item, nested value or variant.
+    /// Keyed list items take their path from their key in `self`, the value the edit applies to (item edits keep
+    /// their index, so before or after applying). For undo labels, change logs and per-field marks.
+    fn edit_path(&self, edit: &Self::Edit) -> FieldPath {
+        self.edit_path_under(edit, None)
+    }
+
+    /// [`Self::edit_path`] of this value at `prefix`, the root when `None`; `#[derive(Form)]` generates it.
+    fn edit_path_under(&self, edit: &Self::Edit, prefix: Option<&FieldPath>) -> FieldPath;
+
+    /// Brings every field, of nested values and list items too, within its spec ([`FieldKind::conform`]): numbers
+    /// into their ranges and onto their grids, for values loaded from files or an API. Returns the edits it made,
+    /// as the form reports them. Hidden fields conform too. `#[derive(Form)]` generates it; default none.
+    fn conform(&mut self, _context: &Self::Context) -> Vec<Self::Edit> {
+        Vec::new()
+    }
+
     /// [`Self::validate`] outside a form: on load, in tests, server side.
     fn report(&self, locale: &dyn LocaleFormat) -> Report
     where
@@ -720,6 +745,11 @@ impl FormModel for () {
 
     fn apply(&mut self, (): ()) -> Option<()> {
         None
+    }
+
+    // No fields: the value's own path.
+    fn edit_path_under(&self, (): &(), prefix: Option<&FieldPath>) -> FieldPath {
+        prefix.cloned().unwrap_or_else(|| FieldPath::named(""))
     }
 }
 

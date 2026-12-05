@@ -94,6 +94,12 @@ pub trait FieldKind<V: ?Sized> {
     {
         after == before
     }
+
+    /// Brings `value` within `options` for values that did not come through a widget (loaded files, an API), e.g.
+    /// a number into its range and onto its grid; returns whether it changed. Default: unchanged.
+    fn conform(_value: &mut V, _options: &Self::Options) -> bool {
+        false
+    }
 }
 
 /// Widget kinds of the core value types.
@@ -485,12 +491,35 @@ impl FieldInput for Date {
     type Kind = kind::Date;
 }
 
+// Snapped into the range of `options`; NaN stays, it has no place on the grid.
+fn conform_number<N: Numeric>(value: &mut N, options: &NumberOptions) -> bool {
+    let v = value.to_f64();
+    if v.is_nan() {
+        return false;
+    }
+    let snapped = options.range_for::<N>().snap(v);
+    #[expect(clippy::float_cmp, reason = "unchanged means bit for bit")]
+    if snapped == v {
+        return false;
+    }
+    *value = N::from_f64(snapped);
+    true
+}
+
 impl<N: Numeric> FieldKind<N> for kind::Number {
     type Options = NumberOptions;
+
+    fn conform(value: &mut N, options: &NumberOptions) -> bool {
+        conform_number(value, options)
+    }
 }
 
 impl<N: Numeric> FieldKind<N> for kind::Slider {
     type Options = NumberOptions;
+
+    fn conform(value: &mut N, options: &NumberOptions) -> bool {
+        conform_number(value, options)
+    }
 }
 
 impl<N: Numeric> FieldKind<Option<N>> for kind::Number {
@@ -498,6 +527,10 @@ impl<N: Numeric> FieldKind<Option<N>> for kind::Number {
 
     fn is_blank(value: &Option<N>) -> bool {
         value.is_none()
+    }
+
+    fn conform(value: &mut Option<N>, options: &NumberOptions) -> bool {
+        value.as_mut().is_some_and(|v| conform_number(v, options))
     }
 }
 

@@ -825,6 +825,10 @@ impl FormModel for Manual {
         Some(ManualEdit::Name(std::mem::replace(&mut self.name, name)))
     }
 
+    fn edit_path_under(&self, ManualEdit::Name(_): &ManualEdit, prefix: Option<&FieldPath>) -> FieldPath {
+        FieldPath::under(prefix, "name")
+    }
+
     fn validate(&self, v: &mut Validation<'_, Self>) {
         v.field(Self::NAME).required();
     }

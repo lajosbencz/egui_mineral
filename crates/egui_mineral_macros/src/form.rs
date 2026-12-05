@@ -359,12 +359,28 @@ struct Out {
     edits: Vec<EditArm>,
 }
 
-// Variant of the generated `<Type>Edit` and its `FormModel::apply` match arm.
+// Variant of the generated `<Type>Edit`, its `FormModel::apply` and `FormModel::edit_path_under` match arms.
 struct EditArm {
     doc: String,
     variant: Ident,
     payload: Option<TokenStream2>,
     apply: TokenStream2,
+    path: TokenStream2,
+    // `FormModel::conform` statement pushing its edits to `conformed()`.
+    conform: TokenStream2,
+}
+
+// `edit_path_under`'s prefix parameter.
+fn prefix_ident() -> Ident {
+    Ident::new("prefix", Span::mixed_site())
+}
+
+// `FormModel::conform`'s context parameter and the edits it returns.
+fn conform_idents() -> (Ident, Ident) {
+    (
+        Ident::new("context", Span::mixed_site()),
+        Ident::new("conformed", Span::mixed_site()),
+    )
 }
 
 struct Ctx<'a> {
@@ -564,7 +580,6 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
     *index = index.saturating_add(1);
     let (edit, variant) = (&cx.edit, edit_variant(ident));
     let wrap = quote!(|#s| #edit::#variant(#s));
-    let e = Ident::new("e", Span::mixed_site());
     match a.shape {
         Shape::Leaf => {
             let action = leaf(out, cx, field, ident, &a, &key, i);
@@ -585,12 +600,7 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
                 quote!(visit_optional),
                 inner,
             ),
-            EditArm {
-                doc: format!("`{key}` set or cleared, or an edit inside it."),
-                apply: quote!(#edit::#variant(#e) => #e.apply(&mut self.#ident).map(#edit::#variant)),
-                variant,
-                payload: Some(quote!(#form::OptionEdit<#inner>)),
-            },
+            composite_edit(cx, ident, &key, Composite::Optional(inner)),
             cx,
         ),
         Shape::Nested => composite(
@@ -602,13 +612,7 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
                 init: quote!(#form::NestedKey::<#ty, #fty>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident).with_edit(#wrap)),
             },
             (i, quote!(nested), quote!(VisitNested), quote!(visit_nested), fty),
-            EditArm {
-                doc: format!("Edit inside `{key}`."),
-                apply: quote!(#edit::#variant(#e) =>
-                    #form::FormModel::apply(&mut self.#ident, #e).map(#edit::#variant)),
-                variant,
-                payload: Some(quote!(<#fty as #form::FormModel>::Edit)),
-            },
+            composite_edit(cx, ident, &key, Composite::Nested(fty)),
             cx,
         ),
         Shape::List => {
@@ -626,12 +630,7 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
                     init: quote!(#form::ListKey::<#ty, #item>::new(#key, #i, |#s| &#s.#ident, |#s| &mut #s.#ident) #keyed .with_edit(#wrap)),
                 },
                 (i, quote!(each), quote!(VisitList), quote!(visit_list), item),
-                EditArm {
-                    doc: format!("Change of list `{key}` or of one of its items."),
-                    apply: quote!(#edit::#variant(#e) => #e.apply(&mut self.#ident).map(#edit::#variant)),
-                    variant,
-                    payload: Some(quote!(#form::ListEdit<#item>)),
-                },
+                composite_edit(cx, ident, &key, Composite::List(item)),
                 cx,
             );
         }
@@ -641,10 +640,105 @@ fn field(out: &mut Out, cx: &Ctx<'_>, field: &syn::Field, index: &mut usize) -> 
     Ok(())
 }
 
+// `<Type>Edit` variant of a nested, optional or list field.
+#[derive(Clone, Copy)]
+enum Composite<'t> {
+    Optional(&'t Type),
+    Nested(&'t Type),
+    List(&'t Type),
+}
+
+fn composite_edit(cx: &Ctx<'_>, ident: &Ident, key: &str, shape: Composite<'_>) -> EditArm {
+    let (form, s, edit, variant) = (&cx.form, &cx.s, &cx.edit, edit_variant(ident));
+    let e = Ident::new("e", Span::mixed_site());
+    let (prefix, here) = (prefix_ident(), Ident::new("here", Span::mixed_site()));
+    let (cxt, conformed) = conform_idents();
+    match shape {
+        Composite::Optional(inner) => EditArm {
+            doc: format!("`{key}` set or cleared, or an edit inside it."),
+            apply: quote!(#edit::#variant(#e) => #e.apply(&mut self.#ident).map(#edit::#variant)),
+            path: quote!(#edit::#variant(#e) => {
+                let #here = #form::FieldPath::under(#prefix, #key);
+                match (#e, &self.#ident) {
+                    (#form::OptionEdit::Inner(#e), ::core::option::Option::Some(#s)) =>
+                        #form::FormModel::edit_path_under(#s, #e, ::core::option::Option::Some(&#here)),
+                    _ => #here,
+                }
+            }),
+            conform: quote!(if let ::core::option::Option::Some(#s) = &mut self.#ident {
+                #conformed.extend(
+                    #form::FormModel::conform(#s, Self::KEYS.#ident.context(#cxt))
+                        .into_iter()
+                        .map(|#e| #edit::#variant(#form::OptionEdit::Inner(#e))),
+                );
+            }),
+            variant,
+            payload: Some(quote!(#form::OptionEdit<#inner>)),
+        },
+        Composite::Nested(fty) => EditArm {
+            doc: format!("Edit inside `{key}`."),
+            apply: quote!(#edit::#variant(#e) =>
+                    #form::FormModel::apply(&mut self.#ident, #e).map(#edit::#variant)),
+            path: quote!(#edit::#variant(#e) => #form::FormModel::edit_path_under(
+                &self.#ident, #e, ::core::option::Option::Some(&#form::FieldPath::under(#prefix, #key)),
+            )),
+            conform: quote!(#conformed.extend(
+                    #form::FormModel::conform(&mut self.#ident, Self::KEYS.#ident.context(#cxt))
+                        .into_iter()
+                        .map(#edit::#variant),
+                );),
+            variant,
+            payload: Some(quote!(<#fty as #form::FormModel>::Edit)),
+        },
+        Composite::List(item) => EditArm {
+            doc: format!("Change of list `{key}` or of one of its items."),
+            apply: quote!(#edit::#variant(#e) => #e.apply(&mut self.#ident).map(#edit::#variant)),
+            path: quote!(#edit::#variant(#e) => {
+                let #here = #form::FieldPath::under(#prefix, #key);
+                match #e {
+                    #form::ListEdit::Item { index, edit } => match self.#ident.get(*index) {
+                        ::core::option::Option::Some(#s) => #form::FormModel::edit_path_under(
+                            #s,
+                            edit,
+                            ::core::option::Option::Some(&Self::KEYS.#ident.item_under(&#here, *index, #s)),
+                        ),
+                        ::core::option::Option::None => #here,
+                    },
+                    _ => #here,
+                }
+            }),
+            conform: quote!(for (index, #s) in self.#ident.iter_mut().enumerate() {
+                #conformed.extend(
+                    #form::FormModel::conform(#s, Self::KEYS.#ident.context(#cxt))
+                        .into_iter()
+                        .map(|edit| #edit::#variant(#form::ListEdit::Item { index, edit })),
+                );
+            }),
+            variant,
+            payload: Some(quote!(#form::ListEdit<#item>)),
+        },
+    }
+}
+
 // Edit variant of a leaf field: its new value, a unit for an `Action`.
 fn leaf_edit(cx: &Ctx<'_>, ident: &Ident, fty: &Type, key: &str, action: bool) -> EditArm {
     let (edit, variant) = (&cx.edit, edit_variant(ident));
     let e = Ident::new("e", Span::mixed_site());
+    let (form, prefix) = (&cx.form, prefix_ident());
+    let path = quote!(#form::FieldPath::under(#prefix, #key));
+    let path = if action {
+        quote!(#edit::#variant => #path)
+    } else {
+        quote!(#edit::#variant(_) => #path)
+    };
+    let (cxt, out) = conform_idents();
+    let conform = if action {
+        quote!()
+    } else {
+        quote!(if Self::KEYS.#ident.conform(self, #cxt) {
+            #out.extend(Self::KEYS.#ident.edit(::core::clone::Clone::clone(&self.#ident)));
+        })
+    };
     let apply = if action {
         quote!(#edit::#variant => ::core::option::Option::None)
     } else {
@@ -657,6 +751,8 @@ fn leaf_edit(cx: &Ctx<'_>, ident: &Ident, fty: &Type, key: &str, action: bool) -
         payload: (!action).then(|| quote!(#fty)),
         variant,
         apply,
+        path,
+        conform,
     }
 }
 
@@ -857,6 +953,18 @@ impl Shared<'_> {
         });
         let marker_arm = (!generics.params.is_empty()).then(|| quote!(#edit_ty::__Marker(never, _) => match never {},));
         let applies = edits.iter().map(|e| &e.apply);
+        let paths = edits.iter().map(|e| &e.path);
+        let prefix = prefix_ident();
+        let conforms = edits.iter().map(|e| &e.conform);
+        let (cxt, out) = conform_idents();
+        let marker_path =
+            (!generics.params.is_empty()).then(|| quote!(#edit_ty::__Marker(never, _) => match *never {},));
+        // No fields: `<Type>Edit` is uninhabited.
+        let path_body = if edits.is_empty() && generics.params.is_empty() {
+            quote!(let _ = #prefix; match *edit {})
+        } else {
+            quote!(match edit { #(#paths,)* #marker_path })
+        };
         let context = self.attrs.context.as_ref().map_or_else(|| quote!(()), |t| quote!(#t));
         let type_checks = self
             .attrs
@@ -889,6 +997,21 @@ impl Shared<'_> {
                         #(#applies,)*
                         #marker_arm
                     }
+                }
+
+                fn edit_path_under(
+                    &self,
+                    edit: &Self::Edit,
+                    #prefix: ::core::option::Option<&#form::FieldPath>,
+                ) -> #form::FieldPath {
+                    #path_body
+                }
+
+                #[allow(unused_mut, unused_variables)]
+                fn conform(&mut self, #cxt: &Self::Context) -> ::std::vec::Vec<Self::Edit> {
+                    let mut #out = ::std::vec::Vec::new();
+                    #(#conforms)*
+                    #out
                 }
 
             }
@@ -988,6 +1111,27 @@ fn expand_enum(
                 #[allow(unreachable_patterns)]
                 _ => ::core::option::Option::None,
             }),
+            conform: {
+                let (cxt, out) = conform_idents();
+                quote!(if let Self::#var(#s) = self {
+                    #out.extend(
+                        #form::FormModel::conform(#s, Self::KEYS.#ident.context(#cxt))
+                            .into_iter()
+                            .map(#edit_ty::#var),
+                    );
+                })
+            },
+            path: {
+                let (prefix, here) = (prefix_ident(), Ident::new("here", Span::mixed_site()));
+                quote!(#edit_ty::#var(#e) => {
+                    let #here = #form::FieldPath::under(#prefix, #key);
+                    match self {
+                        Self::#var(#s) => #form::FormModel::edit_path_under(#s, #e, ::core::option::Option::Some(&#here)),
+                        #[allow(unreachable_patterns)]
+                        _ => #here,
+                    }
+                })
+            },
             payload: Some(quote!(<#payload as #form::FormModel>::Edit)),
         });
         bodies.push(quote!(#form::VisitVariant::visit_variant(#f, Self::KEYS.#ident);));

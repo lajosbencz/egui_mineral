@@ -1207,6 +1207,7 @@ impl Gen<'_> {
             }
             "Divider" => quote!(#f.divider();),
             "InlineLabel" => quote!(#f.inline_label();),
+            "HiddenLabel" => quote!(#f.hidden_label();),
             "Submit" => quote!(#f.submit();),
             "FormError" => quote!(#f.form_error();),
             _ => return Ok(None),

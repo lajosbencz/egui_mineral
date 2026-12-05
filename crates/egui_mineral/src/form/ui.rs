@@ -1026,6 +1026,8 @@ pub(super) struct Pass<'a, K> {
     pub(super) external: bool,
     // `FormUi::inline_label` for the next field.
     pub(super) inline_next: bool,
+    // `FormUi::hidden_label` for the next field.
+    pub(super) hidden_next: bool,
 }
 
 // Form options the submit control and error read.
@@ -1064,6 +1066,7 @@ impl<'a, K> Pass<'a, K> {
             pending: None,
             external: false,
             inline_next: false,
+            hidden_next: false,
         }
     }
 
@@ -1104,6 +1107,7 @@ impl<'a, K> Pass<'a, K> {
             pending: self.pending.take(),
             external: self.external,
             inline_next: false,
+            hidden_next: false,
         }
     }
 
@@ -1198,6 +1202,7 @@ impl<'a, K> Pass<'a, K> {
         render: impl FnOnce(&mut MineralUi<'_, K>, &mut FieldCtx<'_, V, Kd>) -> egui::Response,
     ) -> FieldOutcome<V> {
         let inline = inline || std::mem::take(&mut self.inline_next);
+        let hidden = std::mem::take(&mut self.hidden_next);
         let i18n = ui.i18n();
         let label = spec.label().text(i18n);
         if self.filter.as_mut().is_some_and(|keep| !keep(&label)) {
@@ -1236,15 +1241,17 @@ impl<'a, K> Pass<'a, K> {
             submit: false,
             pending: false,
             draft: None,
-            slot: slot_of(self.external, inline, LabelSlot::Own),
+            slot: slot_of(self.external || hidden, inline && !hidden, LabelSlot::Own),
             group_disabled: self.disabled,
         };
+        // A hidden label takes no label column or table heading, as an inline one.
         let row = FormRow::Field {
             label: &label,
             required,
-            inline,
+            inline: inline || hidden,
         };
-        let (disabled, external) = (self.disabled, self.external);
+        let (disabled, external) = (self.disabled, self.external || hidden);
+        let inline = inline && !hidden;
         let response = match self.placement.as_deref_mut() {
             Some(p) => p.place(
                 ui,
@@ -2070,6 +2077,14 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
     /// [`Self::labelled`].
     pub fn inline_label(&mut self) -> &mut Self {
         self.pass.inline_next = true;
+        self
+    }
+
+    /// Draws no label for the next field and keeps it as the field's accessible name, e.g. for a search box, a
+    /// unit after a number or a field under a heading that names it: no label column or
+    /// [`Table`](super::Table) heading, [`LabelSlot::External`] for the widget.
+    pub fn hidden_label(&mut self) -> &mut Self {
+        self.pass.hidden_next = true;
         self
     }
 

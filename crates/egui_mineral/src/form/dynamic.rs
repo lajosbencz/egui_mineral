@@ -412,6 +412,10 @@ impl FormModel for DynForm<'_> {
         })
     }
 
+    fn edit_path_under(&self, edit: &DynEdit, prefix: Option<&FieldPath>) -> FieldPath {
+        FieldPath::under(prefix, &edit.key)
+    }
+
     fn validate(&self, v: &mut Validation<'_, Self>) {
         for f in &self.schema.fields {
             let Some(value) = self.values.0.get(&f.key) else {

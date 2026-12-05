@@ -80,7 +80,7 @@
 //! - `Row`, `Column` (prop `gap`, default [`FormKit::spacing`]), `Row(label)` under a [`FormUi::labelled`] label,
 //!   `Buttons` (a [`Row`] aligned to the end), `Table` (props `headings: [..]`, `columns: n`, `.heading(column, label)`; headings default to the first row's field labels), `Spacer`, `Section(title)` (a heading; with children, [`FormUi::section_with`]),
 //!   `Text(text)`, `Note(text)` ([`FormUi::text`]), `Divider`, `Submit`, `FormError`, `InlineLabel`
-//!   ([`FormUi::inline_label`]); `Filtered(keep) { .. }` ([`FormUi::filtered`]), `Enabled(cond) { .. }`
+//!   ([`FormUi::inline_label`]), `HiddenLabel` ([`FormUi::hidden_label`]); `Filtered(keep) { .. }` ([`FormUi::filtered`]), `Enabled(cond) { .. }`
 //!   ([`FormUi::enabled`]); `ListAdd(p.list, label) { make: expr }` ([`FormUi::list_add`], `make` defaulting to
 //!   `Default::default`).
 //! - `Name(args..) { props, children }`: `Name::new(salt, args..)` with props as builder calls, a [`Container`]
@@ -109,6 +109,8 @@
 //! [`Form`](struct@Form), [`FormState`], validators and kit [`FieldWidget`]s. A kit lists the kinds it renders in
 //! [`DynWidgets::WIDGETS`]; [`DynSchema::unsupported`] finds the fields it cannot show.
 
+#[cfg(test)]
+mod capabilities;
 mod dynamic;
 mod label_grid;
 mod placement;
