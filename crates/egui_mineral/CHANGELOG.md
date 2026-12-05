@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral-v0.26.0...egui_mineral-v0.27.0) - 2026-12-05
+
+Changed: `form`. Everything else is unchanged.
+
+### Added
+
+- *(form)* lists shown in another order than stored, edits at stored indices
+  New API: ListKey::{sorted_by, display_order, is_sorted}, #[form(list, sort_by = ..)]; kit tests for FormUi::hidden_label.
+- *(form)* submit on Enter without a submit control; messages! checks listed translations at compile time
+  New API: Form::submit_on_enter, messages!(.., locales = [..]) with msg::TRANSLATIONS.
+- *(form)* [**breaking**] hidden labels, the field path of a typed edit and conforming values without a form
+  New API: FormUi::hidden_label (view! HiddenLabel), FormModel::{edit_path, edit_path_under, conform}, FieldPath::under, FieldKey::conform, FieldKind::conform (numbers clamp and snap to their range).
+  - Migration: FormModel::edit_path_under is required. Migration: derived models get it; hand-written FormModel impls return FieldPath::under(prefix, "<field>") for each edit.
+
 ## [0.26.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral-v0.25.0...egui_mineral-v0.26.0) - 2026-12-04
 
 Changed: `form`, `view`. Everything else is unchanged.
