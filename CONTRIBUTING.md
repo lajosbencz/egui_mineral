@@ -20,6 +20,8 @@ The tooling is the styleguide, CI runs all of it:
 |---|---|
 | [docs/rules.md](docs/rules.md) | Hard rules and their enforcement |
 | [docs/conventions.md](docs/conventions.md) | API shape, naming, components, i18n, keyboard, accessibility |
+| [docs/forms-capabilities.md](docs/forms-capabilities.md) | What forms cover, from reference toolkits; the start of new form work |
+| [docs/forms-cookbook.md](docs/forms-cookbook.md) | Form recipes by task, each pinned by a test |
 | [docs/testing.md](docs/testing.md) | What to test, harnesses, test rules |
 | [docs/agents.md](docs/agents.md) | Agent API, snapshot formats, MCP server |
 | [docs/workspace.md](docs/workspace.md) | Layers, crates |
