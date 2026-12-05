@@ -226,3 +226,40 @@ fn rules_declared_once_run_without_a_ui() {
         "specs read without a form"
     );
 }
+
+#[test]
+fn enter_presses_the_default_action_after_committing_the_draft() {
+    // (enter submits, Enter pressed this pass, submitted with the value)
+    type App = (FormState, Probe, bool, bool, Option<u32>);
+    let run = |on_enter: bool| {
+        let mut h = harness(
+            |ui, (state, value, on_enter, enter, submitted): &mut App| {
+                let enter = std::mem::take(enter);
+                let r = Form::new("p", value)
+                    .state(state)
+                    .submit_on_enter(*on_enter)
+                    .show_with(ui, |f| {
+                        f.custom(Probe::KEYS.qty, |ui, c| {
+                            c.edit(|v| {
+                                if enter {
+                                    *v = 42;
+                                }
+                                let r = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
+                                (r, Interaction::commit().submit(enter))
+                            })
+                        });
+                    });
+                if r.submitted {
+                    *submitted = Some(value.qty);
+                }
+            },
+            (FormState::default(), Probe::default(), on_enter, false, None),
+        );
+        h.run();
+        h.state_mut().value.3 = true;
+        h.run();
+        h.state().value.4
+    };
+    assert_eq!(run(false), None, "Enter submits only through a submit control by default");
+    assert_eq!(run(true), Some(42), "the typed value is in when the dialog acts");
+}

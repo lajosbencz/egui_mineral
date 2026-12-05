@@ -225,6 +225,7 @@ pub struct Form<'a, T: FormModel> {
     pending: bool,
     mixed: ui::Mixed<'a>,
     submit: bool,
+    submit_on_enter: bool,
 }
 
 impl<T: FormModel> std::fmt::Debug for Form<'_, T> {
@@ -255,6 +256,7 @@ impl<'a, T: FormModel> Form<'a, T> {
             pending: false,
             mixed: ui::Mixed::Fields(&[]),
             submit: true,
+            submit_on_enter: false,
         }
     }
 
@@ -282,6 +284,14 @@ impl<'a, T: FormModel> Form<'a, T> {
     /// ([`FormResponse::edits`]); the form error still shows. Default `true`.
     pub fn submit_control(mut self, submit: bool) -> Self {
         self.submit = submit;
+        self
+    }
+
+    /// `true` submits on Enter in a field (its typed text committed first) without a drawn submit control, e.g. a
+    /// dialog whose OK button lives outside the form presses it on [`FormResponse::submitted`]. Default `false`:
+    /// Enter submits only through [`FormUi::submit`].
+    pub fn submit_on_enter(mut self, submit_on_enter: bool) -> Self {
+        self.submit_on_enter = submit_on_enter;
         self
     }
 
@@ -370,8 +380,9 @@ impl<'a, T: FormModel> Form<'a, T> {
             let changed = !edits.is_empty();
             let mut report = if changed { self.report(locale.as_ref()) } else { start };
             state.sync(&report, &fields);
-            // Enter in a field submits only through a submit control.
-            let attempted = control == Some(true) || (submit && control.is_some()) || requested;
+            // Enter in a field submits through a submit control or `submit_on_enter`.
+            let enter = submit && (control.is_some() || self.submit_on_enter);
+            let attempted = control == Some(true) || enter || requested;
             if attempted {
                 // Edits through `FormUi::value_mut` reach the rules here.
                 if !changed {

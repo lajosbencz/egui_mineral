@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
-use fluent_syntax::ast::{Entry, Expression, InlineExpression, Message, Pattern, PatternElement};
+use fluent_syntax::ast::{Entry, Expression, InlineExpression, Message, Pattern, PatternElement, Resource};
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::{quote, quote_spanned};
 use syn::{
@@ -28,6 +28,8 @@ pub(crate) struct Input {
     inherit: Vec<syn::Path>,
     // Missing inherited messages fail the build.
     complete: bool,
+    // Translations checked against the source catalog.
+    locales: Vec<LitStr>,
 }
 
 impl Parse for Input {
@@ -66,6 +68,7 @@ impl Parse for Input {
             export: None,
             inherit: Vec::new(),
             complete: false,
+            locales: Vec::new(),
         };
         while !input.is_empty() {
             input.parse::<Token![,]>()?;
@@ -90,10 +93,17 @@ impl Parse for Input {
                         .collect();
                 }
                 "inherit" => parsed.inherit = vec![input.parse()?],
+                "locales" => {
+                    let list;
+                    syn::bracketed!(list in input);
+                    parsed.locales = syn::punctuated::Punctuated::<LitStr, Token![,]>::parse_terminated(&list)?
+                        .into_iter()
+                        .collect();
+                }
                 _ => {
                     return Err(Error::new(
                         key.span(),
-                        "expected `prefix`, `crate`, `export`, `inherit` or `complete`",
+                        "expected `prefix`, `crate`, `export`, `inherit`, `locales` or `complete`",
                     ));
                 }
             }
@@ -235,10 +245,11 @@ fn forward(input: &Input, inherit: &syn::Path) -> TokenStream2 {
     let export = input.export.iter();
     let all = &input.inherit;
     let complete = input.complete.then(|| quote!(, complete));
+    let locales = &input.locales;
     quote! {
         #inherit! {
             #(#groups)* #(#attrs)* #vis mod #module = #path #(, prefix = #prefix)* #(, crate = #root)*
-            #(, export = #export)*, inherit = [#(#all),*] #complete
+            #(, export = #export)*, inherit = [#(#all),*], locales = [#(#locales),*] #complete
         }
     }
 }
@@ -361,6 +372,91 @@ fn item_visibility(vis: &Visibility, at: Span) -> syn::Result<TokenStream2> {
     }
 }
 
+fn read(scope: &Scope<'_>) -> syn::Result<String> {
+    let manifest = std::env::var("CARGO_MANIFEST_DIR").map_err(|e| scope.error(format!("CARGO_MANIFEST_DIR: {e}")))?;
+    std::fs::read_to_string(PathBuf::from(manifest).join(scope.relative)).map_err(|e| scope.error(e))
+}
+
+fn parse<'s>(scope: &Scope<'_>, source: &'s str) -> syn::Result<Resource<&'s str>> {
+    fluent_syntax::parser::parse(source).map_err(|(_, errors)| {
+        let text = errors
+            .iter()
+            .map(|e| {
+                let line = source.get(..e.pos.start).map_or(0, |head| head.lines().count().max(1));
+                format!("line {line}: {e}")
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        scope.error(text)
+    })
+}
+
+fn catalog<'s>(scope: &Scope<'_>, resource: &'s Resource<&'s str>) -> syn::Result<Catalog<'s>> {
+    let mut catalog = Catalog {
+        messages: BTreeMap::new(),
+    };
+    for entry in &resource.body {
+        if let Entry::Message(message) = entry
+            && catalog.messages.insert(message.id.name, message).is_some()
+        {
+            return Err(scope.error(format!("`{}` is defined twice", message.id.name)));
+        }
+    }
+    Ok(catalog)
+}
+
+// A translation defines every source message (and inherited one under `complete`), no other, with the source's
+// arguments; its `Catalog` const.
+fn translation(
+    source: &Scope<'_>,
+    catalog: &Catalog<'_>,
+    inherited: &[&Inherited],
+    complete: bool,
+    path: &LitStr,
+) -> syn::Result<TokenStream2> {
+    let relative = path.value();
+    let scope = Scope {
+        at: path.span(),
+        relative: &relative,
+        i18n: source.i18n.clone(),
+        vis: source.vis.clone(),
+    };
+    let text = read(&scope)?;
+    let resource = parse(&scope, &text)?;
+    let translated = self::catalog(&scope, &resource)?;
+    let mut expected: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (id, message) in &catalog.messages {
+        let args = catalog.variables(id, source.value(id, message)?);
+        expected.insert(id, args.into_iter().map(str::to_owned).collect());
+    }
+    for Inherited { id, args } in inherited {
+        expected.entry(id.as_str()).or_insert_with(|| args.clone());
+    }
+    for (id, args) in &expected {
+        let Some((id, message)) = translated.messages.get_key_value(id) else {
+            let inherited_only = !catalog.messages.contains_key(id);
+            if inherited_only && !complete {
+                continue;
+            }
+            return Err(scope.error(format!("`{id}` is missing")));
+        };
+        let found = translated.variables(id, scope.value(id, message)?);
+        if let Some(unknown) = found.iter().find(|v| !args.iter().any(|a| a == *v)) {
+            return Err(scope.error(format!("`{id}` uses `${unknown}`, which the source message does not take")));
+        }
+    }
+    if let Some(stale) = translated.messages.keys().find(|id| !expected.contains_key(*id)) {
+        return Err(scope.error(format!("`{stale}` is not in `{}`", source.relative)));
+    }
+    let tag = scope.tag()?;
+    let i18n = &source.i18n;
+    Ok(quote_spanned! {scope.at=>
+        #i18n::__private::catalog(#tag, ::core::include_str!(
+            ::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/", #relative)
+        ))
+    })
+}
+
 pub(crate) fn expand(input: &Input) -> syn::Result<TokenStream2> {
     let at = input.path.span();
     let relative = input.path.value();
@@ -380,32 +476,23 @@ pub(crate) fn expand(input: &Input) -> syn::Result<TokenStream2> {
         i18n: quote_spanned!(at=> #root::i18n),
         vis: item_visibility(&input.vis, at)?,
     };
-    let manifest = std::env::var("CARGO_MANIFEST_DIR").map_err(|e| scope.error(format!("CARGO_MANIFEST_DIR: {e}")))?;
-    let source = std::fs::read_to_string(PathBuf::from(manifest).join(&relative)).map_err(|e| scope.error(e))?;
-    let resource = fluent_syntax::parser::parse(source.as_str()).map_err(|(_, errors)| {
-        let text = errors
-            .iter()
-            .map(|e| {
-                let line = source.get(..e.pos.start).map_or(0, |head| head.lines().count().max(1));
-                format!("line {line}: {e}")
-            })
-            .collect::<Vec<_>>()
-            .join("; ");
-        scope.error(text)
-    })?;
-
-    let mut catalog = Catalog {
-        messages: BTreeMap::new(),
-    };
-    for entry in &resource.body {
-        if let Entry::Message(message) = entry
-            && catalog.messages.insert(message.id.name, message).is_some()
-        {
-            return Err(scope.error(format!("`{}` is defined twice", message.id.name)));
-        }
-    }
+    let source = read(&scope)?;
+    let resource = parse(&scope, &source)?;
+    let catalog = self::catalog(&scope, &resource)?;
     let inherited: Vec<&Inherited> = input.groups.iter().flatten().collect();
     scope.check_inherited(&catalog, &inherited, input.complete)?;
+    let translations = input
+        .locales
+        .iter()
+        .map(|path| translation(&scope, &catalog, &inherited, input.complete, path))
+        .collect::<syn::Result<Vec<_>>>()?;
+    let translations = (!translations.is_empty()).then(|| {
+        let (vis, i18n, count) = (&scope.vis, &scope.i18n, translations.len());
+        quote! {
+            /// Translations of [`CATALOG`], checked against it at compile time, tagged by their file names.
+            #vis const TRANSLATIONS: [#i18n::Catalog; #count] = [#(#translations),*];
+        }
+    });
 
     let prefix = input.prefix.as_ref().map_or_else(String::new, LitStr::value);
     let mut items = Vec::new();
@@ -451,6 +538,7 @@ pub(crate) fn expand(input: &Input) -> syn::Result<TokenStream2> {
         #module_vis mod #module {
             #(#items)*
             #tail
+            #translations
         }
     })
 }

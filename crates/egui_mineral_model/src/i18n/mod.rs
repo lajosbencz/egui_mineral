@@ -89,8 +89,9 @@ pub use egui_mineral_macros::locale;
 ///   BCP 47 tag.
 ///
 /// A message id or argument the catalog lacks does not compile. The module takes attributes and a visibility
-/// (`pub(crate) mod msg = ..`); unless it is `pub`, rustc's `dead_code` lint reports every message no code uses. Translations in other locales are not read; a
-/// message they lack falls back to the source catalog at runtime.
+/// (`pub(crate) mod msg = ..`); unless it is `pub`, rustc's `dead_code` lint reports every message no code uses.
+/// Translations are read only when listed in `locales`; a message an unlisted one lacks falls back to the source
+/// catalog at runtime.
 ///
 /// Options, comma separated after the path:
 /// - `prefix = "mineral-"`: every id must start with the prefix, which the item names drop.
@@ -101,6 +102,9 @@ pub use egui_mineral_macros::locale;
 ///   shows the exporting crate's source text, registered with [`I18n::add_fallback`].
 /// - `complete`: with `inherit`, a missing inherited message fails the build.
 /// - `export = name`: also emits the macro `name` at the crate root for `inherit`.
+/// - `locales = ["locales/de-DE.ftl", ..]`: translations checked at compile time, each defining every source
+///   message (and inherited one under `complete`), no other, with no argument the source message lacks; emitted
+///   as `TRANSLATIONS`, an array of their [`Catalog`]s.
 ///
 /// ```
 /// use egui_mineral_model::i18n::{AsciiFormat, I18n};
@@ -116,6 +120,33 @@ pub use egui_mineral_macros::locale;
 /// ```compile_fail
 /// egui_mineral_model::i18n::messages!(mod msg = "tests/locales/en-US.ftl");
 /// let _ = msg::Greet { title: "Ann".into() };
+/// ```
+///
+/// Every listed locale is complete:
+///
+/// ```
+/// use egui_mineral_model::i18n::{AsciiFormat, I18n};
+///
+/// egui_mineral_model::i18n::messages!(mod msg = "tests/locales/en-US.ftl", locales = ["tests/locales/de-DE.ftl"]);
+///
+/// let catalogs = [msg::CATALOG, msg::TRANSLATIONS[0].clone()];
+/// let i18n = I18n::with_format(egui_mineral_model::i18n::locale!("de-DE"), AsciiFormat::default(), &catalogs)?;
+/// assert_eq!(i18n.tr(msg::HELLO), "Hallo");
+/// # Ok::<(), egui_mineral_model::i18n::I18nError>(())
+/// ```
+///
+/// A translation lacking a message, defining one the source lacks or using an argument it does not take fails:
+///
+/// ```compile_fail
+/// egui_mineral_model::i18n::messages!(mod msg = "tests/locales/en-US.ftl", locales = ["tests/locales/missing/de-DE.ftl"]);
+/// ```
+///
+/// ```compile_fail
+/// egui_mineral_model::i18n::messages!(mod msg = "tests/locales/en-US.ftl", locales = ["tests/locales/stale/de-DE.ftl"]);
+/// ```
+///
+/// ```compile_fail
+/// egui_mineral_model::i18n::messages!(mod msg = "tests/locales/en-US.ftl", locales = ["tests/locales/args/de-DE.ftl"]);
 /// ```
 pub use egui_mineral_macros::messages;
 
