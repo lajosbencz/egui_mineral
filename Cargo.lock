@@ -1603,7 +1603,7 @@ dependencies = [
 
 [[package]]
 name = "egui_mineral_eframe"
-version = "0.26.1"
+version = "0.27.0"
 dependencies = [
  "eframe",
  "egui_mineral",
@@ -1612,7 +1612,7 @@ dependencies = [
 
 [[package]]
 name = "egui_mineral_fluent"
-version = "0.26.1"
+version = "0.27.0"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -1636,7 +1636,7 @@ dependencies = [
 
 [[package]]
 name = "egui_mineral_material"
-version = "0.26.1"
+version = "0.27.0"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -1654,7 +1654,7 @@ dependencies = [
 
 [[package]]
 name = "egui_mineral_mcp"
-version = "0.26.1"
+version = "0.27.0"
 dependencies = [
  "axum",
  "egui",
