@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_fluent-v0.25.0...egui_mineral_fluent-v0.26.0) - 2026-12-04
+
+Changed: `form`. Everything else is unchanged.
+
+### Added
+
+- *(form)* least field row height as a kit default in FormSpacing, overridden per container
+  New API: FormSpacing::{min_row_height, with_min_row_height}, Column::min_row_height, Table::min_row_height; LabelGrid and kit FormGrid min_row_height default to the kit's.
+- *(form)* kit FormGrids take least or fixed label width and least row height
+  New API: layout::LabelWidth, Material and Fluent FormGrid::{min_label_width, label_width, min_row_height}.
+- *(form)* [**breaking**] kind::Steps steps through choices as - value + in every kit with number chrome
+  New API: form::kind::Steps (`#[form(choices = .., kind = Steps)]`), NumberField::parse, NumberPass::apply_text_with.
+  - Migration: a bare `kind = Steps` in #[derive(Form)] names the core kind.
+- *(form)* [**breaking**] pending drafts come back as the typed edit their commit would report
+  New API: FormResponse::pending: Option<Pending<T::Edit>> (path, edit), FieldCtx::pending_value, TextFieldOutput::draft, NumberFieldOutput::draft; DynForm drafts as DynEdit.
+  - Migration: FormResponse::pending is Option<Pending<T::Edit>> instead of Option<FieldPath>.
+  - Migration: TextFieldOutput is no longer Copy; NumberFieldOutput is no longer Eq.
+
 ## [0.25.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_fluent-v0.24.0...egui_mineral_fluent-v0.25.0) - 2026-12-04
 
 Changed: `form`. Everything else is unchanged.

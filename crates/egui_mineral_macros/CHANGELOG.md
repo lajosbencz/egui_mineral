@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_macros-v0.25.0...egui_mineral_macros-v0.26.0) - 2026-12-04
+
+Changed: `form`, `view`. Everything else is unchanged.
+
+### Added
+
+- *(form)* [**breaking**] kind::Steps steps through choices as - value + in every kit with number chrome
+  New API: form::kind::Steps (`#[form(choices = .., kind = Steps)]`), NumberField::parse, NumberPass::apply_text_with.
+  - Migration: a bare `kind = Steps` in #[derive(Form)] names the core kind.
+- *(form)* #[form(nested)] on Option<U>, with OptionEdit set and inner edits
+  New API: OptionalKey, OptionEdit::{Set, Inner, apply}, VisitOptional, Validation::optional, FormUi::{optional, set_optional}.
+
+### Other
+
+- *(view)* freeze the view! grammar and pin the expansion of its corpus
+  Additive grammar changes only; UPDATE_VIEW_SNAPSHOT=1 rewrites src/view_pin/expansion.txt on a deliberate change.
+
 ## [0.25.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_macros-v0.24.0...egui_mineral_macros-v0.25.0) - 2026-12-04
 
 Changed: `form`. Everything else is unchanged.
