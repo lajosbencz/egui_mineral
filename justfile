@@ -345,6 +345,11 @@ api-diff-one crate target base head="HEAD" release="false":
 # eframe's Linux windowing headers (CI runners: apt retries, the mirrors time out now and then)
 linux-deps:
     echo 'Acquire::Retries "5"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/80-retries >/dev/null
+    # Runner image ubuntu-26.04 20261207.23 ships no Ubuntu archive source.
+    . /etc/os-release; if [ "$ID" = ubuntu ] && ! grep -rqs 'ubuntu.com/ubuntu' /etc/apt/sources.list /etc/apt/sources.list.d/; then \
+        printf 'Types: deb\nURIs: http://archive.ubuntu.com/ubuntu/\nSuites: %s %s-updates %s-backports\nComponents: main universe restricted multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: http://security.ubuntu.com/ubuntu/\nSuites: %s-security\nComponents: main universe restricted multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
+            "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null; \
+    fi
     sudo apt-get update
     sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
 
