@@ -81,7 +81,8 @@ impl Cell {
         self
     }
 
-    /// Columns the child covers in a [`Table`], clamped to those left in its row; default 1.
+    /// Columns the child covers in a [`Table`], clamped to those left in its row; above 1 in a
+    /// [`LabelGrid`](super::LabelGrid), both columns. Default 1.
     pub const fn span(mut self, columns: usize) -> Self {
         self.span = columns;
         self

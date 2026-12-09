@@ -8,7 +8,9 @@ use crate::widget::{AsResponse, MineralUi};
 /// Two-column form [`Container`] for any [`FormKit`]: labels ([`FormKit::label`]) in a column as wide as the
 /// widest label, controls beside them; below [`Self::stack_below`] labels stack above their controls. Fields hide
 /// their own label ([`LabelSlot::External`]) and are named by the column's label; widgets with an
-/// [inline label](super::FieldWidget::inline_label) take the control column. Gaps default to [`FormKit::spacing`].
+/// [inline label](super::FieldWidget::inline_label) take the control column. A child with a
+/// [`Cell::span`] above 1 spans both columns from the row's start edge and shows its own label, e.g. a full-width
+/// check box. Gaps default to [`FormKit::spacing`].
 #[derive(Clone, Debug)]
 #[must_use = "show with FormUi::within or LabelGrid::begin"]
 pub struct LabelGrid {
@@ -264,9 +266,12 @@ impl<K: FormKit> Placement<K> for LabelRows {
         &mut self,
         ui: &mut MineralUi<'_, K>,
         row: FormRow<'_>,
-        _cell: Cell,
+        cell: Cell,
         render: PlaceRender<'_, K>,
     ) -> Response {
+        if cell.column_span() > 1 {
+            return self.full(ui, |ui| render(ui, LabelSlot::Own));
+        }
         self.lay(ui, row, render)
     }
 }

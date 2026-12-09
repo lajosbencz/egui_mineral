@@ -67,6 +67,27 @@ fn accessible_name_without_a_drawn_label() {
     );
 }
 
+#[test]
+fn a_label_grid_row_spanning_both_columns() {
+    let p = shown(|f| {
+        f.within(
+            LabelGrid::new("g").stack_below(crate::layout::StackBelow::Width(0.0)),
+            |f| {
+                f.custom(Probe::KEYS.qty, seen);
+                f.cell(Cell::new().span(2)).custom(Probe::KEYS.unit, seen);
+            },
+        );
+    });
+    assert_eq!(p[0].0, LabelSlot::External);
+    assert_eq!(p[1].0, LabelSlot::Own, "the spanning field draws its label: {p:?}");
+    // Panel margin 8.
+    assert!((p[1].1.left() - 8.0).abs() < 0.5, "it starts the row: {p:?}");
+    assert!(
+        p[0].1.left() > p[1].1.left() + 1.0,
+        "the other sits in the control column: {p:?}"
+    );
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Form)]
 struct Line {
     id: u32,

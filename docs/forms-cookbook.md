@@ -16,6 +16,19 @@ f.hidden_label().show(Find::KEYS.query);
 still get its label as its name. Test: `accessible_name_without_a_drawn_label`, kits
 `a_hidden_label_names_the_field_without_drawing_it`.
 
+## Span a row across a label grid
+
+A full-width check box starts at the row's edge and draws its own label, as Qt's `QFormLayout::addRow(widget)`.
+
+```rust,ignore
+f.within(LabelGrid::new("panel"), |f| {
+    f.show(Panel::KEYS.width);
+    f.cell(Cell::new().span(2)).show(Panel::KEYS.enabled);
+});
+```
+
+`view!`: `p.enabled { cell.span: 2 }`. Test: `a_label_grid_row_spanning_both_columns`.
+
 ## Label undo steps and log changes by field
 
 Every typed edit maps to the field it sets, the same path the form reports with it:

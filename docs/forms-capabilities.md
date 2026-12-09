@@ -37,6 +37,7 @@ visible label),
 | Rules | Cross-field and server errors | RHF `setError` | covered: `check = path`, `finish_submit` |
 | Rules | Focus the first invalid field | RHF `shouldFocusError`, `setFocus` | covered: `FormResponse::{first_invalid, field_id}` |
 | Labels | Label column, sections, tables | Qt property browser | covered: `LabelGrid`, kit `FormGrid`, `Table` |
+| Labels | Row spanning both label grid columns, e.g. a full-width check box | Qt `QFormLayout::addRow(widget)` | covered: `Cell::span(2)` in `LabelGrid` |
 | Labels | Accessible name without a drawn label | ARIA14 `aria-label` | covered: `FormUi::hidden_label` |
 | Labels | Visible label is the accessible name | WCAG 2.5.3 | covered: `labelled_by` |
 | Dialogs | Enter presses the default action, after committing the draft | WPF `IsDefault` | covered: `Form::submit_on_enter` |
