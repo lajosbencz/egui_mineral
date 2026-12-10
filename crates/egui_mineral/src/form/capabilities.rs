@@ -313,6 +313,48 @@ fn enter_presses_the_default_action_after_committing_the_draft() {
     assert_eq!(run(true), Some(42), "the typed value is in when the dialog acts");
 }
 
+#[test]
+fn focus_stays_with_an_item_a_sorted_list_moves() {
+    thread_local! {
+        // (stored index, widget id, top) of each stop shown.
+        static STOPS: RefCell<Vec<(usize, egui::Id, f32)>> = const { RefCell::new(Vec::new()) };
+    }
+    let mut h = harness(
+        |ui, (state, value): &mut (FormState, Ramp)| {
+            STOPS.with_borrow_mut(Vec::clear);
+            Form::new("r", value).state(state).show_with(ui, |f| {
+                f.list(Ramp::KEYS.stops, |f, item| {
+                    let index = item.index();
+                    f.custom(Stop::KEYS.at, |ui, ctx| {
+                        let id = ui.make_persistent_id(ctx.salt().key());
+                        let (rect, _) = ui.allocate_exact_size(egui::vec2(20.0, 10.0), egui::Sense::hover());
+                        let r = ui.interact(rect, id, egui::Sense::click());
+                        STOPS.with_borrow_mut(|s| s.push((index, r.id, r.rect.top())));
+                        r
+                    });
+                });
+            });
+        },
+        (
+            FormState::default(),
+            Ramp {
+                stops: vec![Stop { at: 0.2 }, Stop { at: 1.0 }, Stop { at: 0.5 }],
+            },
+        ),
+    );
+    h.run();
+    let of = |stored: usize| STOPS.with_borrow(|s| s.iter().find(|(i, ..)| *i == stored).copied().unwrap());
+    let (_, id, top) = of(1);
+    h.ctx.memory_mut(|m| m.request_focus(id));
+    h.run();
+    h.state_mut().value.1.stops[1].at = 0.0;
+    h.run();
+    let (_, moved, moved_top) = of(1);
+    assert!(moved_top < top, "stop 1 moved up the list");
+    assert_eq!(moved, id, "same widget");
+    assert_eq!(h.ctx.memory(egui::Memory::focused), Some(id), "focus followed it");
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Form)]
 struct Ramp {
     #[form(list, sort_by = Stop::by_position)]

@@ -28,7 +28,7 @@ visible label),
 | Binding | Runtime schemas | Qt variant managers | covered: `DynSchema`, `DynForm` |
 | Lists | Insert, remove, reorder, drag with a drop line | RHF `useFieldArray` | covered: `ListControls`, `ListItem` |
 | Lists | Item identity across re-sorts of the stored list | TanStack `getRowId` | covered: keyed lists |
-| Lists | Display order other than stored order, edits at storage indices | TanStack display index vs `row.index` | covered: `ListKey::sorted_by`, `#[form(list, sort_by = ..)]` |
+| Lists | Display order other than stored order, edits at storage indices, focus stays with a moved item | TanStack display index vs `row.index` | covered: `ListKey::sorted_by`, `#[form(list, sort_by = ..)]` |
 | Lists | Live displacement while dragging | Next, Sortable.js | out of scope: drop line plus one `Moved` edit |
 | History | Typed edits with their inverse | immer `inversePatches` | covered: `FormModel::apply` |
 | History | Field an edit sets, for undo labels, logs, dirty marks | immer patch `path`, Blender `path_from_id` | covered: `FormModel::edit_path`, `FieldId` |

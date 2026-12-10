@@ -82,7 +82,10 @@ stops: Vec<Stop>,
 
 Or per pass, e.g. the column a table header picked: `f.list(Ramp::KEYS.stops.sorted_by(by_color), ..)`. Edits
 and `ListItem::index` stay stored indices; moves are off. `ListKey::display_order(&items)` gives the order for the
-app's own drawing. Test: `a_list_shows_in_another_order_than_stored_and_edits_hit_the_stored_item`.
+app's own drawing. Focus and drafts stay with an item the sort moves, as the stored `Vec` keeps its order; an app
+that re-sorts the `Vec` itself keys the items instead (next recipe). Tests:
+`a_list_shows_in_another_order_than_stored_and_edits_hit_the_stored_item`,
+`focus_stays_with_an_item_a_sorted_list_moves`.
 
 ## Keep item state across re-sorts of the stored list
 
