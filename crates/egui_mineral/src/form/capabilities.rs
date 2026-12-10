@@ -89,6 +89,30 @@ fn a_label_grid_row_spanning_both_columns() {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Form)]
+struct Gain {
+    #[form(range = 0.0..=2.0, decimals = 1)]
+    level: f64,
+    #[form(range = 0.5..=2.0)]
+    floor: f32,
+    #[form(decimals = 1)]
+    free: f64,
+}
+
+#[test]
+fn conform_keeps_stored_digits_and_replaces_nan_in_a_range() {
+    let mut value = Gain {
+        level: 1.234_567,
+        floor: f32::NAN,
+        free: f64::NAN,
+    };
+    let edits = value.conform(&());
+    assert_eq!(value.level, 1.234_567, "digits beyond those shown stay");
+    assert_eq!(value.floor, 0.5, "the in-range value nearest 0");
+    assert!(value.free.is_nan(), "no range to conform to");
+    assert_eq!(edits, [GainEdit::Floor(0.5)]);
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Form)]
 struct Line {
     id: u32,
     qty: u32,

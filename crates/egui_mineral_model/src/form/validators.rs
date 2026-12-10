@@ -67,7 +67,7 @@ impl<K: Ord + Clone> Validator<Selection<K>> for MaxLength {
     }
 }
 
-/// Fails on numbers outside the optional bounds.
+/// Fails on numbers outside the optional bounds; NaN is outside any bound.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct NumberRange {
@@ -109,13 +109,15 @@ impl NumberRange {
 impl<N: Numeric> Validator<N> for NumberRange {
     fn validate(&self, value: &N, _locale: &dyn LocaleFormat) -> Result<(), ValidationError> {
         let n = value.to_f64();
+        let below = self.min.is_some_and(|a| n.is_nan() || n < a);
+        let above = self.max.is_some_and(|b| n.is_nan() || n > b);
         let err = match (self.min, self.max) {
-            (Some(a), Some(b)) if n < a || n > b => ValidationError::localized(msg::RangeBetween {
+            (Some(a), Some(b)) if below || above => ValidationError::localized(msg::RangeBetween {
                 min: a.into(),
                 max: b.into(),
             }),
-            (Some(a), None) if n < a => ValidationError::localized(msg::RangeMin { min: a.into() }),
-            (None, Some(b)) if n > b => ValidationError::localized(msg::RangeMax { max: b.into() }),
+            (Some(a), None) if below => ValidationError::localized(msg::RangeMin { min: a.into() }),
+            (None, Some(b)) if above => ValidationError::localized(msg::RangeMax { max: b.into() }),
             _ => return Ok(()),
         };
         Err(err)
@@ -136,6 +138,8 @@ mod tests {
         let r = NumberRange::at_least(1.0);
         assert_eq!(r.validate(&0.5, &en).unwrap_err().code, "mineral-range-min");
         assert!(r.validate(&3u8, &en).is_ok());
+        assert!(r.validate(&f64::NAN, &en).is_err(), "NaN is outside any bound");
+        assert!(NumberRange::between(0.0, 1.0).validate(&f32::NAN, &en).is_err());
         assert!(Required.validate(&false, &en).is_err());
         assert!(Required.validate(&Some(3), &en).is_ok());
     }

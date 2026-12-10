@@ -55,7 +55,9 @@ let report = project.report(&locale);     // every `check`, `required`, cross-fi
 let range = Project::KEYS.width.spec(&project, &ctx).options().range_for::<f64>();
 ```
 
-Test: `rules_declared_once_run_without_a_ui`.
+`conform` keeps digits beyond a field's `decimals` (shown digits; only typing rounds to them) and turns NaN into
+the in-range value nearest 0 where a `range` is declared; `NumberRange` fails NaN. Tests:
+`rules_declared_once_run_without_a_ui`, `conform_keeps_stored_digits_and_replaces_nan_in_a_range`.
 
 ## Press the dialog's OK on Enter
 

@@ -96,7 +96,8 @@ pub trait FieldKind<V: ?Sized> {
     }
 
     /// Brings `value` within `options` for values that did not come through a widget (loaded files, an API), e.g.
-    /// a number into its range and onto its grid; returns whether it changed. Default: unchanged.
+    /// a number into its range and onto its step, keeping digits beyond those shown, NaN to the in-range value
+    /// nearest 0; returns whether it changed. Default: unchanged.
     fn conform(_value: &mut V, _options: &Self::Options) -> bool {
         false
     }
@@ -318,7 +319,8 @@ pub struct NumberOptions {
     pub range: Option<RangeModel>,
     /// Step over [`Self::range`].
     pub step: Option<f64>,
-    /// Fraction digits shown, over [`Self::range`].
+    /// Fraction digits shown, over [`Self::range`]; editors round what is typed to them, stored values keep
+    /// theirs ([`FieldKind::conform`]).
     pub decimals: Option<u8>,
     /// Arrow and spin step, over [`Self::range`]; [`Self::step`] still snaps the result.
     pub increment: Option<f64>,
@@ -332,12 +334,7 @@ impl NumberOptions {
     /// [`Self::range`], else the span of `N`, with [`Self::step`], [`Self::increment`] and [`Self::decimals`]
     /// applied.
     pub fn range_for<N: Numeric>(&self) -> RangeModel {
-        let mut range = self
-            .range
-            .unwrap_or_else(|| RangeModel::new(N::MIN.to_f64(), N::MAX.to_f64()));
-        if let Some(step) = self.step {
-            range = range.step(step);
-        }
+        let mut range = self.bounds_for::<N>();
         if let Some(increment) = self.increment {
             range = range.increment(increment);
         }
@@ -345,6 +342,17 @@ impl NumberOptions {
             range = range.fraction_digits(digits);
         }
         range
+    }
+
+    // Constraints on the stored value: range and step, not the digits shown.
+    fn bounds_for<N: Numeric>(&self) -> RangeModel {
+        let range = self
+            .range
+            .unwrap_or_else(|| RangeModel::new(N::MIN.to_f64(), N::MAX.to_f64()));
+        match self.step {
+            Some(step) => range.step(step),
+            None => range,
+        }
     }
 }
 
@@ -491,13 +499,16 @@ impl FieldInput for Date {
     type Kind = kind::Date;
 }
 
-// Snapped into the range of `options`; NaN stays, it has no place on the grid.
+// Into the range and onto the step of `options`, keeping the stored digits. NaN becomes the in-range value
+// nearest 0 under a declared range, else stays.
 fn conform_number<N: Numeric>(value: &mut N, options: &NumberOptions) -> bool {
     let v = value.to_f64();
-    if v.is_nan() {
-        return false;
-    }
-    let snapped = options.range_for::<N>().snap(v);
+    let bounds = options.bounds_for::<N>();
+    let snapped = match (v.is_nan(), options.range) {
+        (false, _) => bounds.snap(v),
+        (true, Some(_)) => bounds.snap(0.0),
+        (true, None) => return false,
+    };
     #[expect(clippy::float_cmp, reason = "unchanged means bit for bit")]
     if snapped == v {
         return false;

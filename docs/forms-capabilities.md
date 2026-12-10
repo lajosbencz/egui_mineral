@@ -34,6 +34,7 @@ visible label),
 | History | Field an edit sets, for undo labels, logs, dirty marks | immer patch `path`, Blender `path_from_id` | covered: `FormModel::edit_path`, `FieldId` |
 | History | Per-field dirty and touched, reset | RHF `dirtyFields`, Qt `isModified` | covered: `FormState` |
 | Rules | Rules declared once, run without a UI | RHF resolvers shared with the server | covered: `T::report`, `key.spec(&value, &ctx)`, `FormModel::conform` |
+| Rules | Conforming keeps stored digits beyond those shown; NaN leaves a range | Blender RNA `ui_range` precision vs hard range | covered: `FormModel::conform`, `NumberRange` |
 | Rules | Cross-field and server errors | RHF `setError` | covered: `check = path`, `finish_submit` |
 | Rules | Focus the first invalid field | RHF `shouldFocusError`, `setFocus` | covered: `FormResponse::{first_invalid, field_id}` |
 | Labels | Label column, sections, tables | Qt property browser | covered: `LabelGrid`, kit `FormGrid`, `Table` |
