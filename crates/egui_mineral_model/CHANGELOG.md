@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_model-v0.27.0...egui_mineral_model-v0.28.0) - 2026-12-10
+
+Changed: `form`. Everything else is unchanged.
+
+### Fixed
+
+- *(form)* conform keeps stored digits and replaces NaN within a range
+  conform clamps to the range and snaps to step without rounding to the shown decimals; NaN under a declared range becomes the in-range value nearest 0, and a bounded NumberRange fails NaN.
+
 ## [0.27.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_model-v0.26.0...egui_mineral_model-v0.27.0) - 2026-12-05
 
 Changed: `form`. Everything else is unchanged.

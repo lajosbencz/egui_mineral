@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral-v0.27.1...egui_mineral-v0.28.0) - 2026-12-10
+
+Changed: `form`. Everything else is unchanged.
+
+### Added
+
+- *(form)* [**breaking**] disabled fields grey their LabelGrid label; per-row least height via Cell::min_height
+  - Migration: FormRow::Field has a disabled field: constructors add `disabled: false`, exhaustive patterns add `..`.
+
+### Fixed
+
+- *(form)* conform keeps stored digits and replaces NaN within a range
+  conform clamps to the range and snaps to step without rounding to the shown decimals; NaN under a declared range becomes the in-range value nearest 0, and a bounded NumberRange fails NaN.
+
+### Other
+
+- *(form)* focus stays with an item a sorted list moves
+
 ## [0.27.1](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral-v0.27.0...egui_mineral-v0.27.1) - 2026-12-09
 
 Changed: `form`. Everything else is unchanged.

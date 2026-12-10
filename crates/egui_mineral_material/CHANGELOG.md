@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_material-v0.27.1...egui_mineral_material-v0.28.0) - 2026-12-10
+
+Changed: `form`. Everything else is unchanged.
+
+### Added
+
+- *(form)* [**breaking**] disabled fields grey their LabelGrid label; per-row least height via Cell::min_height
+  - Migration: FormRow::Field has a disabled field: constructors add `disabled: false`, exhaustive patterns add `..`.
+
 ## [0.27.1](https://github.com/lajosbencz/egui_mineral/compare/egui_mineral_material-v0.27.0...egui_mineral_material-v0.27.1) - 2026-12-09
 
 ### Other
