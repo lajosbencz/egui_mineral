@@ -1254,6 +1254,7 @@ impl<'a, K> Pass<'a, K> {
             label: &label,
             required,
             inline: inline || hidden,
+            disabled: self.disabled || spec.is_disabled(),
         };
         let (disabled, external) = (self.disabled, self.external || hidden);
         let inline = inline && !hidden;
@@ -2069,6 +2070,7 @@ impl<'f, 'a, K, T: FormModel> FormUi<'f, 'a, K, T> {
             label: &text,
             required: false,
             inline: false,
+            disabled: self.pass.disabled,
         };
         self.place(row, |f, slot| {
             let dir = f.ui.i18n().direction();

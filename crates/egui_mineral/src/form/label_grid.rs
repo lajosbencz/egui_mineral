@@ -10,7 +10,8 @@ use crate::widget::{AsResponse, MineralUi};
 /// their own label ([`LabelSlot::External`]) and are named by the column's label; widgets with an
 /// [inline label](super::FieldWidget::inline_label) take the control column. A child with a
 /// [`Cell::span`] above 1 spans both columns from the row's start edge and shows its own label, e.g. a full-width
-/// check box. Gaps default to [`FormKit::spacing`].
+/// check box; a [`Cell::min_height`] replaces [`Self::min_row_height`] for its row. Gaps default to
+/// [`FormKit::spacing`].
 #[derive(Clone, Debug)]
 #[must_use = "show with FormUi::within or LabelGrid::begin"]
 pub struct LabelGrid {
@@ -157,10 +158,31 @@ impl LabelRows {
         row: FormRow<'_>,
         render: impl FnOnce(&mut MineralUi<'_, K>, LabelSlot) -> R,
     ) -> R {
+        self.lay_cell(ui, row, Cell::new(), render)
+    }
+
+    /// [`Self::lay`] sized by `cell`: a [`Cell::span`] above 1 spans both columns, [`Cell::min_height`] replaces
+    /// the grid's least row height.
+    pub fn lay_cell<K: FormKit, R: AsResponse>(
+        &mut self,
+        ui: &mut MineralUi<'_, K>,
+        row: FormRow<'_>,
+        cell: Cell,
+        render: impl FnOnce(&mut MineralUi<'_, K>, LabelSlot) -> R,
+    ) -> R {
+        if cell.column_span() > 1 {
+            return self.full(ui, |ui| render(ui, LabelSlot::Own));
+        }
         self.space(ui, row);
+        let least = cell.least_height().unwrap_or(self.min_row_height);
         match row {
-            FormRow::Field { inline: true, .. } => self.inline(ui, render),
-            FormRow::Field { label, required, .. } => self.field(ui, label, required, render),
+            FormRow::Field { inline: true, .. } => self.inline(ui, least, render),
+            FormRow::Field {
+                label,
+                required,
+                disabled,
+                ..
+            } => self.field(ui, label, required, disabled, least, render),
             _ => render(ui, LabelSlot::Own),
         }
     }
@@ -196,18 +218,23 @@ impl LabelRows {
         ui: &mut MineralUi<'_, K>,
         label: &str,
         required: bool,
+        disabled: bool,
+        least: f32,
         render: impl FnOnce(&mut MineralUi<'_, K>, LabelSlot) -> R,
     ) -> R {
         self.rows.measure(K::label_size(ui, label, required, f32::INFINITY).x);
+        let enabled = |b: UiBuilder| if disabled { b.disabled() } else { b };
         if self.rows.stacked() {
-            let name = K::label(ui, label, required);
+            let name = ui
+                .scope_builder(enabled(UiBuilder::new()), |ui| K::label(ui, label, required))
+                .inner;
             let r = render(ui, LabelSlot::External);
             r.as_response().clone().labelled_by(name.id);
             return r;
         }
         let total = ui.available_width();
         let label_w = self.label_width.resolve(&self.rows, total, self.label_gap);
-        let (slot, row, r) = self.columns(ui, total, label_w, |ui| render(ui, LabelSlot::External));
+        let (slot, row, r) = self.columns(ui, total, label_w, least, |ui| render(ui, LabelSlot::External));
         let size = K::label_size(ui, label, required, label_w);
         let band = row.height().min(self.label_band);
         let top = slot.top() + ((band - size.y) / 2.0).max(0.0);
@@ -215,7 +242,7 @@ impl LabelRows {
         let x = dir.start_x(slot, Rangef::new(0.0, label_w));
         let rect = Rect::from_min_size(pos2(x, top), vec2(label_w, size.y));
         let rt = ui.rt();
-        let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(dir.column()));
+        let mut child = ui.new_child(enabled(UiBuilder::new().max_rect(rect).layout(dir.column())));
         let name = K::label(&mut rt.ui(&mut child), label, required);
         r.as_response().clone().labelled_by(name.id);
         r
@@ -224,6 +251,7 @@ impl LabelRows {
     fn inline<K, R>(
         &mut self,
         ui: &mut MineralUi<'_, K>,
+        least: f32,
         render: impl FnOnce(&mut MineralUi<'_, K>, LabelSlot) -> R,
     ) -> R {
         if self.rows.stacked() {
@@ -231,7 +259,8 @@ impl LabelRows {
         }
         let total = ui.available_width();
         let label_w = self.label_width.resolve(&self.rows, total, self.label_gap);
-        self.columns(ui, total, label_w, |ui| render(ui, LabelSlot::Own)).2
+        self.columns(ui, total, label_w, least, |ui| render(ui, LabelSlot::Own))
+            .2
     }
 
     // Label slot rect, row rect and the control in the column beside the slot.
@@ -240,6 +269,7 @@ impl LabelRows {
         ui: &mut MineralUi<'_, K>,
         total: f32,
         label_w: f32,
+        least: f32,
         render: impl FnOnce(&mut MineralUi<'_, K>) -> R,
     ) -> (Rect, Rect, R) {
         let dir = ui.i18n().direction();
@@ -247,7 +277,7 @@ impl LabelRows {
         let rt = ui.rt();
         let row = ui.allocate_ui_with_layout(vec2(total, 0.0), dir.row().with_cross_align(Align::Min), |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            ui.set_min_height(self.min_row_height);
+            ui.set_min_height(least);
             let (slot, _) = ui.allocate_exact_size(vec2(label_w + gap, 0.0), Sense::hover());
             let r = ui
                 .allocate_ui_with_layout(vec2(total - label_w - gap, 0.0), dir.column(), |ui| {
@@ -269,9 +299,6 @@ impl<K: FormKit> Placement<K> for LabelRows {
         cell: Cell,
         render: PlaceRender<'_, K>,
     ) -> Response {
-        if cell.column_span() > 1 {
-            return self.full(ui, |ui| render(ui, LabelSlot::Own));
-        }
-        self.lay(ui, row, render)
+        self.lay_cell(ui, row, cell, render)
     }
 }

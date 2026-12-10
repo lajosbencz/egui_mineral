@@ -88,6 +88,61 @@ fn a_label_grid_row_spanning_both_columns() {
     );
 }
 
+#[test]
+fn a_disabled_field_greys_its_label() {
+    let labels = |stack: f32| {
+        super::tests::TEXTS.with_borrow_mut(Vec::clear);
+        shown(|f| {
+            f.within(
+                LabelGrid::new("g").stack_below(crate::layout::StackBelow::Width(stack)),
+                |f| {
+                    f.enabled(false, |f| f.custom(Probe::KEYS.qty, seen));
+                    f.custom(Probe::KEYS.unit, seen);
+                    f.enabled(false, |f| {
+                        f.labelled("Both", |f| {
+                            f.custom(Probe::KEYS.unit, seen);
+                        })
+                    });
+                },
+            );
+        });
+        // The second pass's labels.
+        let texts = super::tests::TEXTS.with_borrow(Clone::clone);
+        texts[texts.len() - 3..].to_vec()
+    };
+    for (layout, stack) in [("side by side", 0.0), ("stacked", f32::INFINITY)] {
+        assert_eq!(
+            labels(stack),
+            [("Qty".into(), false), ("Unit".into(), true), ("Both".into(), false)],
+            "{layout}"
+        );
+    }
+}
+
+#[test]
+fn a_row_with_its_own_least_height() {
+    fn pitches<C: Container<TestKit>>(container: impl Fn() -> C) -> (f32, f32) {
+        let p = shown(|f| {
+            f.within(container(), |f| {
+                f.custom(Probe::KEYS.qty, seen);
+                f.end_row();
+                f.cell(Cell::new().min_height(0.0)).custom(Probe::KEYS.unit, seen);
+                f.end_row();
+                f.custom(Probe::KEYS.qty, seen);
+            });
+        });
+        (p[1].1.top() - p[0].1.top(), p[2].1.top() - p[1].1.top())
+    }
+    for (name, (grid, own)) in [
+        ("label grid", pitches(|| LabelGrid::new("g").min_row_height(40.0))),
+        ("column", pitches(|| Column::new().min_row_height(40.0))),
+        ("table", pitches(|| Table::new("t").min_row_height(40.0))),
+    ] {
+        assert!(grid >= 40.0, "{name}: the container's least height: {grid}");
+        assert!(own < 40.0, "{name}: the row's own: {own}");
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Form)]
 struct Gain {
     #[form(range = 0.0..=2.0, decimals = 1)]

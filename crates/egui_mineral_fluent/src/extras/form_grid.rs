@@ -152,6 +152,7 @@ impl<'s> FormGridUi<'_, 's> {
             label: &label,
             required,
             inline: false,
+            disabled: false,
         };
         self.place.lay(self.ui, row, |ui, column| {
             let field = match column {
@@ -193,6 +194,7 @@ impl GridPlacement {
             label,
             required,
             inline,
+            ..
         } = row
         else {
             return render(ui, None);

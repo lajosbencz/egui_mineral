@@ -552,6 +552,11 @@ fn dynamic_form_lists_the_kinds_a_kit_does_not_render() {
     assert_eq!(form.unsupported::<TestKit>().count(), 0);
 }
 
+thread_local! {
+    // Text TestKit drew and whether its `Ui` was enabled.
+    pub(super) static TEXTS: RefCell<Vec<(String, bool)>> = const { RefCell::new(Vec::new()) };
+}
+
 impl FormKit for TestKit {
     fn section(ui: &mut MineralUi<'_, Self>, _: crate::semantic::StableId, title: &str) -> egui::Response {
         SHOWN.with_borrow_mut(|s| s.push(("section".into(), title.to_owned(), false)));
@@ -570,6 +575,7 @@ impl FormKit for TestKit {
 
     // No fonts in the test context: 6x10 per char, one line.
     fn text(ui: &mut MineralUi<'_, Self>, text: &str, role: TextRole) -> egui::Response {
+        TEXTS.with_borrow_mut(|t| t.push((text.to_owned(), ui.is_enabled())));
         let size = Self::text_size(ui, text, role, f32::INFINITY);
         ui.allocate_response(size, egui::Sense::hover())
     }
@@ -1706,6 +1712,7 @@ fn a_label_grid_aligns_controls_beside_its_widest_label_and_stacks() {
                     label,
                     required,
                     inline: false,
+                    disabled: false,
                 };
                 let r = rows.lay(ui, row, |ui, slot| {
                     assert_eq!(slot, LabelSlot::External);
@@ -2138,6 +2145,7 @@ fn a_label_grid_takes_a_least_or_fixed_label_width_and_a_least_row_height() {
                     label: "ab",
                     required: false,
                     inline: false,
+                    disabled: false,
                 };
                 let r = rows.lay(ui, row, |ui, _| {
                     ui.allocate_response(egui::vec2(50.0, 20.0), egui::Sense::click())

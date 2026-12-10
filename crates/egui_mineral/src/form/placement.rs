@@ -28,6 +28,8 @@ pub enum FormRow<'a> {
         /// Drawn beside the control by the widget ([`FieldWidget::inline_label`](super::FieldWidget::inline_label)):
         /// label columns leave it out of their width.
         inline: bool,
+        /// Disabled ([`FieldCtx::disabled`](super::FieldCtx::disabled)): the placement greys the label it draws.
+        disabled: bool,
     },
     /// Heading of the rows that follow.
     Section,
@@ -45,6 +47,7 @@ pub struct Cell {
     align: Option<Align>,
     // 0 and 1 are one column.
     span: usize,
+    min_height: Option<f32>,
 }
 
 impl Cell {
@@ -55,6 +58,7 @@ impl Cell {
             width: None,
             align: None,
             span: 1,
+            min_height: None,
         }
     }
 
@@ -86,6 +90,18 @@ impl Cell {
     pub const fn span(mut self, columns: usize) -> Self {
         self.span = columns;
         self
+    }
+
+    /// Least height of the child's row in place of its container's `min_row_height`, e.g. one text line for a
+    /// read-out among editors; in a [`Table`] row, the tallest of its cells'.
+    pub fn min_height(mut self, height: f32) -> Self {
+        self.min_height = Some(crate::kit::sanitize::at_least(height, 0.0.., "cell min height"));
+        self
+    }
+
+    /// Value of [`Self::min_height`].
+    pub fn least_height(&self) -> Option<f32> {
+        self.min_height
     }
 
     /// Value of [`Self::span`], at least 1.
@@ -326,10 +342,10 @@ impl<K> Placement<K> for ColumnPlacement {
         cell: Cell,
         render: PlaceRender<'_, K>,
     ) -> egui::Response {
-        let min_h = if matches!(row, FormRow::Field { .. }) {
-            self.min_row_height
-        } else {
-            0.0
+        let min_h = match (cell.min_height, row) {
+            (Some(h), _) => h,
+            (None, FormRow::Field { .. }) => self.min_row_height,
+            (None, _) => 0.0,
         };
         if cell.width.is_none() && cell.align.is_none() && min_h <= 0.0 {
             return render(ui, LabelSlot::Own);
@@ -459,6 +475,8 @@ struct TablePlacement {
     bottom: f32,
     row_gap: f32,
     min_row_height: f32,
+    // Tallest `Cell::min_height` in the row in progress.
+    row_least: Option<f32>,
     // Gap after the row in progress while it is the heading row.
     heading_gap: Option<f32>,
     // Cells per row; `None` ends rows only at `end_row`.
@@ -535,6 +553,9 @@ impl TablePlacement {
             }
         }
         self.height = self.height.max(used.height());
+        if let Some(h) = cell.min_height {
+            self.row_least = Some(self.row_least.map_or(h, |l| l.max(h)));
+        }
         self.column += span;
         if self.per_row.is_some_and(|n| self.column >= n) {
             self.close_row();
@@ -548,7 +569,12 @@ impl TablePlacement {
             return;
         }
         // `rows` is `None` while the heading row is in progress.
-        let least = if self.rows.is_some() { self.min_row_height } else { 0.0 };
+        let own = self.row_least.take();
+        let least = if self.rows.is_some() {
+            own.unwrap_or(self.min_row_height)
+        } else {
+            0.0
+        };
         self.bottom = self.top + self.height.max(least);
         self.top = self.bottom + self.heading_gap.take().unwrap_or(self.row_gap);
         self.height = 0.0;
@@ -640,6 +666,7 @@ impl<K: FormKit> Container<K> for Table {
                 bottom: top,
                 row_gap,
                 min_row_height: self.min_row_height.unwrap_or(spacing.min_row_height),
+                row_least: None,
                 heading_gap: None,
                 per_row,
                 rows: None,

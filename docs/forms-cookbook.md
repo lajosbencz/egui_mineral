@@ -29,6 +29,23 @@ f.within(LabelGrid::new("panel"), |f| {
 
 `view!`: `p.enabled { cell.span: 2 }`. Test: `a_label_grid_row_spanning_both_columns`.
 
+## Give a row its own least height
+
+A read-out among editors, one text line high while the grid keeps its editor height:
+
+```rust,ignore
+f.cell(Cell::new().min_height(18.0)).labelled("Length", |f| { f.text(len, TextRole::Body); });
+```
+
+`view!`: `cell.min_height: 18.0` among the element's props. In a `Table` row the tallest cell's applies. Test:
+`a_row_with_its_own_least_height`.
+
+## Grey a disabled field's label
+
+Nothing to do: `FormUi::enabled(false, ..)` and a disabled spec grey the label a `LabelGrid` draws with the
+field, also under `FormUi::labelled`. Custom placements read `FormRow::Field::disabled`. Test:
+`a_disabled_field_greys_its_label`.
+
 ## Label undo steps and log changes by field
 
 Every typed edit maps to the field it sets, the same path the form reports with it:

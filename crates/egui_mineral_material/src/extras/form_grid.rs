@@ -154,6 +154,7 @@ impl<'s> FormGridUi<'_, 's> {
             label,
             required: false,
             inline: false,
+            disabled: false,
         };
         self.rows.lay(self.ui, row, |ui, _| control(ui, label))
     }
